@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-13",
+  "profile": "bolt",
+  "target": "ESP32-S3 read-only drive, Razer Phone 2 ARM64 EFI",
+  "kernel_loaded": false,
+  "backend": "UniXNU DarwinBoot",
+  "source_commit": "7d85ede80092050f4d87f72ac7229bb605ce07fb",
+  "host_sanitizers": "PASS",
+  "qemu_mib": {
+    "128": "STOP  NoAlignedWindow",
+    "512-no-gop": "STOP  NoGop",
+    "512": "PASS 04  Args, GOP, tree and RAM release",
+    "1024-hotplug": "PASS 04  Args, GOP, tree and RAM release"
+  },
+  "qemu_argument_and_adt_checks": [
+    "512",
+    "1024-hotplug"
+  ],
+  "sha256": {
+    "test04.efi": "0c7ae22dadee9c5983f7d519a736259561f3d7e09b21bc2cdfc0a04e295100fe",
+    "template.adt": "d3a93fb652b479c9be6d2c4923775b529e880448939a4e02f55d141dc6b0ee7f",
+    "esp32/reconstructed.img": "ca85e8a22ea7a5a5757fe0b853f253dd08726bdb56088e4af6b6a5f1dc598c4f",
+    "esp32/.pio/build/observe/firmware.bin": "1334bcea827e50f6a8525251b332f860eaa8d096b38dba67fd26a7b824d3421e"
+  },
+  "efi_sectors": 19,
+  "handset_result": null
+}

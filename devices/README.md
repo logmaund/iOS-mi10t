@@ -47,3 +47,7 @@ The [collaborator report](../docs/apollo-progress-2026-12-13.md) describes a rea
 - Exported UniXNU-apollo-ios27 head 0d2b5e18007c6d02d3e209f66c50e8f1aa927269
 - Target profile ios-27.0.1-24A446, XNU 12377.121.6. No kernel patch was changed or built.
 - The archive also contains local edits. Its file hashes take precedence over the heads when reproducing these tests.
+
+## Test 04 · Bolt
+
+The [UniXNU data rehearsal](bolt/test04/README.md) implements the next step above. It uses the archived DarwinBoot layout and GOP conversion with the live firmware values. See the [offline results](bolt/test04/results.json) for the exact staged binaries and tests. The Razer handset result is pending.
