@@ -1,7 +1,7 @@
 """Local-only fixture to verify the Mac Fastboot client's log request and framing."""
 from pathlib import Path
 import socket,subprocess,tempfile
-from capture import capture,PRE,POST,TIMER
+from capture import capture,PRE,INIT,MARK
 
 def take(s,n):
     b=bytearray()
@@ -20,9 +20,7 @@ def fixture(dest,timeout=0):
         listener.listen(1)
         listener.settimeout(6)
         endpoint='tcp:127.0.0.1:'+str(listener.getsockname()[1])
-        sample=b'USB log test selected\n== KERNEL LOG ==\n'+b'fixture\n'*2400+b'loader_return_after expired\n== END OF LOG ==\n'
-        if dest.name.endswith(".pre.partial"): sample=mode
-        elif mode==PRE: sample=POST
+        sample=PRE if dest.name.endswith(".pre.partial") else POST
         with subprocess.Popen(['fastboot','-s',endpoint,'get_staged',dest],stdout=subprocess.PIPE,stderr=subprocess.STDOUT) as cli:
             try:
                 conn,_=listener.accept()
@@ -49,11 +47,15 @@ def fixture(dest,timeout=0):
     return dest.read_bytes()
 
 with tempfile.TemporaryDirectory() as td:
-    for mode in (PRE,TIMER):
-        result=capture(Path(td),fetch=fixture,pause=lambda _:None)
-        assert result.is_file() and result.with_suffix('.pre').read_bytes()==mode
-        assert result.suffix==('.post' if mode==PRE else '.log')
-    for pre,post in [(b'wrong',None),(PRE,b'short'),(PRE,PRE),(PRE,POST+b'x'),(TIMER,POST),(TIMER,b'USB log test selected\n== KERNEL LOG ==\n\n== END OF LOG ==\n')]:
+    POST=(b'USB log test selected\nSTOPPED AT CHECKPOINT 80\n== KERNEL LOG ==\n'
+          +b'fixture\n'*2400+b'\n--- kernel message buffer ---\n'+INIT+MARK+b'\n== END OF LOG ==\n')
+    result=capture(Path(td),fetch=fixture,pause=lambda _:None)
+    assert result.read_bytes()==POST and result.with_suffix('.pre').read_bytes()==PRE
+    assert result.suffix=='.log'
+    cases=[(b'wrong',POST),(PRE,b'short'),(PRE,PRE),(PRE,POST[:-1]),(PRE,POST+b'x'),
+           (PRE,POST.replace(MARK,b'')),(PRE,POST.replace(INIT,b'')),(PRE,POST.replace(b'80',b'21')),
+           (PRE,POST.replace(b'fixture',b'panic(cpu')),(PRE,POST.replace(b'fixture',b'X'*1000))]
+    for pre,post in cases:
         try:
             capture(Path(td),lambda dest,timeout=0: (dest.write_bytes(post if timeout else pre),dest.read_bytes())[1],lambda _:None)
         except ValueError:

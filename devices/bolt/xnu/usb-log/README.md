@@ -1,39 +1,42 @@
-# Razer USB Test 03
+# Razer USB Test 04
 
-Use a direct data cable to a trusted Mac. Leave the ESP32 disconnected. The Razer Phone 2 can test USB across an early return from XNU without waiting for kernel timers. A separate timed diagnostic can offer kernel text. No remote keyboard, partition commands or interactive debugger are provided.
+Use a direct data cable to a trusted Mac. Leave the ESP32 disconnected. The loader sends one preflight message and then the XNU boot log. This is a one-shot diagnostic. It does not provide interactive debugging or keyboard input.
 
 ## Running the test
 
-Start the capture helper on the Mac. At the Renegade splash tap Volume Up for Simple Init. Open UEFI Boot Menu, select **Darwin XNU - Razer RAM boot**, then look for the yellow **USB TEST 03** prompt. Only at that prompt choose the mode. The first 300 ms ignore residual keys. The table lists the UEFI scan codes. The physical volume buttons appeared reversed during the Razer trial. Check the mode reported by the Mac. For normal shell boot wait without pressing either button.
+Start [capture.py](capture.py) before launching Darwin. Tap Volume Up at the Renegade splash, enter Simple Init, then open UEFI Boot Menu and select **Darwin XNU - Razer RAM boot**. At the yellow **USB TEST 04** prompt tap either volume key after the first 300 ms. For the usual shell, let eight seconds pass without pressing a key.
 
-| Action at the yellow prompt | What happens |
-| --- | --- |
-| Volume Up | The Mac receives a fixed PRE message. XNU returns from arm_init before the shell. If the saved reason is 2 and the checkpoint number is 21, the loader sends **BOLT03 POST CHECKPOINT 21 OK**. |
-| Volume Down | Run the previous timed log experiment. The Mac receives a different PRE message. XNU gets the loader_return_after=15 argument. The loader offers the completed log if control returns. |
-| Wait eight seconds | Boot the normal shell with diagnostics off. |
+The Mac requests the fixed PRE message from `boltlog04` using Fastboot's transfer format. It waits 12 seconds before requesting POST so the kernel can use the CPU. The firmware polls for up to 90 seconds per phase. PRE failure stops before kernel entry. A completed POST is followed by a restart after 20 seconds. If firmware stalls, a manual restart may be necessary. A connected host can read the selected test data. Use a trusted computer and keep the logs private.
 
-The [HakiOS return path](https://github.com/oosexgang/hakios-xnu-kernel/blob/f6255b626910bede2f147b91f763af359119fd9f/arch/arm64/kernel/loader_return.c) gives the return reason and checkpoint number to the resident loader. Checkpoint 21 comes before machine startup and can have zero kernel text. The Mac verifies both fixed messages byte for byte. A .pre file proves receipt before entry. A .post proves the expected return was reported. Neither contains console output. Only a timed run can produce a validated .log file. A .partial file is unverified.
-
-The Mac requests data from boltlog03 using the Fastboot transfer format. This is independent of Android bootloader Fastboot. It pauses eight seconds for the checkpoint path or 24 seconds for the timer path. UEFI starts the USB device protocol once, with a 90-second polling limit per phase. PRE failure stops the diagnostic before entering XNU. After POST the loader requests a reset in 20 seconds. A stalled firmware call may need a manual restart. Any connected host can request the selected test data.
+[The kernel change](kernel.py) adds checkpoint 80 immediately after `load_init_program(p)` returns. Only an explicit request for 80 takes the late return path, which quiesces devices and collects the kernel message buffer. The loader checks return reason 2, number 80, buffer bounds, the init line and the final marker. The Mac independently checks framing, checkpoint, init and message buffer evidence. The diagnostic ends before PID 1 executes in user mode. The shell boot is a separate test. The RAM disk contains HakiOS's small test program at /sbin/launchd.
 
 ## Mac commands
 
-Use the pinned lab sources and the existing [standalone build](../README.md). Run in this directory. These commands do not flash a device.
+Use the existing [standalone build](../README.md) and its pinned sources. Run in this directory. These commands only build and test locally. The kernel build copies the assembled source into a separate directory. The generated kernel includes its build time. Review the new EFI hash after tests and update the packager pin for a new build.
 
 ```sh
 lab="$HOME/.local/share/bolt-xnu"
 py="$lab/.venv/bin/python"
+out="$lab/usb-log04"
+umask 077
+"$py" -B kernel.py "$lab"
+"$py" -B ../package.py "$out/payload"
+"$py" -B ../compress.py "$out/payload"
 "$py" -B make.py "$lab"
-clang -std=c11 -Wall -Wextra -Werror test.c -o "$lab/usb-log03/test"
-"$lab/usb-log03/test"
-clang -std=c11 -idirafter "$lab/usb-log03" check_events.c -o "$lab/usb-log03/check_events"
-"$lab/usb-log03/check_events"
+clang -std=c11 -Wall -Wextra -Werror test.c -o "$out/test"
+"$out/test"
+clang -std=c11 -idirafter "$out" check_events.c -o "$out/check_events"
+"$out/check_events"
 "$py" -B check_client.py
-"$py" -B package_log.py "$lab"
 "$py" -B checkpoint.py "$lab"
+"$py" -B package_log.py "$lab"
 ```
 
-The packager uses an isolated copy of the internal build script with the log EFI hash pinned. The original build and rollback files stay unchanged. To wait for the next hardware capture, run `"$py" -B capture.py` before selecting the menu entry. Output is under `~/.local/share/bolt-xnu/usb-log03/captures`. A completed log can be from a normal return or panic. Check the marker and inspect the contents locally.
+Run `"$py" -B capture.py` for hardware capture. In `~/.local/share/bolt-xnu/usb-log04/captures`, .pre records preflight, .log records validated POST and .partial is unverified.
+
+## Test 04 records
+
+QEMU returned 17,935 bytes of kernel text and reached checkpoint 80. The normal QEMU boot reached the shell. The Bolt EFI declined virtual hardware. Host tests exercised both keys, transfer chunking, invalid checkpoint data, bad framing and a timeout. The firmware build passed independent EFI extraction and application checks. Image SHA-256 is `3de69cf5dec6692e187136228da382899dd5c0f061a13dbbe8833af2629ed1c2`.
 
 ## Android alternative
 

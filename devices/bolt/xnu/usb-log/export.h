@@ -15,18 +15,18 @@ static int request_log_mode(void) {
         return 0;
     }
     console_attribute(EFI_TEXT_YELLOW);
-    print("USB TEST 03 | UP checkpoint 21 | DOWN timed log | Wait 8s for shell\n");
+    print("USB TEST 04 | Either volume key for log | Wait 8s for shell\n");
     console_attribute(EFI_TEXT_LIGHTGRAY);
     for (int i=0;i<400;i++) {
         log_key k={0,0};
-        if (!EFI_ERROR(in->read(in,&k)) && i>=15 && (k.scan==1 || k.scan==2)) return k.scan;
+        if (!EFI_ERROR(in->read(in,&k)) && i>=15 && (k.scan==1 || k.scan==2)) return 1;
         BS->stall(20000);
     }
     print("NORMAL BOOT | USB test off\n");
     BS->stall(1500000);
     return 0;
-#elif defined(TEST_TIMER)
-    return 2;
+#elif defined(TEST_NORMAL)
+    return 0;
 #else
     return 1;
 #endif
@@ -106,16 +106,13 @@ static int exchange(const char *phase,const uint8_t *bytes,size_t len) {
 static int before_kernel(void) {
     print("USB log test selected. PRE before XNU.\n");
 #ifdef BOLT
-    static const uint8_t hello[]="BOLT03 PRE CHECKPOINT 21\n";
-    static const uint8_t timer[]="BOLT03 PRE TIMED LOG\n";
+    static const uint8_t hello[]="BOLT04 PRE CHECKPOINT 80\n";
     if (!usb_start()) { print("PRE controller unavailable\n");return 0; }
-    if (!exchange("PRE",checkpoint_test?hello:timer,
-                  checkpoint_test?sizeof hello-1:sizeof timer-1)) return 0;
+    if (!exchange("PRE",hello,sizeof hello-1)) return 0;
 #else
     print("PRE skipped in QEMU. No Qualcomm USB.\n");
 #endif
-    if (checkpoint_test) print("Returning at XNU checkpoint 21 before the shell.\n");
-    else print("XNU timer requested for 15 seconds.\n");
+    print("Returning at checkpoint 80 after loading init.\n");
     BS->stall(1000000);
     return 1;
 }
@@ -123,32 +120,24 @@ static int before_kernel(void) {
 static void returned_log(void) {
     screen_quiet=0;
     print("POST back in UEFI\n");
-    if (checkpoint_test) {
-        // XNU supplies reason 2 and the checkpoint number in the saved ESR field.
-        // Neither a panic nor a normal exit constitutes a checkpoint return.
-        if (loader_ctx[CTX_REASON]!=2 || loader_ctx[CTX_ESR]!=21) {
-            print("POST unexpected return: reason %d detail %x\n",
-                  loader_ctx[CTX_REASON],loader_ctx[CTX_ESR]);
-            return;
-        }
-        print("POST confirmed checkpoint 21\n");
-#ifdef BOLT
-        static const uint8_t proof[]="BOLT03 POST CHECKPOINT 21 OK\n";
-        exchange("POST",proof,sizeof proof-1);
-#endif
+    if (loader_ctx[CTX_REASON]!=2 || loader_ctx[CTX_ESR]!=80) {
+        print("POST unexpected return: reason %d detail %x\n",
+              loader_ctx[CTX_REASON],loader_ctx[CTX_ESR]);
         return;
     }
-    if (!kernel_part_len || staged_data!=out_buf || staged_len>sizeof(out_buf) ||
+    if (staged_data!=out_buf || staged_len>sizeof out_buf ||
         kernel_part_at>staged_len || kernel_part_len>staged_len-kernel_part_at) {
         print("POST invalid kernel log\n");
         return;
     }
     const char *data=out_buf+kernel_part_at;
-    print("Returned kernel log: %d bytes\n",kernel_part_len);
-    if (contains_text(data,kernel_part_len,"loader_return_after expired"))
-        print("BOLT timer marker in kernel log\n");
+    if (!contains_text(data,kernel_part_len,"--- BOLT04 checkpoint 80 after load_init_program ---") ||
+        !contains_text(data,kernel_part_len,"load_init_program: attempting to load /sbin/launchd")) {
+        print("POST missing init or checkpoint evidence\n");
+        return;
+    }
+    print("POST confirmed checkpoint 80 and init log | framed bytes %d\n",kernel_part_len);
 #ifdef BOLT
-    // The same resident protocol is still running. Never initialize it twice.
     exchange("POST",(const uint8_t *)staged_data,staged_len);
 #endif
 }
