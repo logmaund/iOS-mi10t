@@ -51,3 +51,7 @@ Keep raw logs and device identifiers private. Run `shasum -a 256 -c SHA256SUMS` 
 1. Check the kernel's initial stack placement across different argument and environment lengths. A local fix to one startup routine cannot establish general ABI compatibility.
 2. Exercise a dynamically linked test built from available source and verify library loading separately from the current static programs.
 3. Plan separate read-only delivery of a larger root. The current packager limits the entire raw payload to less than 64 MiB. The diagnostic image has a 4 MiB root. The 4 GiB test used QEMU only. An iOS build would also need the corresponding user-space files and a compatible board configuration.
+
+### After POST
+
+The operator confirmed a single restart back to the firmware menu or shell. The loader prints its restart notice after POST, waits 20 seconds and calls reboot. The kernel log shows CPU halt and driver shutdown. HakiOS printed user exception traces during execution, then completed all five checks. There was also a failed NVRAM sync with no controller. No NVRAM persistence is established. This one restart matches the diagnostic design. Normal mode skips the diagnostic and the requested halt.
