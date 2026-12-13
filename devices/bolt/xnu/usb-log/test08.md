@@ -34,3 +34,24 @@ For an installed Test 08, run `"$py" -B capture.py --dynamic` with the Razer con
 The [library comparison](dynamic/compare.py) checked identical program, linker and PID 1 binaries across two QEMU roots. With the first library the program returned 71. With the second library adding four it returned 73. Only the first version is in the phone image.
 
 The normal and diagnostic QEMU boots passed. The Razer EFI rejected the virtual hardware as expected. USB simulations passed, including rejection of a wrong exit status or missing launch marker. The image passed independent extraction and corruption checks. The 11,896,832-byte boot image has SHA-256 `3f6d657ccaf85216391803d3c0e347533fe9e0f92bebf35f889c27e743b2c396`.
+
+### Verified on the Razer Phone 2
+
+Fastboot wrote boot_b and selected B. Its automatic attempt to read super was unsupported. Android A remained marked bootable and successful. The Test 07 and Test 08 kernel binaries match byte for byte.
+
+The Mac verified PRE and the 23,186-byte POST. The 21,737 bytes of kernel and console output identified bolt and virtual timer INTID 19. The private POST file has SHA-256 `d452d317c05dc5c5dd908446c3b31994f74b6852af2d21d41baa76f190794cad`.
+
+| Check | Observed on the phone |
+| --- | --- |
+| Fork | Child saw 2 while parent retained 1 |
+| Static Mach-O | Child 3 exited with 53 |
+| Dynamic Mach-O | Child 4 exited with 71 after `BOLT08 exec /bin/bolt-dynamic` |
+| Pipe | 7 bytes from PID 5 |
+| Mach IPC | 64 messages |
+| kqueue | Two 50 ms events in 100 ms and a readable pipe |
+
+### Why the screen says CPU halted
+
+The operator saw POST and CPU halt. In diagnostic mode [PID 1](pid1-check.h) requests a quick halt immediately after the end marker. The log records `BOLT05 END PID 1`, then `Quick reboot...`, `CPU halted` and driver shutdown. The loader regained control and sent POST to the Mac. It schedules a restart 20 seconds after the transfer. This capture contains no process crash or kernel panic. NVRAM synchronization failed because there was no controller. The experiment relies on the RAM disk and establishes no persistent NVRAM support.
+
+For the regular shell boot, leave the volume keys alone at the yellow prompt. This bypasses the diagnostic halt. The USB link only exports test logs. Input at the Darwin prompt remains a separate task.
