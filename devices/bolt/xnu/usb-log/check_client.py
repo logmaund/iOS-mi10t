@@ -47,14 +47,15 @@ def fixture(dest,timeout=0):
     return dest.read_bytes()
 
 with tempfile.TemporaryDirectory() as td:
-    POST=(b'USB log test selected\nSTOPPED AT CHECKPOINT 80\n== KERNEL LOG ==\n'
-          +b'fixture\n'*2400+b'\n--- kernel message buffer ---\n'+INIT+MARK+b'\n== END OF LOG ==\n')
+    kernel=b'fixture\n'*2400+b'\n--- kernel message buffer ---\n'+INIT+MARK
+    POST=(b'USB log test selected\nkernel returned: log at 1234, %d bytes\n'%len(kernel)
+          +b'STOPPED AT CHECKPOINT 80\n== KERNEL LOG ==\n'+kernel+b'\n== END OF LOG ==\n')
     result=capture(Path(td),fetch=fixture,pause=lambda _:None)
     assert result.read_bytes()==POST and result.with_suffix('.pre').read_bytes()==PRE
     assert result.suffix=='.log'
     cases=[(b'wrong',POST),(PRE,b'short'),(PRE,PRE),(PRE,POST[:-1]),(PRE,POST+b'x'),
-           (PRE,POST.replace(MARK,b'')),(PRE,POST.replace(INIT,b'')),(PRE,POST.replace(b'80',b'21')),
-           (PRE,POST.replace(b'fixture',b'panic(cpu')),(PRE,POST.replace(b'fixture',b'X'*1000))]
+           (PRE,POST.replace(MARK,b' '*len(MARK))),(PRE,POST.replace(INIT,b' '*len(INIT))),(PRE,POST.replace(b'80',b'21')),
+           (PRE,POST.replace(b'fixture',b'panic(cpu',1).replace(b'fixture',b'short',1)),(PRE,POST.replace(b'fixture',b'short',1)),(PRE,POST.replace(b'fixture',b'X'*1000))]
     for pre,post in cases:
         try:
             capture(Path(td),lambda dest,timeout=0: (dest.write_bytes(post if timeout else pre),dest.read_bytes())[1],lambda _:None)

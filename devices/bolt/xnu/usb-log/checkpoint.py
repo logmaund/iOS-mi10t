@@ -1,6 +1,7 @@
 """Exercise USB Test 04 and the normal shell in QEMU without Qualcomm USB."""
 from pathlib import Path
-import os,re,subprocess,sys
+import os,subprocess,sys
+from userspace import verify
 
 lab=Path(sys.argv[1]).resolve()
 out=lab/'usb-log04'
@@ -17,12 +18,7 @@ for mode in ('qemu','bolt','qemu-normal'):
         forbidden=[b'loader_return_after=',b'a shell on the console']
     elif mode=='qemu-normal':
         required=[b'a shell on the console', b'Darwin Kernel Version']
-        for check in (rb'fork: child \d+ saw 2 in its copy, the parent still 1',
-                      rb'pipe: 7 bytes from pid \d+: bolt04',
-                      rb'mach: 64 messages to itself through a port,',
-                      rb'kevent: 2 timer events of 50 ms in \d+ ms; a pipe with 5 bytes in it is readable'):
-            if not re.search(check,data):
-                raise RuntimeError('Missing userspace result: '+repr(check))
+        verify(data)
         forbidden=[b'POST confirmed',b'loader_return_after=',b'STOPPED AT CHECKPOINT']
     else:
         required=[b'Razer display or timer mismatch']

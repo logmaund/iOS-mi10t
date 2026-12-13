@@ -1,7 +1,7 @@
 """Receive a preflight marker followed by a completed Bolt log via the loader's read-only USB interface."""
 from pathlib import Path
 from datetime import datetime
-import hashlib,os,subprocess,sys,time
+import hashlib,os,re,subprocess,sys,time
 
 def inspect(data):
     start=b'\n== KERNEL LOG ==\n'
@@ -11,6 +11,9 @@ def inspect(data):
     loader,kernel=data[:-len(end)].split(start,1)
     if b'USB log test selected' not in loader or b'STOPPED AT CHECKPOINT 80' not in loader:
         raise ValueError('Unexpected loader result')
+    lengths=re.findall(rb'(?m)^kernel returned: log at [0-9a-fA-F]+, ([0-9]+) bytes\r?$',loader)
+    if lengths!=[str(len(kernel)).encode()]:
+        raise ValueError('Kernel log size differs from loader count')
     if not kernel.endswith(MARK) or INIT not in kernel or b'--- kernel message buffer ---' not in kernel:
         raise ValueError('Missing init, kernel message buffer or checkpoint')
     if b'panic(cpu' in kernel or b'--- panic buffer ---' in kernel:

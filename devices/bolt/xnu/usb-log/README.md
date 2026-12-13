@@ -42,6 +42,24 @@ QEMU returned 17,935 bytes of kernel text and reached checkpoint 80. The normal 
 
 Fastboot reported a successful 11,896,832-byte write to boot_b, selected B with seven retries and rebooted. The unsupported automatic super read did not prevent the write. A remained bootable and marked successful. The image, kernel, EFI files, installation log and emulation records are in `~/.local/share/bolt-xnu/known-good/usb-log-test04`. Run `shasum -a 256 -c SHA256SUMS` there to check the artifacts.
 
+### Verified Razer capture
+
+On December 13, 2026 the Mac received the 25-byte PRE and the 19,615-byte POST over the direct cable. The loader reported 18,161 kernel bytes. The Mac independently measured the same length between the delimiters, found the kernel message buffer and init line, and checked the final checkpoint 80 marker. The first successful pair is `20261213-180600-362575.pre` and `20261213-180600-362575.log`. Verify the private copies with `shasum -a 256 -c capture.sha256` in the archive above. The POST SHA-256 is `622c2fc824502f710f59ae0fbc9e4426646509097d6249ff4951ef3481e3c057`. Keep the raw log local because it includes machine and build identifiers.
+
+| Observed on Bolt | Evidence and limits |
+| --- | --- |
+| Native kernel | Darwin 12377.121.6, board bolt, one CPU, 1.5 GiB reserved by the loader |
+| Root | md0, APFS Root, two files, five directories, 4 MiB RAM disk |
+| Display | 1125 × 2436 logical, 1440 × 2560 panel, 5760 bytes per row. The driver reports no scan counters. |
+| Interrupts | The generic controller lookup failed. The GICv3 driver subsequently reported the virtual timer on PPI 27. The loader measured 19.2 MHz. These messages cannot establish interrupt delivery. |
+| Limitations | The log reports a clock warning and failed swap-file creation. GPU and UFS were disabled. This run reached the return from loading the test init and stopped before user mode. |
+
+The Apollo and Bolt host checks also passed from a fresh extraction of the fork's pinned archive. The two phones use different platform definitions. This capture establishes no Mi 10T hardware behavior.
+
+### Unattended user program experiment
+
+Run `"$py" -B autotest.py "$lab"` after archiving the Test 04 kernel. The script makes a separate test root in `~/.local/share/bolt-xnu/bolt-init-check` and boots QEMU. It runs the four fixed checks from the existing HakiOS PID 1 before the first prompt. No keyboard input or hardware writes are required. The host checks the actual output of each command. The December 13 run completed all four checks and reached the shell. The Razer still has the original Test 04 root.
+
 ## Android alternative
 
 The stock MP and PVT device trees both reserve 2 MiB named pstore. They identify that memory as a removed DMA pool with no map. Neither shows a ramoops node using it. Its address falls inside Renegade's UEFI memory pool. Android A and XNU on B run on separate boots. A post-reboot reader would require demonstrated memory retention, an agreed format and access to that data in stock Android. No test wrote that memory. See the [Linux ramoops documentation](https://docs.kernel.org/admin-guide/ramoops.html).

@@ -2,7 +2,11 @@
 
 The Razer Phone 2 reached the test shell on December 13, 2026, as shown in the [photographed hardware result](results.md#native-razer-result). This is an experimental single-core Darwin kernel with a small HakiOS test environment. It has no iOS userspace, cellular service, GPU acceleration, or Android storage driver. The Mi 10T remains on its separate UniXNU profile.
 
-## Hardware run
+## Current internal boot
+
+[USB Test 04](usb-log/README.md#verified-razer-capture) on boot_b returned 18,161 bytes of XNU kernel text to the Mac. It uses the direct cable. In the Darwin XNU menu entry, press either volume key at the yellow prompt for a one-shot capture, or wait eight seconds for normal boot. Leave the ESP32 disconnected for this build.
+
+## Earlier ESP32 hardware run
 
 1. Charge first. Start the Razer’s existing Renegade 2301.1 firmware and go to the graphical Simple Init grid. Keep the board unplugged until the grid is ready. Earlier tests saw USB hotplug errors and a keyboard crash in the white setup menu.
 2. Remove COM from the Mac. Use the Razer adapter and the board’s USB port. Leave BOOT released until the menu settles. Use volume to move and tap BOOT to select UEFI Boot Menu. Refresh if necessary. Choose the Espressif Razer XNU RAM disk. Leave unrelated storage entries alone.

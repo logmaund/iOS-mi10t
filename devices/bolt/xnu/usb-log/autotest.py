@@ -1,0 +1,66 @@
+"""Build an isolated QEMU-only PID 1 test image with no console input required."""
+from pathlib import Path
+import hashlib, os, shutil, subprocess, sys
+
+here = Path(__file__).resolve().parent
+lab = Path(sys.argv[1]).resolve()
+out = lab / 'bolt-init-check'
+out.mkdir(exist_ok=True)
+hak = lab / 'hakios'
+env = dict(os.environ, XNU_CLANG_DIR=str(lab/'bin'), QEMU_MEMORY='3072M',
+           PATH=str(lab/'bin')+':'+os.environ['PATH'])
+def run(*cmd):
+    subprocess.run(cmd, cwd=out, env=env, check=True)
+
+def pinned(path, sha):
+    if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
+        raise ValueError(path)
+    return path.read_text()
+
+for name in ['bin','lz','hakios','tools/apfs','kernel']:
+    target = out / name
+    source = lab / name if '/' not in name and name != 'kernel' else hak / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists():
+        target.symlink_to(source)
+    if target.resolve() != source.resolve():
+        raise ValueError(target)
+kernel = lab / 'known-good/usb-log-test04/payload/bolt.macho'
+if hashlib.sha256(kernel.read_bytes()).hexdigest() != 'c133df048766258f538558475849c3929c53756bc807e52244bca43fdbc142d1':
+    raise ValueError('Expected the archived Test 04 kernel')
+shutil.copyfile(kernel, out/'bolt.macho')
+script = pinned(hak/'tools/qemu-root.sh','98ab359e76e5176f923a18fead17328c8969aaa248f28ecb85fd61c4948ba746')
+(out/'tools/qemu-root.sh').write_text(script)
+shutil.copytree(hak/'tools/qemu-init', out/'tools/qemu-init', dirs_exist_ok=True)
+main = out/'tools/qemu-init/main.c'
+source = pinned(main,'5427e5e92ffbb1457fbd76b55d8498b00323c1a32b637e38a3bb7a17f8628292')
+where = '\tsay("a shell on the console:'
+if source.count(where) != 1:
+    raise ValueError('Unexpected shell')
+# The existing interpreter modifies its input. Use writable arrays and a fixed set of commands.
+extra = r'''	say("BEGIN local PID 1 checks\n");
+	char process[] = "fork";
+	char pipe_test[] = "pipe bolt04";
+	char port[] = "mach 64";
+	char events[] = "kevent 2";
+	run(process);
+	run(pipe_test);
+	run(port);
+	run(events);
+	say("END local PID 1 checks\n");
+'''
+main.write_text(source.replace(where, extra+where))
+run('bash',out/'tools/qemu-root.sh',out/'root.img')
+for name in ['package','compress']:
+    run(sys.executable,'-B',here.parent/(name+'.py'),out)
+log = out / 'autotest.log'
+run('bash',hak/'tools/bolt-test.sh','--until','a shell on the console','--seconds','60',
+    '--log',log,out/'packed/qemu/EFI/BOOT/BOOTAA64.EFI')
+from userspace import verify
+text = log.read_bytes()
+begin = text.index(b'BEGIN local PID 1 checks')
+end = text.index(b'END local PID 1 checks',begin)
+if not (b'user space: /sbin/launchd, pid 1' in text[:begin] and b'a shell on the console' in text[end:]):
+    raise RuntimeError('Missing PID 1 or shell')
+verify(text[begin:end])
+print('PASS unattended QEMU PID 1 checks and shell')
