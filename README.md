@@ -1,3 +1,11 @@
+# Local development fork
+
+The **Mi 10T** is the primary device. The **Razer Phone 2** is a test device for shared components. See [device profiles, checks and hardware status](devices/README.md). Run `python3 -B tools/check.py both` for the offline checks.
+
+The original project description and its author's handset results follow.
+
+---
+
 # Darwin on Xiaomi Mi 10T (Apollo)
 
 **iOS 27.0.1 (24A446) reaches a readable Setup Assistant on the Xiaomi Mi 10T.** On the 6 GiB Apollo handset, the clock advanced and the animated Hello text changed languages during a temporary RAM boot. Later runs still showed a spinner or a frozen frame. Touch has passed host simulation and still needs hardware bring-up. We are continuing the port on UniXNU.

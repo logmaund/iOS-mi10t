@@ -1,0 +1,24 @@
+{
+  "date": "2026-12-13",
+  "device": "Razer Phone 2",
+  "firmware": "Renegade 2301.1 linus on slot B",
+  "test": "Handoff Test 03",
+  "result": "PASS",
+  "evidence": "Operator reported PASS on the phone. No screen capture or staging address supplied.",
+  "local_build_sha256": "79a7b49cc737545babcc5a8311de7bfe8f708c2538143f4300be89e19b223689",
+  "verified_by_test": {
+    "allocation_mib": 128,
+    "alignment_mib": 32,
+    "framebuffer_format": 1,
+    "checked_boot_argument_fields": true,
+    "device_tree_bytes_read_back": 2924,
+    "release_confirmed_in_memory_map": true
+  },
+  "staging_address": null,
+  "return_to_firmware_confirmed": true,
+  "kernel_image_present": false,
+  "kernel_abi_confirmed": false,
+  "timer_interrupts_tested": false,
+  "xnu_launched": false,
+  "return_evidence": "Operator reported that the UEFI menu was responsive after the pass."
+}

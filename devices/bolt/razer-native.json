@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-13",
+  "device": "Razer Phone 2",
+  "firmware": "Renegade 2301.1 linus on slot B",
+  "evidence": "User photo 2, diagnostic completion screen",
+  "application": "EFI/BOOT/BOOTAA64.EFI from ESP32 USB drive",
+  "local_build_sha256": "9b667adc99be111555ed8900db9669ae33179e5ef0bdb8073290c78d7d58e985",
+  "completion_message_visible": true,
+  "return_to_firmware_confirmed": true,
+  "memory": {
+    "conventional_descriptors": 31,
+    "aligned_upper_mib": 6144,
+    "diagnostic_cap_mib": 6144,
+    "memory_claim_attempted": false,
+    "full_map_captured": false
+  },
+  "gop": {
+    "width": 1440,
+    "height": 2560,
+    "stride_pixels": 1440,
+    "format": 1,
+    "base": "0x9d400000",
+    "bytes": "0xe10000"
+  },
+  "warnings": [
+    "RaiseTpl and RestoreTpl errors visible"
+  ],
+  "xnu_launched": false,
+  "return_evidence": "Operator saw \u201cReturning to firmware.\u201d followed by the photographed UEFI setup screen with Device Manager, Boot Manager and Boot Maintenance Manager."
+}

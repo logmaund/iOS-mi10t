@@ -1,0 +1,17 @@
+# Live reference is the verified collaborator snapshot, not the old top-level DTS.
+name = "Xiaomi Mi 10T"
+role = "primary"
+device = "apollo"
+soc = "SM8250"
+compatible = "xiaomi,apollo"
+board = "UniXNU-apollo-ios27/board.toml"
+dts = "UniXNU-apollo-ios27/dts/apollo.dts"
+includes = "UniXNU-sm8250-common/dts"
+os = "ios-27.0.1-24A446"
+xnu = "12377.121.6"
+# Measurements on the collaborator's phone only. Confirm locally after unlock.
+reference_dram_bytes = 0x180000000
+reference_owned_bytes = 0x100000000
+display = [1080, 2400]
+touch = "Novatek NT36675"
+gpu = "Adreno 650"

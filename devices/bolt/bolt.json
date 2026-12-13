@@ -1,0 +1,54 @@
+{
+  "stock": {
+    "build": "P-SMR9-RC001-ATT-201025.3379",
+    "device": "bolt",
+    "soc": "SDM845",
+    "soc_id": 321,
+    "soc_revision": "2.1",
+    "platform": "MTP",
+    "platform_version": 65536,
+    "platform_subtype_id": 0,
+    "hardware_revision": "4.0",
+    "dtbo_index": 5,
+    "slot_suffix": "_a",
+    "flash_locked": false,
+    "vbmeta_device_state": "unlocked",
+    "verified_boot_state": "orange",
+    "boot_device": "rc2"
+  },
+  "reference": {
+    "repository": "https://github.com/LineageOS/android_kernel_razer_sdm845/tree/52b345907bf53770c19d8ee84ab41d2bf725bbcc/arch/arm64/boot/dts/qcom",
+    "overlay_candidates": [
+      "sdm845-v2-mtp-rc2-pvt-overlay.dts",
+      "sdm845-v2-mtp-rc2-mp-overlay.dts"
+    ],
+    "confirmed_stock_overlay": null
+  },
+  "razer_source": {
+    "url": "https://s3.amazonaws.com/cheryl-factory-images/msm-4.9-3379.tar",
+    "sha256": "dd0ae8194a41fbf5266d5f28af9dfcd29b38ec6c2fb52a88bcfd014fe44a38f1",
+    "index_5_if_makefile_order_preserved": "mp",
+    "shared_by_pvt_and_mp": {
+      "cpu_unit_addresses": [
+        "0",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "600",
+        "700"
+      ],
+      "cpu_address_radix": 16,
+      "psci": "1.0 smc",
+      "gic": "v3",
+      "gicd": "0x17a00000",
+      "gicr": "0x17a60000",
+      "redistributor_stride": "0x20000",
+      "timer_hz": 19200000,
+      "virtual_timer_ppi": 3,
+      "candidate_intid": 19,
+      "interrupt_delivery_tested": false
+    }
+  }
+}

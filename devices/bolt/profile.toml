@@ -1,0 +1,13 @@
+name = "Razer Phone 2"
+role = "shared-code-test"
+device = "bolt"
+soc = "SDM845"
+compatible = "razer,bolt"
+dts = "devices/bolt/test.dts"
+# Synthetic host range. Never use as the phone's physical memory map.
+fixture_bytes = 0x08000000
+display = [1440, 2560]
+stride_pixels = 1440
+gop_format = 1
+firmware = "Renegade 2301.1 linus"
+fastboot_product = "cheryl2"

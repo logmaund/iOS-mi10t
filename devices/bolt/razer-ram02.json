@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-13",
+  "device": "Razer Phone 2",
+  "firmware": "Renegade 2301.1 linus on slot B",
+  "test": "RAM Test 02",
+  "local_build_sha256": "d8164708bd3c77af4e710d110276ff52f4204c78d32ebf85378e0948dca1c22e",
+  "evidence": "Operator reported PASS on the phone. No address readout supplied.",
+  "result": "PASS",
+  "verified_by_test": {
+    "allocation_mib": 128,
+    "alignment_mib": 32,
+    "exact_address_granted": true,
+    "map_sequence": ["ConventionalMemory", "LoaderData", "ConventionalMemory"]
+  },
+  "base": null,
+  "end_exclusive": null,
+  "initial_aligned_span_mib": null,
+  "return_to_firmware_confirmed": null,
+  "memory_contents_tested": false,
+  "xnu_launched": false
+}

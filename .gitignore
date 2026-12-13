@@ -10,3 +10,5 @@ local.toml
 *.apfs
 *.raw
 *.log
+
+__pycache__/
