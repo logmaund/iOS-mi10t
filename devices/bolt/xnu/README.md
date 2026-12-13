@@ -1,6 +1,6 @@
 # Bolt XNU RAM boot
 
-The Razer Phone 2 reached the test shell on December 13, 2026, according to the [operator report](results.md#native-razer-result). This is an experimental single-core Darwin kernel with a small HakiOS test environment. It has no iOS userspace, cellular service, GPU acceleration, or Android storage driver. The Mi 10T remains on its separate UniXNU profile.
+The Razer Phone 2 reached the test shell on December 13, 2026, as shown in the [photographed hardware result](results.md#native-razer-result). This is an experimental single-core Darwin kernel with a small HakiOS test environment. It has no iOS userspace, cellular service, GPU acceleration, or Android storage driver. The Mi 10T remains on its separate UniXNU profile.
 
 ## Hardware run
 

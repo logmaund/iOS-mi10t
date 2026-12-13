@@ -33,8 +33,17 @@ The former Wii U UDisk disappeared during both attempts to create a partition ma
 
 ## Native Razer result
 
-**PASS by operator observation on December 13, 2026.** The operator selected the ESP32 disk from Simple Init on the Razer Phone 2 and confirmed the shell banner or prompt. In this image the [test program](https://github.com/oosexgang/hakios-xnu-kernel/blob/f6255b626910bede2f147b91f763af359119fd9f/tools/qemu-init/main.c) prints that banner after opening the console. This places the run beyond the UEFI handoff, kernel initialization, APFS root mount and execution of the test /sbin/launchd as PID 1.
+**PASS on the Razer Phone 2, photographed December 13, 2026.** After selecting the ESP32 disk in Simple Init, the operator photographed the device showing the APFS root, the HakiOS test program running as `/sbin/launchd` with PID 1, the shell banner and a `#` prompt.
 
-The Mac was disconnected. There is no native screenshot or serial transcript in this run log. Uptime and ps were exercised in QEMU only. Physical shell input, repeated boots, storage, other CPU cores and iOS userspace have not been demonstrated. BOOT remains a UEFI Enter key. The test did not establish keyboard support inside Darwin.
+| Visible on the phone | Interpretation |
+| --- | --- |
+| `bolt (Razer Phone 2 (Renegade linus 2301.1))` | The [test program](https://github.com/oosexgang/hakios-xnu-kernel/blob/f6255b626910bede2f147b91f763af359119fd9f/tools/qemu-init/main.c) reads the board name and description from the running kernel. The QEMU test reports `qemu-virt`. |
+| Darwin Kernel Version 12377.121.6, arm64 | The photographed build timestamp matches the local kernel build. |
+| One processor, 1535 MB | The loader caps the memory window at 1536 MiB and reserves 1 MiB for panic logs. This is the kernel allocation. |
+| Swap file creation failed | Boot continued through PID 1 to the prompt. The cause and behavior under memory pressure are untested. |
+
+The original photograph is stored outside Git at `~/.local/share/bolt-xnu/known-good/bolt-01/razer-shell.jpg`. Its SHA-256 is `bdedcba1a82aabc9aa9139f9df53712635f14bca71b3c2976a12f16ddd5e6023`. Run `shasum -a 256 -c photo.sha256` there to verify the copy.
+
+The photo establishes shell startup. The Mac was disconnected and no phone serial transcript was collected. Only QEMU ran `uptime` and `ps`. Physical shell input, repeatability, internal storage, other CPU cores and iOS userspace remain unverified. BOOT was tested as Enter in UEFI.
 
 The verified local application, partition table, EFI image and checksums are preserved under `~/.local/share/bolt-xnu/known-good/bolt-01`. Keep the [next Wi-Fi test](next-test.md) separate from this baseline.

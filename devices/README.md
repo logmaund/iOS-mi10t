@@ -22,7 +22,7 @@ The default checks Apollo. The second command uses only the Razer profile. The t
 | Source | Archived UniXNU-apollo-ios27 board plus UniXNU-sm8250-common | [Razer vendor tree comparison](bolt/bolt.json) and [measured GOP](bolt/razer-native.json) |
 | Memory | Collaborator's 6 GiB reference with 4 GiB requested | Synthetic 128 MiB host fixture, never a physical RAM map |
 | Display | 1080 × 2400, mock padded stride | 1440 × 2560, measured 5760-byte rows |
-| Local hardware | Pending unlock and comparison | EFI inventory, RAM allocation, [Test 03 and UEFI return](bolt/razer-handoff03.json), [Test 04 pass](bolt/test04/results.json), [reported native XNU shell](bolt/xnu/results.md) |
+| Local hardware | Pending unlock and comparison | EFI inventory, RAM allocation, [Test 03 and UEFI return](bolt/razer-handoff03.json), [Test 04 pass](bolt/test04/results.json), [photographed native XNU shell](bolt/xnu/results.md) |
 
 The earlier top-level dts/apollo.dts predates the 6 GiB changes. The runner uses the board and device tree inside the [collaborator snapshot](../docs/apollo-source-backup.md). It compiles both trees with dtc, runs UniXNU's generator and independently decodes the resulting Apple device trees. The Apollo test supplies a temporary placeholder identifier. The Bolt fixture omits all Apollo-specific device drivers, firmware, storage settings and OS identity. Neither test emits a boot image.
 
@@ -62,4 +62,4 @@ The Razer reached five green bars. The saved ESP32 result agreed with the panel 
 
 ## XNU RAM boot · Bolt
 
-[Single-core XNU and APFS test](bolt/xnu/README.md) uses HakiOS as a separate kernel experiment. The operator reached the shell prompt on the Razer. [The run log](bolt/xnu/results.md) distinguishes this result from commands tested under QEMU.
+[Single-core XNU and APFS test](bolt/xnu/README.md) uses HakiOS as a separate kernel experiment. The Razer photo shows the Bolt board name, PID 1 and the shell prompt. [The run log](bolt/xnu/results.md) distinguishes this result from commands tested under QEMU.
