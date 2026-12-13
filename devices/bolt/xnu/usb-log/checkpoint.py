@@ -1,10 +1,11 @@
 """Exercise USB Test 04 and the normal shell in QEMU without Qualcomm USB."""
 from pathlib import Path
 import os,subprocess,sys
-from userspace import verify
+from userspace import verify, verify_pid1
 
 lab=Path(sys.argv[1]).resolve()
-out=lab/'usb-log04'
+pid1=sys.argv[2:]==['--pid1']
+out=lab/('usb-log05' if pid1 else 'usb-log04')
 os.environ['QEMU_MEMORY']='3072M'
 for mode in ('qemu','bolt','qemu-normal'):
     log=out/(mode+'.log')
@@ -13,13 +14,17 @@ for mode in ('qemu','bolt','qemu-normal'):
     subprocess.run(['bash',lab/'hakios/tools/bolt-test.sh','--until',marker,
                     '--seconds','65','--log',log,*commands,out/(mode+'.efi')],cwd=lab,check=True)
     data=log.read_bytes()
-    if mode=='qemu':
+    if mode=='qemu' and pid1:
+        required=[b'bolt_diag=5 ',b'POST back in UEFI',b'POST PID 1 log ready',b'CPU halted']
+        forbidden=[b'panic(cpu',b'a shell on the console',b'STOPPED AT CHECKPOINT']
+        print('Timer ms',verify_pid1(data))
+    elif mode=='qemu':
         required=[b'STOPPED AT CHECKPOINT 80',b'POST back in UEFI',b'POST confirmed checkpoint 80 and init log']
         forbidden=[b'loader_return_after=',b'a shell on the console']
     elif mode=='qemu-normal':
         required=[b'a shell on the console', b'Darwin Kernel Version']
         verify(data)
-        forbidden=[b'POST confirmed',b'loader_return_after=',b'STOPPED AT CHECKPOINT']
+        forbidden=[b'POST confirmed',b'loader_return_after=',b'STOPPED AT CHECKPOINT',b'BOLT05 BEGIN',b'bolt_diag=5']
     else:
         required=[b'Razer display or timer mismatch']
         forbidden=[b'jumping to',b'POST confirmed checkpoint 80 and init log']

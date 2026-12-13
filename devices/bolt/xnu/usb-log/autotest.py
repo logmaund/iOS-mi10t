@@ -4,8 +4,9 @@ import hashlib, os, shutil, subprocess, sys
 
 here = Path(__file__).resolve().parent
 lab = Path(sys.argv[1]).resolve()
-out = lab / 'bolt-init-check'
-out.mkdir(exist_ok=True)
+pid1 = sys.argv[2:] == ['--pid1']
+out = lab / 'usb-log05/payload' if pid1 else lab / 'bolt-init-check'
+out.mkdir(exist_ok=True, parents=True)
 hak = lab / 'hakios'
 env = dict(os.environ, XNU_CLANG_DIR=str(lab/'bin'), QEMU_MEMORY='3072M',
            PATH=str(lab/'bin')+':'+os.environ['PATH'])
@@ -30,6 +31,11 @@ if hashlib.sha256(kernel.read_bytes()).hexdigest() != 'c133df048766258f538558475
     raise ValueError('Expected the archived Test 04 kernel')
 shutil.copyfile(kernel, out/'bolt.macho')
 script = pinned(hak/'tools/qemu-root.sh','98ab359e76e5176f923a18fead17328c8969aaa248f28ecb85fd61c4948ba746')
+if pid1:
+    shutil.copyfile(here/'child.c',out/'tools/child.c')
+    mark='python3 "$HERE/tools/apfs/mkapfs.py"'
+    if script.count(mark)!=1: raise ValueError(mark)
+    script=script.replace(mark,(here/'child.sh').read_text()+mark)
 (out/'tools/qemu-root.sh').write_text(script)
 shutil.copytree(hak/'tools/qemu-init', out/'tools/qemu-init', dirs_exist_ok=True)
 main = out/'tools/qemu-init/main.c'
@@ -49,10 +55,34 @@ extra = r'''	say("BEGIN local PID 1 checks\n");
 	run(events);
 	say("END local PID 1 checks\n");
 '''
+if pid1:
+    entry='__asm__(".globl _start'
+    assert source.count(entry)==1
+    source=source.replace(entry,(here/'pid1-check.h').read_text()+'\n'+entry)
+    extra='\tbolt_check();\n'
+    # Poll with zero timeout. If timer delivery fails, still try to report earlier results.
+    proc=out/'tools/qemu-init/processes.c'
+    text=pinned(proc,'0a03db30b0017c938bbf767e746fe57d0950a681a3f602945a63f0a6b720060a')
+    original=text
+    text=text[text.index('void\ncommand_kevent('):]
+    text=text[:text.index('\n}\n')+3].replace('command_kevent(', 'bolt_kevent(')
+    a=text.index('\twhile (fired < count) {', text.index('bolt_kevent('))
+    b=text.index('\t\tfired +=',a)
+    text=text[:a]+"""	int64_t poll[2] = {0,0};
+	for (unsigned tries = 0; fired < count && tries < 1000000; ++tries) {
+		long n = syscall6(SYS_kevent, kq, 0, 0, (long)&event, 1, (long)poll);
+		if (now_us() - start > 1500000) break;
+		if (!n) continue;
+		if (n != 1 || event.filter != EVFILT_TIMER) break;
+"""+text[b:]
+    proc.write_text(original+'\n'+text.replace('(long)&event, 1, 0) == 1 && event.filter == EVFILT_READ && event.data == 5',
+                                 '(long)&event, 1, (long)poll) == 1 && event.filter == EVFILT_READ && event.data == 5',1))
 main.write_text(source.replace(where, extra+where))
 run('bash',out/'tools/qemu-root.sh',out/'root.img')
 for name in ['package','compress']:
     run(sys.executable,'-B',here.parent/(name+'.py'),out)
+if pid1:
+    sys.exit(0)
 log = out / 'autotest.log'
 run('bash',hak/'tools/bolt-test.sh','--until','a shell on the console','--seconds','60',
     '--log',log,out/'packed/qemu/EFI/BOOT/BOOTAA64.EFI')

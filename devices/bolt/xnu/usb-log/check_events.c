@@ -88,7 +88,11 @@ int main(void) {
     scan=1;assert(request_log_mode()==1);
     scan=2;assert(request_log_mode()==1);
     assert(before_kernel() && starts==1);
+#ifdef PID1_DIAG
+    const char *expected="BOLT05 PRE PID 1\n";
+#else
     const char *expected="BOLT04 PRE CHECKPOINT 80\n";
+#endif
     assert(wire_n==strlen(expected)+16 && !memcmp(wire+12,expected,strlen(expected)));
     wire_n=0;
     returned_log();
@@ -106,6 +110,23 @@ int main(void) {
     assert(!wire_n);
     staged_len=kernel_part_len=sizeof out_buf;
     memset(out_buf,'k',sizeof out_buf);
+#ifdef PID1_DIAG
+    const char *msg="BOLT05 BEGIN PID 1\n";
+    memcpy(out_buf+100,msg,strlen(msg));
+    loader_ctx[CTX_REASON]=0;
+    returned_log();
+    assert(!wire_n);
+    msg="BOLT05 END PID 1\n";
+    memcpy(out_buf+500,msg,strlen(msg));
+    loader_ctx[CTX_REASON]=1;
+    returned_log();
+    assert(!wire_n);
+    loader_ctx[CTX_REASON]=0;
+    memcpy(out_buf+800,"panic(cpu",9);
+    returned_log();
+    assert(!wire_n);
+    memset(out_buf+800,'k',9);
+#else
     const char *msg="--- BOLT04 checkpoint 80 after load_init_program ---";
     memcpy(out_buf+500,msg,strlen(msg));
     returned_log();
@@ -116,6 +137,7 @@ int main(void) {
     returned_log();
     assert(!wire_n);
     loader_ctx[CTX_ESR]=80;
+#endif
     kernel_part_at=staged_len+1;
     returned_log();
     assert(!wire_n);

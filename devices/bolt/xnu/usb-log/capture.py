@@ -3,25 +3,31 @@ from pathlib import Path
 from datetime import datetime
 import hashlib,os,re,subprocess,sys,time
 
-def inspect(data):
+def inspect(data, pid1=False):
     start=b'\n== KERNEL LOG ==\n'
     end=b'\n== END OF LOG ==\n'
     if not 0<len(data)<=2097152 or start not in data or not data.endswith(end):
         raise ValueError('Missing or incomplete kernel log section')
     loader,kernel=data[:-len(end)].split(start,1)
-    if b'USB log test selected' not in loader or b'STOPPED AT CHECKPOINT 80' not in loader:
+    expected=b'bolt_diag=5 ' if pid1 else b'STOPPED AT CHECKPOINT 80'
+    if b'USB log test selected' not in loader or expected not in loader:
         raise ValueError('Unexpected loader result')
     lengths=re.findall(rb'(?m)^kernel returned: log at [0-9a-fA-F]+, ([0-9]+) bytes\r?$',loader)
     if lengths!=[str(len(kernel)).encode()]:
         raise ValueError('Kernel log size differs from loader count')
-    if not kernel.endswith(MARK) or INIT not in kernel or b'--- kernel message buffer ---' not in kernel:
+    if (not pid1 and not kernel.endswith(MARK)) or INIT not in kernel or b'--- kernel message buffer ---' not in kernel:
         raise ValueError('Missing init, kernel message buffer or checkpoint')
     if b'panic(cpu' in kernel or b'--- panic buffer ---' in kernel:
         raise ValueError('Unexpected panic')
+    if pid1:
+        from userspace import verify_pid1
+        elapsed=verify_pid1(kernel)
+        print('PID 1 passed fork, separate Mach-O exec, pipe, Mach and kqueue. Timer ms',elapsed)
     return len(kernel),b'Darwin Kernel Version' in kernel
 
-DEVICE='boltlog04'
-PRE=b'BOLT04 PRE CHECKPOINT 80\n'
+PID1=sys.argv[1:]==['--pid1']
+DEVICE='boltlog05' if PID1 else 'boltlog04'
+PRE=b'BOLT05 PRE PID 1\n' if PID1 else b'BOLT04 PRE CHECKPOINT 80\n'
 MARK=b'\n--- BOLT04 checkpoint 80 after load_init_program ---\n'
 INIT=b'load_init_program: attempting to load /sbin/launchd'
 
@@ -51,20 +57,20 @@ def capture(path,fetch=receive,pause=time.sleep):
     if mode!=PRE:
         raise ValueError('Unexpected PRE response, stopping')
     proof.rename(proof.with_suffix(''))
-    print('PRE verified.', 'Checkpoint 80 requested',flush=True)
+    print('PRE verified.', 'PID 1 requested' if PID1 else 'Checkpoint 80 requested',flush=True)
     # Keep the host from issuing USB requests while XNU owns the only CPU.
     pause(12)
     dest=path/(stamp+'.partial')
     data=fetch(dest,timeout=75)
-    n,darwin=inspect(data)
+    n,darwin=inspect(data,PID1)
     dest=dest.rename(dest.with_suffix('.log'))
-    print('POST verified',dest,'kernel bytes',n,'checkpoint',80,'Darwin banner',darwin,
+    print('POST verified',dest,'kernel bytes',n,'mode',DEVICE,'Darwin banner',darwin,
           'SHA256',hashlib.sha256(data).hexdigest(),flush=True)
     return dest
 
 if __name__=='__main__':
     os.umask(0o077)
-    path=Path.home()/'.local/share/bolt-xnu/usb-log04/captures'
+    path=Path.home()/'.local/share/bolt-xnu'/('usb-log05' if PID1 else 'usb-log04')/'captures'
     path.mkdir(mode=0o700,parents=True,exist_ok=True)
     try:
         capture(path)

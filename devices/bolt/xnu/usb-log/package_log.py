@@ -5,13 +5,18 @@ from subprocess import run
 import sys
 lab=Path(sys.argv[1]).resolve()
 src=Path(__file__).resolve().parents[1]/'internal'
-out=lab/'usb-log04'
+pid1=sys.argv[2:]==['--pid1']
+out=lab/('usb-log05' if pid1 else 'usb-log04')
 pin='c16dc4f198b7b570295487a7ecf72a845e3e859e76632a114ccfd561ebb9be23'
+if pid1:
+    pin='03e60a14482ce36cb4f0ccef54c2c5ec73238d83fc69ef95296a4812fb470d7f'
 if sha256((out/'bolt.efi').read_bytes()).hexdigest()!=pin:
     raise ValueError('Unexpected log build')
 for name in ['build.py','check.py']:
     text=(src/name).read_text()
     text=text.replace("lab/'internal'","lab/'usb-log04'").replace("lab/'known-good/bolt-01/BOOTAA64.EFI'","lab/'usb-log04/bolt.efi'")
+    if pid1:
+        text=text.replace("lab/'usb-log04","lab/'usb-log05")
     if name=='build.py':
         old='01572db0508415f194d5ee8ddbf51eb15b58a24120f7e7bfbc132ec00c02e8b2'
         if text.count(old)!=1: raise ValueError('Base packager revision changed')

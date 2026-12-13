@@ -4,7 +4,7 @@ The Razer Phone 2 reached the test shell on December 13, 2026, as shown in the [
 
 ## Current internal boot
 
-[USB Test 04](usb-log/README.md#verified-razer-capture) on boot_b returned 18,161 bytes of XNU kernel text to the Mac. It uses the direct cable. In the Darwin XNU menu entry, press either volume key at the yellow prompt for a one-shot capture, or wait eight seconds for normal boot. Leave the ESP32 disconnected for this build.
+[USB Test 05](usb-log/test05.md) on boot_b adds a second ARM64 executable and process, IPC and timer checks. [USB Test 04](usb-log/README.md#verified-razer-capture) previously returned 18,161 bytes of XNU kernel text to the Mac. It uses the direct cable. In the Darwin XNU menu entry, press either volume key at the yellow prompt for a one-shot capture, or wait eight seconds for normal boot. Leave the ESP32 disconnected for this build.
 
 ## Earlier ESP32 hardware run
 

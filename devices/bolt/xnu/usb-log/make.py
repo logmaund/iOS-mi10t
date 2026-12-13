@@ -4,7 +4,9 @@ import lzma, hashlib, os, shutil, subprocess, sys
 if not __debug__: raise RuntimeError('Enable assertions')
 lab=Path(sys.argv[1]).resolve()
 here=Path(__file__).resolve().parent
-stage=lab/'usb-log04'
+pid1=sys.argv[2:]==['--pid1']
+stage=lab/('usb-log05' if pid1 else 'usb-log04')
+serial='boltlog05' if pid1 else 'boltlog04'
 stage.mkdir(exist_ok=True)
 os.chdir(stage)
 def run(*args):
@@ -23,8 +25,12 @@ for f in ('reply.h','export.h'):
     shutil.copyfile(here/f,f)
 raw=(s/'ram.bin').read_bytes()
 kernel=(stage/'payload/bolt.macho').read_bytes()
-root=(lab/'root.img').read_bytes()
-assert hashlib.sha256(root).hexdigest()=='e99bf2ae476a038a1d9a4f7cdaec40172d3cf9b409ca808590fd23b700b50e82'
+root=(stage/'payload/root.img' if pid1 else lab/'root.img').read_bytes()
+if pid1:
+    assert hashlib.sha256(kernel).hexdigest()=='c133df048766258f538558475849c3929c53756bc807e52244bca43fdbc142d1'
+    assert b'BOLT05 BEGIN PID 1' in root and b'bolt_diag=5' in root
+else:
+    assert hashlib.sha256(root).hexdigest()=='e99bf2ae476a038a1d9a4f7cdaec40172d3cf9b409ca808590fd23b700b50e82'
 assert b'BOLT04 checkpoint 80' in kernel and raw.count(kernel)==raw.count(root)==1
 assert lzma.decompress((s/'ram.lzma').read_bytes())==raw
 # Use HakiOS's descriptor and startup code, never its USB command processor.
@@ -33,7 +39,7 @@ usb=usb[usb.index('#define USB_EP_OUT'):usb.index('/*\n * Pump controller events
 usb=replace(usb,'(1024 * 1024)','65536')
 for name in ('prod','serial'):
     line=next(l for l in usb.splitlines() if 'usb_str_'+name+'[' in l)
-    usb=replace(usb,line,line.split('=')[0]+'= { 20, 3, '+', '.join(repr(c)+', 0' for c in 'boltlog04')+' };')
+    usb=replace(usb,line,line.split('=')[0]+'= { 20, 3, '+', '.join(repr(c)+', 0' for c in serial)+' };')
 usb=replace(usb,'efi_status s = USB->start_ex(&set);','''if (!USB || !USB->start_ex || !USB->handle_event || !USB->send ||
         !USB->allocate_transfer_buffer) return 0;
     efi_status s = USB->start_ex(&set);''')
@@ -54,8 +60,20 @@ code=replace(code,'    if (!run_kernel(0,0))','''    int selection=request_log_m
 code=replace(code,'    print("XNU returned.', '    if (selection) returned_log();\n    print("XNU returned.')
 code=replace(code,'if (!run_kernel(0,0)) return stop_boot("Kernel handoff failed");',
              'if (!run_kernel(selection,selection?80:0)) { if (selection) { print("Handoff failed\\n"); BS->stall(20000000); reboot(); } return stop_boot("Kernel handoff failed"); }')
+if pid1:
+    code='#define PID1_DIAG 1\n'+code
+    code=replace(code,'run_kernel(selection,selection?80:0)','run_kernel(selection,0)')
 Path('log.c').write_text(code)
 r=pinned(s/'src/run.c','f45c44e11d802e97f63a3a760ab2055d8b5be1e45cc525ff82e4984d2c1aaca4')
+if pid1:
+    r=replace(r,'\t\tconst char *c = pi.cmdline;', '''if (have_checkpoint) {
+            for (const char *arg="bolt_diag=5 "; *arg; ++arg) {
+                if (n>=BOOT_LINE_LENGTH-1) return 0;
+                ba->commandLine[n++]=*arg;
+            }
+        }
+        const char *c = pi.cmdline;''')
+    Path('src/run.c').write_text(r)
 assert 'write_blocks(' not in Path('src/ufs_service.c').read_text()
 assert 'write_blocks(' not in Path('src/logstore.c').read_text()
 cc=[lab/'bin/clang','--target=aarch64-unknown-windows','-ffreestanding','-fno-builtin','-fno-stack-protector','-fshort-wchar','-mgeneral-regs-only','-O2','-I.','-I'+str(lab/'lz')]
@@ -68,5 +86,5 @@ for name in ('qemu','qemu-normal','bolt'):
     data=target.read_bytes()
     assert data.count(Path('ram.lzma').read_bytes())==1
     assert (b'Razer display or timer mismatch' in data)==(name=='bolt')
-    assert ('boltlog04'.encode('utf-16le') in data)==(name=='bolt')
+    assert (serial.encode('utf-16le') in data)==(name=='bolt')
     print(name,len(data),hashlib.sha256(data).hexdigest())

@@ -1,4 +1,8 @@
-# Razer USB Test 04
+# Razer USB diagnostics
+
+The current build is [Test 05 with an independent user program](test05.md). The commands below reproduce Test 04.
+
+## Razer USB Test 04
 
 Use a direct data cable to a trusted Mac. Leave the ESP32 disconnected. The loader sends one preflight message and then the XNU boot log. This is a one-shot diagnostic. It does not provide interactive debugging or keyboard input.
 

@@ -1,7 +1,7 @@
 """Local-only fixture to verify the Mac Fastboot client's log request and framing."""
 from pathlib import Path
 import socket,subprocess,tempfile
-from capture import capture,PRE,INIT,MARK
+from capture import capture,PRE,INIT,MARK,PID1
 
 def take(s,n):
     b=bytearray()
@@ -48,18 +48,31 @@ def fixture(dest,timeout=0):
 
 with tempfile.TemporaryDirectory() as td:
     kernel=b'fixture\n'*2400+b'\n--- kernel message buffer ---\n'+INIT+MARK
+    if PID1:
+        kernel=(b'user space: /sbin/launchd, pid 1, test\nBOLT05 BEGIN PID 1\n'
+                b'fork: child 2 saw 2 in its copy, the parent still 1\nBOLT05 exec /bin/bolt-child\n'
+                b'fork: child 3 ran it and exited with 53\npipe: 7 bytes from pid 4: bolt04\n'
+                b'mach: 64 messages to itself through a port, 1 ns each\n'
+                b'kevent: 2 timer events of 50 ms in 100 ms; a pipe with 5 bytes in it is readable\n'
+                b'BOLT05 END PID 1\n'+kernel[:-len(MARK)])
     POST=(b'USB log test selected\nkernel returned: log at 1234, %d bytes\n'%len(kernel)
-          +b'STOPPED AT CHECKPOINT 80\n== KERNEL LOG ==\n'+kernel+b'\n== END OF LOG ==\n')
+          +(b'cmdline: bolt_diag=5 -v' if PID1 else b'STOPPED AT CHECKPOINT 80')+b'\n== KERNEL LOG ==\n'+kernel+b'\n== END OF LOG ==\n')
     result=capture(Path(td),fetch=fixture,pause=lambda _:None)
     assert result.read_bytes()==POST and result.with_suffix('.pre').read_bytes()==PRE
     assert result.suffix=='.log'
     cases=[(b'wrong',POST),(PRE,b'short'),(PRE,PRE),(PRE,POST[:-1]),(PRE,POST+b'x'),
            (PRE,POST.replace(MARK,b' '*len(MARK))),(PRE,POST.replace(INIT,b' '*len(INIT))),(PRE,POST.replace(b'80',b'21')),
            (PRE,POST.replace(b'fixture',b'panic(cpu',1).replace(b'fixture',b'short',1)),(PRE,POST.replace(b'fixture',b'short',1)),(PRE,POST.replace(b'fixture',b'X'*1000))]
+    if PID1:
+        cases=[case for case in cases if case!=(PRE,POST)]
+        for old,new in [(b'bolt_diag=5',b'bolt_diag=0'),(b'exited with 53',b'exited with 01'),
+                        (b'100 ms',b'000 ms'),(b'BEGIN PID 1',b'BEGIN PID 2'),(b'64 messages',b'00 messages')]:
+            assert old in POST
+            cases.append((PRE,POST.replace(old,new)))
     for pre,post in cases:
         try:
             capture(Path(td),lambda dest,timeout=0: (dest.write_bytes(post if timeout else pre),dest.read_bytes())[1],lambda _:None)
-        except ValueError:
+        except (ValueError,RuntimeError):
             continue
         raise RuntimeError('Bad capture accepted')
     print('PASS separate PRE/POST, bad marker and short log')

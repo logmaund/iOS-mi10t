@@ -15,7 +15,11 @@ static int request_log_mode(void) {
         return 0;
     }
     console_attribute(EFI_TEXT_YELLOW);
+#ifdef PID1_DIAG
+    print("USB TEST 05 | Either volume key for PID 1 checks | Wait 8s for shell\n");
+#else
     print("USB TEST 04 | Either volume key for log | Wait 8s for shell\n");
+#endif
     console_attribute(EFI_TEXT_LIGHTGRAY);
     for (int i=0;i<400;i++) {
         log_key k={0,0};
@@ -106,13 +110,21 @@ static int exchange(const char *phase,const uint8_t *bytes,size_t len) {
 static int before_kernel(void) {
     print("USB log test selected. PRE before XNU.\n");
 #ifdef BOLT
+#ifdef PID1_DIAG
+    static const uint8_t hello[]="BOLT05 PRE PID 1\n";
+#else
     static const uint8_t hello[]="BOLT04 PRE CHECKPOINT 80\n";
+#endif
     if (!usb_start()) { print("PRE controller unavailable\n");return 0; }
     if (!exchange("PRE",hello,sizeof hello-1)) return 0;
 #else
     print("PRE skipped in QEMU. No Qualcomm USB.\n");
 #endif
+#ifdef PID1_DIAG
+    print("Running PID 1 checks before returning to UEFI.\n");
+#else
     print("Returning at checkpoint 80 after loading init.\n");
+#endif
     BS->stall(1000000);
     return 1;
 }
@@ -120,7 +132,11 @@ static int before_kernel(void) {
 static void returned_log(void) {
     screen_quiet=0;
     print("POST back in UEFI\n");
+#ifdef PID1_DIAG
+    if (loader_ctx[CTX_REASON]!=0) {
+#else
     if (loader_ctx[CTX_REASON]!=2 || loader_ctx[CTX_ESR]!=80) {
+#endif
         print("POST unexpected return: reason %d detail %x\n",
               loader_ctx[CTX_REASON],loader_ctx[CTX_ESR]);
         return;
@@ -131,12 +147,23 @@ static void returned_log(void) {
         return;
     }
     const char *data=out_buf+kernel_part_at;
+#ifdef PID1_DIAG
+    if (!contains_text(data,kernel_part_len,"BOLT05 BEGIN PID 1\n") ||
+        !contains_text(data,kernel_part_len,"BOLT05 END PID 1\n") ||
+        contains_text(data,kernel_part_len,"panic(cpu") ||
+        contains_text(data,kernel_part_len,"--- panic buffer ---")) {
+        print("POST missing PID 1 output or panic\n");
+        return;
+    }
+    print("POST PID 1 log ready | framed bytes %d\n",kernel_part_len);
+#else
     if (!contains_text(data,kernel_part_len,"--- BOLT04 checkpoint 80 after load_init_program ---") ||
         !contains_text(data,kernel_part_len,"load_init_program: attempting to load /sbin/launchd")) {
         print("POST missing init or checkpoint evidence\n");
         return;
     }
     print("POST confirmed checkpoint 80 and init log | framed bytes %d\n",kernel_part_len);
+#endif
 #ifdef BOLT
     exchange("POST",(const uint8_t *)staged_data,staged_len);
 #endif
