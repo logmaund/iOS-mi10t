@@ -22,7 +22,7 @@ The default checks Apollo. The second command uses only the Razer profile. The t
 | Source | Archived UniXNU-apollo-ios27 board plus UniXNU-sm8250-common | [Razer vendor tree comparison](bolt/bolt.json) and [measured GOP](bolt/razer-native.json) |
 | Memory | Collaborator's 6 GiB reference with 4 GiB requested | Synthetic 128 MiB host fixture, never a physical RAM map |
 | Display | 1080 × 2400, mock padded stride | 1440 × 2560, measured 5760-byte rows |
-| Local hardware | Pending unlock and comparison | EFI inventory, RAM allocation, [handoff rehearsal and UEFI return](bolt/razer-handoff03.json) |
+| Local hardware | Pending unlock and comparison | EFI inventory, RAM allocation, [Test 03 and UEFI return](bolt/razer-handoff03.json), [Test 04 pass](bolt/test04/results.json) |
 
 The earlier top-level dts/apollo.dts predates the 6 GiB changes. The runner uses the board and device tree inside the [collaborator snapshot](../docs/apollo-source-backup.md). It compiles both trees with dtc, runs UniXNU's generator and independently decodes the resulting Apple device trees. The Apollo test supplies a temporary placeholder identifier. The Bolt fixture omits all Apollo-specific device drivers, firmware, storage settings and OS identity. Neither test emits a boot image.
 
@@ -36,7 +36,7 @@ The earlier Razer Test 03 used a HakiOS-style 736-byte argument structure. The e
 
 The [collaborator report](../docs/apollo-progress-2026-12-13.md) describes a readable Setup Assistant with intermittent stalls on their handset. Only host tests ran here for Apollo. The original display fallback, fence wait and render-server recovery checks passed. The original touch test ran with synthetic section data through mock SPI. This does not validate the physical controller, firmware or HID linkage.
 
-1. On the Razer, the next useful physical test is a reversible EFI rehearsal of the **UniXNU** argument layout and video fields. Obtain fresh memory and graphics values from firmware. No additional Android partition changes are needed for that test.
+1. The Razer passed the UniXNU boot data rehearsal. Use its measured GOP geometry for display regression tests. Keep Apollo-specific GPU and touchscreen tests on the Mi 10T.
 2. After unlocking the Mi 10T, compare its live DRAM banks and reserved areas, display, touch controller and storage layout to the archived board. In particular the board embeds handset-specific storage offsets. Do not assume the local MIUI layout matches. Keep the Razer firmware, boot slots and touch configuration separate.
 3. Confirm the missing UEFI checkout, kernel and separate OS and firmware inputs before preparing a temporary Apollo build. Measure first readable screen, continued animation and first input separately. Storage, GPU, input, audio, networking and power remain unverified on the local Mi 10T.
 
@@ -50,4 +50,4 @@ The [collaborator report](../docs/apollo-progress-2026-12-13.md) describes a rea
 
 ## Test 04 · Bolt
 
-The [UniXNU data rehearsal](bolt/test04/README.md) implements the next step above. It uses the archived DarwinBoot layout and GOP conversion with the live firmware values. See the [offline results](bolt/test04/results.json) for the exact staged binaries and tests. The Razer handset result is pending.
+The Razer operator reported **PASS** for the [UniXNU data rehearsal](bolt/test04/README.md). See the [collaborator summary](bolt/test04/hardware.md) and [results with build hashes](bolt/test04/results.json). The Razer has yet to enter XNU.

@@ -23,5 +23,22 @@
     "esp32/.pio/build/observe/firmware.bin": "1334bcea827e50f6a8525251b332f860eaa8d096b38dba67fd26a7b824d3421e"
   },
   "efi_sectors": 19,
-  "handset_result": null
+  "handset_result": "PASS",
+  "handset": {
+    "device": "Razer Phone 2 (bolt, SDM845)",
+    "firmware": "Renegade 2301.1 linus on slot B",
+    "evidence": "Operator reported PASS during the physical Test 04 run.",
+    "test_revision": "6a9da64f11837ff115e4c11c80665c23ce1f2af5",
+    "allocation_mib": 256,
+    "alignment_mib": 2,
+    "argument_bytes": 1152,
+    "tree_bytes": 12152,
+    "live_gop_conversion": true,
+    "staged_data_readback": true,
+    "release_confirmed_in_memory_map": true,
+    "staging_address": null,
+    "return_to_firmware_confirmed": null,
+    "boot_services_exited": false,
+    "xnu_launched": false
+  }
 }
