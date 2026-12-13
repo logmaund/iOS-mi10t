@@ -1,4 +1,16 @@
-# RazerLink
+# Razer Phone 2 UEFI controls
+
+## Local Enter button
+
+This ESP32-S3 build uses the physical BOOT button for Enter and keeps the read-only Test 05 disk. Bluetooth is disabled. No Mac connection or startup tap is required.
+
+1. Open the graphical Simple Init grid first. Disconnect COM and attach the board’s USB port to the Razer through the working adapter. Leave BOOT released while plugging it in.
+2. Wait for USB to settle. Move the highlight with the Razer volume buttons. For a simple check, highlight **UEFI Boot Menu**.
+3. Tap BOOT once. Verify that the list opens before pressing it again. Holding the button sends only one Enter. There is no time limit.
+
+Build with `python3 bridge/build.py --enter-only` after staging [Test 05](../devices/shared/test05/README.md). The build runs button and disk checks and writes to `out/enter`. The earlier Bluetooth firmware is backed up locally at `../razer/esp32/private/bridge-v2.bin`. The disk still runs a display diagnostic. No kernel is included.
+
+## Earlier RazerLink Bluetooth build
 
 The Mac reads [Test 05](../devices/shared/test05/README.md) USB activity from the ESP32-S3 over Bluetooth LE. The phone hosts a read-only disk on the board's native USB port. Keep COM unplugged while the Razer powers the board. For Android ADB or bootloader Fastboot, connect the phone directly to the Mac in the corresponding mode. The bridge has no phone console, screen capture or charging path.
 

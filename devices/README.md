@@ -58,4 +58,4 @@ The Razer operator reported **PASS** for the [UniXNU data rehearsal](bolt/test04
 
 The Razer reached five green bars. The saved ESP32 result agreed with the panel observation. See the [physical Test 05 result](shared/test05/results.json). Apollo hardware remains untested locally.
 
-[RazerLink](../bridge/README.md) adds live Bluetooth status for Test 05 and physically enabled UEFI menu controls.
+[ESP32 menu controls](../bridge/README.md) include a local Enter button for the read-only Test 05 disk and the earlier Bluetooth build.
