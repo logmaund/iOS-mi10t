@@ -1,0 +1,18 @@
+/dts-v1/;
+/ {
+    name = "sdm845";
+    description = "Qualcomm Snapdragon 845";
+    platform {
+        // Limit the peripheral window to the GIC range for the first boot.
+        io-base = <0x17a00000>;
+        io-size = <0x00200000>;
+        gic-dist = <0x17a00000>;
+        gic-redist = <0x17a60000>;
+        gic-redist-size = <0x100000>;
+        gic-redist-stride = <0x20000>;
+        cores = <8>;
+        core-shift = <8>;
+        small-cores = <0x0f>;
+        psci = "smc";
+    };
+};

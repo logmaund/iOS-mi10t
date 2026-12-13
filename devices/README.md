@@ -59,3 +59,7 @@ The Razer operator reported **PASS** for the [UniXNU data rehearsal](bolt/test04
 The Razer reached five green bars. The saved ESP32 result agreed with the panel observation. See the [physical Test 05 result](shared/test05/results.json). Apollo hardware remains untested locally.
 
 [ESP32 menu controls](../bridge/README.md) include a local Enter button for the read-only Test 05 disk and the earlier Bluetooth build.
+
+## XNU RAM boot · Bolt
+
+[Single-core XNU and APFS test](bolt/xnu/README.md) uses HakiOS as a separate kernel experiment. Its QEMU shell and Razer hardware results are recorded separately.

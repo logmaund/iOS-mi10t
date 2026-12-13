@@ -1,0 +1,9 @@
+/dts-v1/;
+/ {
+    name = "bolt";
+    description = "Razer Phone 2 (Renegade linus 2301.1)";
+    soc = "sdm845";
+    features = <>;
+    backlight { type = "soft"; };
+    loader { fb-base = <0x9d400000>; };
+};
