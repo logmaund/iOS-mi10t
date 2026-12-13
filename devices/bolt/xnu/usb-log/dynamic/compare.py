@@ -13,13 +13,15 @@ def run(*argv):
     subprocess.run(argv, cwd=lab, env=env, check=True)
 
 other.mkdir(exist_ok=True)
-for name in ('bin','lz','hakios','kernel'):
+(other/'tools').mkdir(exist_ok=True)
+for name in ('bin','lz','hakios','kernel','tools/apfs'):
     path = other/name
     if not path.exists():
         path.symlink_to((original/name).resolve())
     if path.resolve() != (original/name).resolve():
         raise ValueError(path)
-shutil.copytree(original/'tools',other/'tools',dirs_exist_ok=True,symlinks=True)
+shutil.copytree(original/'tools',other/'tools',dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns('apfs'))
 shutil.copyfile(original/'bolt.macho',other/'bolt.macho')
 run('bash',other/'tools/qemu-root.sh',other/'root.img')
 for name in ('bolt-dynamic','init.macho','dyld','libBolt2.dylib','libBolt4.dylib'):
