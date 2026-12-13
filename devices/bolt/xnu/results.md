@@ -24,3 +24,9 @@ ccac52edc075b0bff9e505e0c251e2855146e3c24155c58c69d1e656d51b8c4c  packed/qemu/EF
 3a626c79dfd453a04ddc68e7677a94104da331057500f1a2a66bdc4f8b36f21b  esp/.pio/build/observe/partitions.bin
 15adbad3b421344624e0103c9acaa418631943bcce304d57ba1c00d68383ee66  esp/.pio/build/observe/firmware.bin
 ~~~
+
+## ESP32 installation
+
+The full rollback file and its checksum are in the private build directory. The partition table at 0x8000 and application at 0x10000 passed separate digest verification after upload. ESP32 boot 114 reported BOOT_ENTER enabled, USB started and history saved. The previous read-only Test 05 drive is replaced. The ESP32 boot count is independent of the phone.
+
+The former Wii U UDisk disappeared during both attempts to create a partition map. No usable volume or boot files on it were confirmed. Treat its old contents as potentially changed.
