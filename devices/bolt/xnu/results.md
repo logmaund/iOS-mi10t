@@ -47,3 +47,11 @@ The original photograph is stored outside Git at `~/.local/share/bolt-xnu/known-
 The photo establishes shell startup. The Mac was disconnected and no phone serial transcript was collected. Only QEMU ran `uptime` and `ps`. Physical shell input, repeatability, internal storage, other CPU cores and iOS userspace remain unverified. BOOT was tested as Enter in UEFI.
 
 The verified local application, partition table, EFI image and checksums are preserved under `~/.local/share/bolt-xnu/known-good/bolt-01`. Keep the [next Wi-Fi test](next-test.md) separate from this baseline.
+
+## Wireless bench firmware, December 13, 2026
+
+The [wireless staging test](wireless/README.md) reuses the photographed Razer XNU disk. The sender pins the whole FAT volume and EFI hashes. No iOS system image or debugger is included.
+
+The Mac loopback test sent 5,366,784 bytes through the shared receiver. Blank flash and recovery from corruption required 1,312 sector erases in the model. An identical transfer used zero staging erases. All three reconstructed disks matched the original 16 MiB image byte for byte. A wrong key, replay, malformed signature, oversize and corrupted duplicate left the previous disk intact. Incomplete and corrupted replacements left no mountable disk. An unpaired peer received only a fresh challenge. QEMU loaded the USB EFI and the loader declined the non-Razer machine as expected. The host Enter button regression suite passed.
+
+The COM preflight matched the original partition table and XNU app against the rollback copies. After the wired update the ESP32 verified the 3,072-byte table, 770,592-byte application and 5,370,880-byte signed disk region independently. Boot 118 reported Enter enabled, 5,366,784 payload bytes, USB stack started, history saved and the radio off. These checks establish offline startup on the ESP32. The phone was disconnected during installation.
