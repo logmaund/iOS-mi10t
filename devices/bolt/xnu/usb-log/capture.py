@@ -1,4 +1,4 @@
-"""Receive exactly one completed Bolt log via the loader's read-only USB interface."""
+"""Receive a fixed preflight marker followed by a completed Bolt log via the loader's read-only USB interface."""
 from pathlib import Path
 from datetime import datetime
 import hashlib,os,subprocess,sys,time
@@ -13,26 +13,50 @@ def inspect(data):
         raise ValueError('Unexpected loader or empty kernel log')
     return len(kernel),b'loader_return_after expired' in kernel,b'Darwin Kernel Version' in kernel
 
-def main():
-    os.umask(0o077)
-    path=Path.home()/'.local/share/bolt-xnu/usb-log/captures'
-    path.mkdir(mode=0o700,parents=True,exist_ok=True)
-    until=time.monotonic()+210
-    print('Waiting for boltlog01',flush=True)
+DEVICE='boltlog02'
+PRE=b'BOLT02 PRE XNU USB OK\n'
+
+def receive(dest,timeout=210):
+    until=time.monotonic()+timeout
     while time.monotonic()<until:
         found=subprocess.check_output(['fastboot','devices'],text=True,timeout=5)
-        if [line.split() for line in found.splitlines() if line.strip()]==[['boltlog01','fastboot']]:
-            dest=path/(datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.partial')
-            print('Direct USB log endpoint found',flush=True)
-            subprocess.run(['fastboot','-s','boltlog01','get_staged',dest],check=True,timeout=45)
-            data=dest.read_bytes()
-            n,timer,darwin=inspect(data)
-            dest=dest.rename(dest.with_suffix('.log'))
-            print(dest,'kernel bytes',n,'timer',timer,'Darwin banner',darwin,
-                  'SHA256',hashlib.sha256(data).hexdigest(),flush=True)
-            return
+        if [line.split() for line in found.splitlines() if line.strip()]==[[DEVICE,'fastboot']]:
+            phase='PRE' if dest.name.endswith('.pre.partial') else 'POST'
+            try:
+                subprocess.run(['fastboot','-s',DEVICE,'get_staged',dest],check=True,timeout=45)
+            except (subprocess.TimeoutExpired,subprocess.CalledProcessError) as exc:
+                count=dest.stat().st_size if dest.exists() else 0
+                reason='timed out' if isinstance(exc,subprocess.TimeoutExpired) else 'failed'
+                raise RuntimeError(f'{phase} transfer {reason}, {count} unverified bytes') from exc
+            if dest.stat().st_size>2097152:
+                raise ValueError('Oversized transfer')
+            return dest.read_bytes()
         time.sleep(.6)
-    sys.exit('No log endpoint detected')
+    sys.exit('No matching log endpoint detected')
+
+def capture(path,fetch=receive,pause=time.sleep):
+    stamp=datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+    proof=path/(stamp+'.pre.partial')
+    print('Waiting for PRE from',DEVICE,flush=True)
+    if fetch(proof)!=PRE:
+        raise ValueError('Unexpected PRE response, stopping')
+    proof.rename(proof.with_suffix(''))
+    print('PRE verified. Waiting for the 15-second run.',flush=True)
+    # Keep the host from issuing USB requests while XNU owns the only CPU.
+    pause(24)
+    dest=path/(stamp+'.partial')
+    data=fetch(dest,timeout=75)
+    n,timer,darwin=inspect(data)
+    dest=dest.rename(dest.with_suffix('.log'))
+    print('POST verified',dest,'kernel bytes',n,'timer',timer,'Darwin banner',darwin,
+          'SHA256',hashlib.sha256(data).hexdigest(),flush=True)
+    return dest
 
 if __name__=='__main__':
-    main()
+    os.umask(0o077)
+    path=Path.home()/'.local/share/bolt-xnu/usb-log02/captures'
+    path.mkdir(mode=0o700,parents=True,exist_ok=True)
+    try:
+        capture(path)
+    except (RuntimeError,ValueError,subprocess.SubprocessError) as exc:
+        sys.exit(str(exc))

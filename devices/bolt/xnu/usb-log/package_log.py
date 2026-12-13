@@ -2,16 +2,16 @@
 from pathlib import Path
 from hashlib import sha256
 from subprocess import run
-import shutil,sys
+import sys
 lab=Path(sys.argv[1]).resolve()
 src=Path(__file__).resolve().parents[1]/'internal'
-out=lab/'usb-log'
-pin='262306daa1f52619598c100bf18a2c984cc130489a293a731928966508685316'
+out=lab/'usb-log02'
+pin='e306b13dd7e93fe1019e1610aefdd6b52ce452dce3968a23837c76d8f694d233'
 if sha256((out/'bolt.efi').read_bytes()).hexdigest()!=pin:
     raise ValueError('Unexpected log build')
 for name in ['build.py','check.py']:
     text=(src/name).read_text()
-    text=text.replace("lab/'internal'","lab/'usb-log'").replace("lab/'known-good/bolt-01/BOOTAA64.EFI'","lab/'usb-log/bolt.efi'")
+    text=text.replace("lab/'internal'","lab/'usb-log02'").replace("lab/'known-good/bolt-01/BOOTAA64.EFI'","lab/'usb-log02/bolt.efi'")
     if name=='build.py':
         old='01572db0508415f194d5ee8ddbf51eb15b58a24120f7e7bfbc132ec00c02e8b2'
         if text.count(old)!=1: raise ValueError('Base packager revision changed')
