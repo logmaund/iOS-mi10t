@@ -68,3 +68,7 @@ BOLT ready=1 bytes=5366784 radio=0 saved=1
 The transfer used the duplicate disk path, so the board compared the full data stream with flash. A different image has only been written through the host simulation and the initial wired install. No new boot on the Razer was attempted during this bench test. The local session log is in `~/.local/share/bolt-xnu/wireless/bench-retry.log`.
 
 [Internal Razer boot experiment](internal/README.md) covers the later boot_b build, the standalone menu path and recovery notes.
+
+## Standalone boot from boot_b
+
+**PASS by operator report, December 13, 2026.** The first boot entered the UEFI Shell after the timeout. On the next attempt with no ESP32 the Razer reached the Darwin banner and a `#` prompt from the internal menu. The root disk remains in RAM. Console input and post-handoff communication to the ESP32 remain unverified. See [the internal boot record](internal/README.md).
