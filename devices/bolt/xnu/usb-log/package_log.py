@@ -1,0 +1,21 @@
+"""Use the internal packager with a separate, pinned log build and output folder."""
+from pathlib import Path
+from hashlib import sha256
+from subprocess import run
+import shutil,sys
+lab=Path(sys.argv[1]).resolve()
+src=Path(__file__).resolve().parents[1]/'internal'
+out=lab/'usb-log'
+pin='262306daa1f52619598c100bf18a2c984cc130489a293a731928966508685316'
+if sha256((out/'bolt.efi').read_bytes()).hexdigest()!=pin:
+    raise ValueError('Unexpected log build')
+for name in ['build.py','check.py']:
+    text=(src/name).read_text()
+    text=text.replace("lab/'internal'","lab/'usb-log'").replace("lab/'known-good/bolt-01/BOOTAA64.EFI'","lab/'usb-log/bolt.efi'")
+    if name=='build.py':
+        old='01572db0508415f194d5ee8ddbf51eb15b58a24120f7e7bfbc132ec00c02e8b2'
+        if text.count(old)!=1: raise ValueError('Base packager revision changed')
+        text=text.replace(old,pin)
+    (out/name).write_text(text)
+run([sys.executable,'-B',out/'build.py',lab,lab/'known-good/bolt-02/renegade-original.img'],check=True)
+run([sys.executable,'-B',out/'check.py',lab],check=True)
