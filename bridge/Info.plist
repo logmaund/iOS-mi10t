@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+<key>CFBundleIdentifier</key><string>local.apollo.RazerLink</string>
+<key>CFBundleName</key><string>RazerLink</string>
+<key>CFBundleExecutable</key><string>RazerLink</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Read your ESP32 Test 05 results and send individual, physically enabled UEFI menu selections.</string>
+</dict></plist>

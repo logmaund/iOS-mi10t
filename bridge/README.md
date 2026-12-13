@@ -1,0 +1,31 @@
+# RazerLink
+
+The Mac reads [Test 05](../devices/shared/test05/README.md) USB activity from the ESP32-S3 over Bluetooth LE. The phone hosts a read-only disk on the board's native USB port. Keep COM unplugged while the Razer powers the board. For Android ADB or bootloader Fastboot, connect the phone directly to the Mac in the corresponding mode. The bridge has no phone console, screen capture or charging path.
+
+## First check
+
+1. Get to the graphical Simple Init grid on the Razer with the adapter unplugged. A full keyboard previously caused a firmware exception on the white setup page.
+2. Start `out/bridge/RazerLink watch 90` on the Mac from the fork root. Unplug COM and attach the ESP32 USB port through the known working Razer adapter. Leave BOOT alone. The disk appears after about three seconds.
+3. Check for a fresh boot number, disk mode and USB configured. In the graphical UEFI Boot Menu select the Espressif Razer EFI disk. The Mac reports how many of 19 EFI sectors were read. PASS05 and STOP05 reflect reads of result files. Verify the actual panel separately because a firmware cache or prefetch can mislead.
+4. If the board needs another run, let the EFI app return first. Charge the phone separately between tests.
+
+## Optional UEFI navigation
+
+Use only on the graphical menu. Tap and release the ESP32 BOOT button roughly one second after power is connected. Holding it through reset can enter the ESP32 downloader. This opt-in adds a USB keyboard interface to the disk for that boot. Renegade can crash during USB enumeration, so try disk-only first.
+
+Use one Mac client at a time. End the watch before trying controls. Check the highlighted row before each action. Run `out/bridge/RazerLink status` first. Only when it reports **menu armed**, use one of `out/bridge/RazerLink up`, `out/bridge/RazerLink down` or `out/bridge/RazerLink enter` once. An acknowledgement only confirms that USB completed the release report. Check the menu again before continuing. A timeout leaves the selection uncertain.
+
+Another BOOT press, a USB stop or suspend event, any observed full EFI sector, or 90 seconds after opting in disables new actions until a fresh power cycle. No keys are sent on startup. Each action uses a fresh single-use challenge, a three-second validity window and a truncated HMAC-SHA256 tag. Status reads are public to nearby Bluetooth clients and include no console or phone contents. The Mac key and the built firmware containing it stay in the private ignored output directory. Keep both local.
+
+## Rebuild and recovery
+
+Use the same sibling ESP32 environment as Test 05. With its verified disk staged in out/test05, run the following from the fork root.
+
+```sh
+sh bridge/mac.sh
+out/bridge/RazerLink radio
+python3 bridge/build.py
+(cd out/bridge && shasum -a 256 -c SHA256SUMS)
+```
+
+The scripts test the Mac packets and input policy, rebuild the ESP32 app, reconstruct the disk, and check the embedded sectors and flash layout. They do not upload. For this board the verified pre-bridge Test 05 app is saved at `../razer/esp32/private/display05.bin` with SHA-256 `2f387b85aacdbe5c891f2ad896bdcbab842dedd8ef3175c7813c6d6e7685ecae`. The previous rolling history is in `../razer/esp32/private/prebridge-history.json`. Recovery uses COM alone, the matched ESP32-S3 and the app at 0x10000. Retain the partition table, bootloader and NVS.

@@ -57,3 +57,5 @@ The Razer operator reported **PASS** for the [UniXNU data rehearsal](bolt/test04
 [Display recovery results and replay instructions](shared/test05/README.md) cover both phone geometries, the simulated failure and recovery sequence, and a visible Bolt EFI diagnostic. The result file reads are supporting evidence only.
 
 The Razer reached five green bars. The saved ESP32 result agreed with the panel observation. See the [physical Test 05 result](shared/test05/results.json). Apollo hardware remains untested locally.
+
+[RazerLink](../bridge/README.md) adds live Bluetooth status for Test 05 and physically enabled UEFI menu controls.
