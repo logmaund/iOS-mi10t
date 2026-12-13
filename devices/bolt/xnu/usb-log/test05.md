@@ -45,6 +45,8 @@ Fastboot reported a successful write of 11,896,832 bytes to boot_b after an unsu
 
 The first Razer trial produced a verified 17-byte PRE. Fastboot reported input and output pipe errors and timed out after 45 seconds with zero bytes of POST. The preflight and unverified partial files are archived under the timestamp 20261213-181543-846131. PRE alone establishes mode selection and an initial exchange with UEFI. It cannot identify the last user-space instruction, halt progress or controller state.
 
+A retry with the same build again received PRE and timed out with zero POST bytes. The operator read “BOLT05 checking kqueue timer” on screen. This establishes that the program reached the timer check. The preceding tests still needed their individual results verified. See [Test 06](test06.md).
+
 ## QEMU memory experiment
 
 Run `"$py" -B memory_test.py "$lab"` after building Test 05. This separate virtual EFI requests 4 GiB from a 6 GiB guest. The loader reported a successful 4 GiB allocation, the program reported 4095 MiB, and all five checks completed, including the timer in 100 ms. This uses the 4 MiB test disk. It does not demonstrate that a multi-gigabyte system image fits or that the handset can allocate the same range. The installed firmware retains the 1.5 GiB limit.

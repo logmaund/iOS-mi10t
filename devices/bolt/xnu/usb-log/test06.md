@@ -35,3 +35,11 @@ Use `"$py" -B capture.py --bolt-timer` on a trusted Mac before selecting Darwin 
 ## December 13, 2026
 
 The host selector tests passed for Bolt, for other boards and for missing or mismatched fields. QEMU reported INTID 27, completed the user tests in diagnostic mode and reached the shell on a separate normal boot. Simulated USB events, host framing and independent EFI extraction passed. The image is 11,896,832 bytes with SHA-256 `8e8055c0a61906bb06833524bd616545a6a2e9d51f1a8392c8f501f836bb359b`.
+
+Fastboot reported a successful write of boot_b after an unsupported automatic super read. It selected B with seven retries and restarted. A remained marked successful and bootable. The private copies of the images, hashes and logs are in `~/.local/share/bolt-xnu/known-good/usb-log-test06`. The RAM disk matches the prior hardware build byte for byte.
+
+### Physical result
+
+The Mac received the complete transfer, including 22,631 bytes of kernel and console text. The capture kept its .partial extension because the test failed validation. It is archived under 20261213-182352-868178. The driver reported INTID 19. Two 50 ms events completed in 100 ms, the second executable returned 53, and the process exchanged 64 Mach messages. The pipe read zero bytes. The timer test separately reported a readable five-byte pipe.
+
+The first host parser expected the child status to follow the exec message immediately. Additional kernel trace lines intervened. The revised parser accepts those lines and independently rejects the observed process crash. The child spawned to run echo died with signal 10. Its recorded ESR 0x9a000000 decodes to exception class 0x26, SP alignment in osfmk/arm64/proc_reg.h. The stack pointer ended in 0x48. Disassembling the test init from this exact RAM disk placed the fault at the first stack store of _start_with_stack. See [Test 07](test07.md).

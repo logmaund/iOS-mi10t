@@ -4,10 +4,12 @@ import lzma, hashlib, os, shutil, subprocess, sys
 if not __debug__: raise RuntimeError('Enable assertions')
 lab=Path(sys.argv[1]).resolve()
 here=Path(__file__).resolve().parent
-timer=sys.argv[2:]==['--bolt-timer']
-pid1=timer or sys.argv[2:]==['--pid1']
-stage=lab/('usb-log06' if timer else 'usb-log05' if pid1 else 'usb-log04')
-serial='boltlog06' if timer else 'boltlog05' if pid1 else 'boltlog04'
+from profiles import test_number
+test=test_number(sys.argv[2:])
+timer=test>=6
+pid1=test>=5
+stage=lab/f'usb-log{test:02}'
+serial=f'boltlog{test:02}'
 stage.mkdir(exist_ok=True)
 os.chdir(stage)
 def run(*args):
@@ -28,7 +30,11 @@ raw=(s/'ram.bin').read_bytes()
 kernel=(stage/'payload/bolt.macho').read_bytes()
 root=(stage/'payload/root.img' if pid1 else lab/'root.img').read_bytes()
 if pid1:
-    if timer:
+    if test==7:
+        assert hashlib.sha256(kernel).hexdigest()=='9c12c660b9c19124502cc2e7c5fdcf2a64b1e05641d8d7e0d143408cd14bda19'
+        init=(stage/'payload/init.macho').read_bytes()
+        assert root.count(init)==1 and bytes.fromhex('e00300911fec7c92') in init
+    elif timer:
         assert hashlib.sha256(root).hexdigest()=='b11d2dc15390ec5a6531c2462e39e306e2e038d4cbc5324bc9374f9ea5aa7cc5'
         assert kernel==(stage/'xnu/BUILD/obj/mach.development.bcm2837').read_bytes()
         assert 'bolt_timer_id(' in (stage/'xnu/osfmk/arm64/gic_v3_irq.c').read_text()
@@ -71,6 +77,8 @@ if pid1:
     code=replace(code,'run_kernel(selection,selection?80:0)','run_kernel(selection,0)')
 if timer:
     code='#define BOLT_TIMER 1\n'+code
+if test==7:
+    code='#define BOLT_ALIGNED 1\n'+code
 Path('log.c').write_text(code)
 r=pinned(s/'src/run.c','f45c44e11d802e97f63a3a760ab2055d8b5be1e45cc525ff82e4984d2c1aaca4')
 if pid1:

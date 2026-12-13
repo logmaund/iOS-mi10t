@@ -1,6 +1,6 @@
 # Razer USB diagnostics
 
-The current build is [Test 05 with an independent user program](test05.md). The commands below reproduce Test 04.
+The current build is [Test 06 with the Razer timer correction](test06.md). It uses the [Test 05 user programs](test05.md). The commands below reproduce Test 04.
 
 ## Razer USB Test 04
 

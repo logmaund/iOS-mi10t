@@ -1,11 +1,12 @@
-"""Build an isolated QEMU-only PID 1 test image with no console input required."""
+"""Build a test root. Without a hardware profile it runs in QEMU only."""
 from pathlib import Path
 import hashlib, os, shutil, subprocess, sys
 
 here = Path(__file__).resolve().parent
 lab = Path(sys.argv[1]).resolve()
-pid1 = sys.argv[2:] == ['--pid1']
-out = lab / 'usb-log05/payload' if pid1 else lab / 'bolt-init-check'
+aligned = sys.argv[2:] == ['--aligned']
+pid1 = aligned or sys.argv[2:] == ['--pid1']
+out = lab / 'usb-log07/payload' if aligned else lab / 'usb-log05/payload' if pid1 else lab / 'bolt-init-check'
 out.mkdir(exist_ok=True, parents=True)
 hak = lab / 'hakios'
 env = dict(os.environ, XNU_CLANG_DIR=str(lab/'bin'), QEMU_MEMORY='3072M',
@@ -27,19 +28,32 @@ for name in ['bin','lz','hakios','tools/apfs','kernel']:
     if target.resolve() != source.resolve():
         raise ValueError(target)
 kernel = lab / 'known-good/usb-log-test04/payload/bolt.macho'
-if hashlib.sha256(kernel.read_bytes()).hexdigest() != 'c133df048766258f538558475849c3929c53756bc807e52244bca43fdbc142d1':
+if aligned:
+    kernel = lab / 'known-good/usb-log-test06/payload/bolt.macho'
+    if hashlib.sha256(kernel.read_bytes()).hexdigest() != '9c12c660b9c19124502cc2e7c5fdcf2a64b1e05641d8d7e0d143408cd14bda19':
+        raise ValueError('Expected the archived Test 06 kernel')
+elif hashlib.sha256(kernel.read_bytes()).hexdigest() != 'c133df048766258f538558475849c3929c53756bc807e52244bca43fdbc142d1':
     raise ValueError('Expected the archived Test 04 kernel')
 shutil.copyfile(kernel, out/'bolt.macho')
 script = pinned(hak/'tools/qemu-root.sh','98ab359e76e5176f923a18fead17328c8969aaa248f28ecb85fd61c4948ba746')
 if pid1:
     shutil.copyfile(here/'child.c',out/'tools/child.c')
     mark='python3 "$HERE/tools/apfs/mkapfs.py"'
+    if aligned:
+        script=script.replace('chmod 755 "$W/root/sbin/launchd"', 'chmod 755 "$W/root/sbin/launchd"\ncp "$W/root/sbin/launchd" "$HERE/init.macho"')
     if script.count(mark)!=1: raise ValueError(mark)
     script=script.replace(mark,(here/'child.sh').read_text()+mark)
 (out/'tools/qemu-root.sh').write_text(script)
 shutil.copytree(hak/'tools/qemu-init', out/'tools/qemu-init', dirs_exist_ok=True)
 main = out/'tools/qemu-init/main.c'
 source = pinned(main,'5427e5e92ffbb1457fbd76b55d8498b00323c1a32b637e38a3bb7a17f8628292')
+if aligned:
+    # Preserve argc/argv at the exact address supplied by XNU. Align the working
+    # SP before the compiler's function prologue first touches it.
+    old = r'mov x0, sp\n\tb _start_with_stack'
+    new = r'mov x0, sp\n\tand sp, x0, #-16\n\tb _start_with_stack'
+    if source.count(old) != 1: raise ValueError('Unexpected ARM64 entry')
+    source = source.replace(old,new)
 where = '\tsay("a shell on the console:'
 if source.count(where) != 1:
     raise ValueError('Unexpected shell')

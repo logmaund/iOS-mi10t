@@ -88,7 +88,9 @@ int main(void) {
     scan=1;assert(request_log_mode()==1);
     scan=2;assert(request_log_mode()==1);
     assert(before_kernel() && starts==1);
-#ifdef BOLT_TIMER
+#ifdef BOLT_ALIGNED
+    const char *expected="BOLT07 PRE PID 1\n";
+#elif defined(BOLT_TIMER)
     const char *expected="BOLT06 PRE PID 1\n";
 #elif defined(PID1_DIAG)
     const char *expected="BOLT05 PRE PID 1\n";

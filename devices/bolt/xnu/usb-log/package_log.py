@@ -5,11 +5,15 @@ from subprocess import run
 import sys
 lab=Path(sys.argv[1]).resolve()
 src=Path(__file__).resolve().parents[1]/'internal'
-timer=sys.argv[2:]==['--bolt-timer']
-pid1=timer or sys.argv[2:]==['--pid1']
-out=lab/('usb-log06' if timer else 'usb-log05' if pid1 else 'usb-log04')
+from profiles import test_number
+test=test_number(sys.argv[2:])
+timer=test>=6
+pid1=test>=5
+out=lab/f'usb-log{test:02}'
 pin='c16dc4f198b7b570295487a7ecf72a845e3e859e76632a114ccfd561ebb9be23'
-if timer:
+if test==7:
+    pin='ddddeb9b870f7424db10e699af46700c3cd21f11f66481bce7d27673620c24f5'
+elif timer:
     pin='626c0979996928dff9331e75c49f24332a9a7966bc3a66e4608f900d4ee337c5'
 elif pid1:
     pin='03e60a14482ce36cb4f0ccef54c2c5ec73238d83fc69ef95296a4812fb470d7f'

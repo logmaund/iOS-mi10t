@@ -4,9 +4,11 @@ import os,subprocess,sys
 from userspace import verify, verify_pid1
 
 lab=Path(sys.argv[1]).resolve()
-timer=sys.argv[2:]==['--bolt-timer']
-pid1=timer or sys.argv[2:]==['--pid1']
-out=lab/('usb-log06' if timer else 'usb-log05' if pid1 else 'usb-log04')
+from profiles import test_number
+test=test_number(sys.argv[2:])
+timer=test>=6
+pid1=test>=5
+out=lab/f'usb-log{test:02}'
 os.environ['QEMU_MEMORY']='3072M'
 for mode in ('qemu','bolt','qemu-normal'):
     log=out/(mode+'.log')

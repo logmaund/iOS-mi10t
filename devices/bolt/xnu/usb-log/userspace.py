@@ -21,8 +21,13 @@ def verify_pid1(data):
     if b'user space: /sbin/launchd, pid 1,' not in before:
         raise ValueError('Missing PID 1 banner')
     body=body.split(end)[0]
-    if not re.search(rb'BOLT05 exec /bin/bolt-child\nfork: child [2-9]\d* ran it and exited with 53\n',body):
+    # The physical console interleaves HakiOS fault trace lines with PID 1 output.
+    # Keep every result and crash intact. Ignore only the trace lines.
+    body=re.sub(rb'(?m)^hakios: user exception [^\n]*\n',b'',body)
+    if not re.search(rb'BOLT05 exec /bin/bolt-child\nfork: child (?:[2-9]|[1-9]\d+) ran it and exited with 53\n',body):
         raise ValueError('Independent Mach-O program did not confirm Darwin and parent PID 1')
+    if b'hakios: crash ' in body or b'ends by signal ' in body:
+        raise ValueError('User process crashed during PID 1 checks')
     verify(body)
     elapsed=int(re.search(rb'kevent: 2 timer events of 50 ms in (\d+) ms;',body)[1])
     if elapsed<90 or elapsed>1500:

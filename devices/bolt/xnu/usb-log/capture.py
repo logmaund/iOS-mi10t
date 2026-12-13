@@ -27,10 +27,16 @@ def inspect(data, pid1=False):
         print('PID 1 passed fork, separate Mach-O exec, pipe, Mach and kqueue. Timer ms',elapsed)
     return len(kernel),b'Darwin Kernel Version' in kernel
 
-TIMER=sys.argv[1:]==['--bolt-timer']
-PID1=TIMER or sys.argv[1:]==['--pid1']
-DEVICE='boltlog06' if TIMER else 'boltlog05' if PID1 else 'boltlog04'
-PRE=b'BOLT06 PRE PID 1\n' if TIMER else b'BOLT05 PRE PID 1\n' if PID1 else b'BOLT04 PRE CHECKPOINT 80\n'
+from profiles import test_number
+def configure(options):
+    global TEST,TIMER,PID1,DEVICE,PRE
+    TEST=test_number(options)
+    TIMER=TEST>=6
+    PID1=TEST>=5
+    DEVICE=f'boltlog{TEST:02}'
+    PRE=f'BOLT{TEST:02} PRE PID 1\n'.encode() if PID1 else b'BOLT04 PRE CHECKPOINT 80\n'
+
+configure(sys.argv[1:] if __name__=='__main__' else [])
 MARK=b'\n--- BOLT04 checkpoint 80 after load_init_program ---\n'
 INIT=b'load_init_program: attempting to load /sbin/launchd'
 
@@ -73,7 +79,7 @@ def capture(path,fetch=receive,pause=time.sleep):
 
 if __name__=='__main__':
     os.umask(0o077)
-    path=Path.home()/'.local/share/bolt-xnu'/('usb-log06' if TIMER else 'usb-log05' if PID1 else 'usb-log04')/'captures'
+    path=Path.home()/'.local/share/bolt-xnu'/f'usb-log{TEST:02}'/'captures'
     path.mkdir(mode=0o700,parents=True,exist_ok=True)
     try:
         capture(path)
