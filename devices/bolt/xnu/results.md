@@ -30,3 +30,11 @@ ccac52edc075b0bff9e505e0c251e2855146e3c24155c58c69d1e656d51b8c4c  packed/qemu/EF
 The full rollback file and its checksum are in the private build directory. The partition table at 0x8000 and application at 0x10000 passed separate digest verification after upload. ESP32 boot 114 reported BOOT_ENTER enabled, USB started and history saved. The previous read-only Test 05 drive is replaced. The ESP32 boot count is independent of the phone.
 
 The former Wii U UDisk disappeared during both attempts to create a partition map. No usable volume or boot files on it were confirmed. Treat its old contents as potentially changed.
+
+## Native Razer result
+
+**PASS by operator observation on December 13, 2026.** The operator selected the ESP32 disk from Simple Init on the Razer Phone 2 and confirmed the shell banner or prompt. In this image the [test program](https://github.com/oosexgang/hakios-xnu-kernel/blob/f6255b626910bede2f147b91f763af359119fd9f/tools/qemu-init/main.c) prints that banner after opening the console. This places the run beyond the UEFI handoff, kernel initialization, APFS root mount and execution of the test /sbin/launchd as PID 1.
+
+The Mac was disconnected. There is no native screenshot or serial transcript in this run log. Uptime and ps were exercised in QEMU only. Physical shell input, repeated boots, storage, other CPU cores and iOS userspace have not been demonstrated. BOOT remains a UEFI Enter key. The test did not establish keyboard support inside Darwin.
+
+The verified local application, partition table, EFI image and checksums are preserved under `~/.local/share/bolt-xnu/known-good/bolt-01`. Keep the [next Wi-Fi test](next-test.md) separate from this baseline.

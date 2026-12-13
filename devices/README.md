@@ -22,7 +22,7 @@ The default checks Apollo. The second command uses only the Razer profile. The t
 | Source | Archived UniXNU-apollo-ios27 board plus UniXNU-sm8250-common | [Razer vendor tree comparison](bolt/bolt.json) and [measured GOP](bolt/razer-native.json) |
 | Memory | Collaborator's 6 GiB reference with 4 GiB requested | Synthetic 128 MiB host fixture, never a physical RAM map |
 | Display | 1080 × 2400, mock padded stride | 1440 × 2560, measured 5760-byte rows |
-| Local hardware | Pending unlock and comparison | EFI inventory, RAM allocation, [Test 03 and UEFI return](bolt/razer-handoff03.json), [Test 04 pass](bolt/test04/results.json) |
+| Local hardware | Pending unlock and comparison | EFI inventory, RAM allocation, [Test 03 and UEFI return](bolt/razer-handoff03.json), [Test 04 pass](bolt/test04/results.json), [reported native XNU shell](bolt/xnu/results.md) |
 
 The earlier top-level dts/apollo.dts predates the 6 GiB changes. The runner uses the board and device tree inside the [collaborator snapshot](../docs/apollo-source-backup.md). It compiles both trees with dtc, runs UniXNU's generator and independently decodes the resulting Apple device trees. The Apollo test supplies a temporary placeholder identifier. The Bolt fixture omits all Apollo-specific device drivers, firmware, storage settings and OS identity. Neither test emits a boot image.
 
@@ -45,12 +45,12 @@ The [collaborator report](../docs/apollo-progress-2026-12-13.md) describes a rea
 - Ehgemus/darwin-apollo base fbdcbe21d3a3d5e217fa182f0290864971d0cfa0
 - Exported UniXNU head 7d85ede80092050f4d87f72ac7229bb605ce07fb
 - Exported UniXNU-apollo-ios27 head 0d2b5e18007c6d02d3e209f66c50e8f1aa927269
-- Target profile ios-27.0.1-24A446, XNU 12377.121.6. No kernel patch was changed or built.
+- Target profile ios-27.0.1-24A446, XNU 12377.121.6. These pins describe the UniXNU tests. The later HakiOS kernel build is separate.
 - The archive also contains local edits. Its file hashes take precedence over the heads when reproducing these tests.
 
 ## Test 04 · Bolt
 
-The Razer operator reported **PASS** for the [UniXNU data rehearsal](bolt/test04/README.md). See the [collaborator summary](bolt/test04/hardware.md) and [results with build hashes](bolt/test04/results.json). The Razer has yet to enter XNU.
+The Razer operator reported **PASS** for the [UniXNU data rehearsal](bolt/test04/README.md). See the [collaborator summary](bolt/test04/hardware.md) and [results with build hashes](bolt/test04/results.json). Test 04 stopped before kernel entry.
 
 ## Test 05 · shared display checks
 
@@ -62,4 +62,4 @@ The Razer reached five green bars. The saved ESP32 result agreed with the panel 
 
 ## XNU RAM boot · Bolt
 
-[Single-core XNU and APFS test](bolt/xnu/README.md) uses HakiOS as a separate kernel experiment. Its QEMU shell and Razer hardware results are recorded separately.
+[Single-core XNU and APFS test](bolt/xnu/README.md) uses HakiOS as a separate kernel experiment. The operator reached the shell prompt on the Razer. [The run log](bolt/xnu/results.md) distinguishes this result from commands tested under QEMU.
