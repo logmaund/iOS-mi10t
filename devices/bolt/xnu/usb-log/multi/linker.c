@@ -1,0 +1,179 @@
+// Test 09. Two known ARM64 dylibs, classic non-lazy pointer binds and a
+// single regular function export per library. All images live in the RAM disk.
+#include "init.h"
+typedef unsigned char byte;
+typedef struct { uint32_t magic,cpu,subtype,type,count,bytes,flags,reserved; } Header;
+typedef struct { uint32_t kind,size; } Cmd;
+typedef struct {
+    Cmd c;
+    char name[16];
+    uint64_t address,extent,offset,bytes;
+    uint32_t maxprot,prot,sections,flags;
+} Segment;
+typedef struct {
+    Cmd c;
+    uint32_t rebase,rebases,bind,binds,weak,weaks,lazy,lazies,exports,export_size;
+} Info;
+enum { APP, BOLT, STAGE, COUNT };
+enum { PAGE=16384, SYS_PROTECT=74, SYS_MAP=197, SYS_SEEK=199 };
+typedef struct {
+    byte *base;
+    const Info *info;
+    unsigned dep[COUNT-1],ndep,entry,state;
+} Image;
+static Image images[COUNT];
+
+__asm__(".globl _start\n_start:\n\tmov x1, sp\n\tand sp, x1, #-16\n\tldr x0, [x1]\n\tb _link_test\n");
+
+static const char *path(unsigned id) {
+    return id==BOLT ? "/usr/lib/libBolt.dylib" : "/usr/lib/libStage.dylib";
+}
+static int match(const byte *p,const byte *end,const char *s) {
+    while(p<end && *p==(byte)*s) {
+        if(!*p) return 1;
+        ++p; ++s;
+    }
+    return 0;
+}
+
+// This build has contiguous 16 KiB segments. Keep the file bounds and the
+// virtual layout identical so PC-relative library calls see the bound data.
+static int parse(unsigned id,byte *base,size_t length) {
+    const Header *h=(const Header *)base;
+    Image *im=&images[id];
+    unsigned data=id!=BOLT, seg=0, identity=0;
+    unsigned link=(2+data)*PAGE;
+    if(!base || length<=link || length>link+PAGE || h->magic!=0xfeedfacf ||
+       h->cpu!=0x0100000c || h->type!=(id==APP?2u:6u) ||
+       h->bytes>PAGE-sizeof *h || h->count>32) return 0;
+    const byte *p=base+sizeof *h,*end=p+h->bytes;
+    im->base=base;
+    for(unsigned i=0;i<h->count;i++) {
+        if((size_t)(end-p)<sizeof(Cmd)) return 0;
+        const Cmd *c=(const Cmd *)p;
+        if(c->size<8 || c->size>(size_t)(end-p) || (c->size&7)) return 0;
+        if(c->kind==0x19) {
+            if(c->size<sizeof(Segment)) return 0;
+            const Segment *s=(const Segment *)p;
+            const byte *name=(const byte *)s->name;
+            if(id==APP && seg==0) {
+                if(!match(name,name+16,"__PAGEZERO") || s->bytes || s->prot) return 0;
+            } else {
+                unsigned index=seg-(id==APP);
+                if(index>1+data) return 0;
+                unsigned text=index==0, last=index==1+data;
+                unsigned offset=text?0:last?link:2*PAGE;
+                unsigned prot=text?5:last?1:3;
+                if(!match(name,name+16,text?"__TEXT":last?"__LINKEDIT":"__DATA") ||
+                   s->offset!=offset || s->address!=(id==APP?0x100000000ULL:0)+offset ||
+                   s->prot!=prot || s->extent!=s->bytes || s->bytes>length-offset) return 0;
+                if(last) {
+                    if(!s->bytes || (id!=APP && s->bytes!=length-link)) return 0;
+                    length=link+s->bytes;
+                } else if(s->bytes!=(text?2*PAGE:PAGE)) return 0;
+            }
+            seg++;
+        } else if(c->kind==0x80000022) {
+            if(im->info || c->size!=sizeof(Info)) return 0;
+            im->info=(const Info *)p;
+        } else if(c->kind==0x80000028) {
+            if(id!=APP || c->size!=24 || im->entry || ((const uint64_t *)p)[1]!=PAGE) return 0;
+            im->entry=PAGE;
+        } else if(c->kind==12 || c->kind==13) {
+            if(c->size<=24 || ((const uint32_t *)p)[2]!=24) return 0;
+            unsigned n=BOLT;
+            while(n<COUNT && !match(p+24,p+c->size,path(n))) ++n;
+            if(n==COUNT) return 0;
+            if(c->kind==13) {
+                if(n!=id || identity++) return 0;
+            } else {
+                if(im->ndep>=COUNT-1) return 0;
+                im->dep[im->ndep++]=n;
+            }
+        } else if(c->kind==0x80000034) return 0; // no chained fixups
+        p+=c->size;
+    }
+    const Info *f=im->info;
+    if(p!=end || seg!=2+data+(id==APP) || identity!=(id!=APP) ||
+       (id==APP && !im->entry) || !f || f->rebases || f->weaks || f->lazies ||
+       f->exports<link || f->exports>=length || f->export_size>length-f->exports) return 0;
+    if(!data) return !im->ndep && !f->binds;
+    return im->ndep && f->bind==link && f->binds && f->binds<=length-link;
+}
+
+// Match the complete edge and decode the ULEB128 function offset from the leaf.
+static byte *resolve(unsigned id,const char *name) {
+    const Image *im=&images[id];
+    const byte *p=im->base+im->info->exports, *end=p+im->info->export_size;
+    if(im->state!=2 || end-p<3 || p[0] || p[1]!=1 || !match(p+2,end,name)) return 0;
+    const byte *q=p+2;
+    while(*q) q++;
+    q++;
+    if(end-q<8 || q[0]!=(unsigned)(q-p+1) || q[1]!=4 || q[2] || q[6] ||
+       !(q[3]&128) || !(q[4]&128) || (q[5]&128)) return 0;
+    unsigned offset=(q[3]&127) | ((q[4]&127)<<7) | (q[5]<<14);
+    if(offset<PAGE || offset>=2*PAGE || (offset&3)) return 0;
+    return im->base+offset;
+}
+
+static int bind_data(unsigned id) {
+    Image *im=&images[id];
+    const byte *p=im->base+im->info->bind,*end=p+im->info->binds;
+    // Each regular bind advances by one pointer. The first explicitly sets
+    // the __DATA segment ordinal and zero offset. Later slots are adjacent.
+    unsigned seen=0;
+    for(unsigned slot=0;slot<im->ndep;slot++) {
+        if(p==end || *p++!=0x40) return 0;
+        const char *name=(const char *)p;
+        while(p<end && *p) ++p;
+        if(end-p<4 || !*name || p[1]!=0x51 || (p[2]&0xf0)!=0x10) return 0;
+        unsigned ordinal=p[2]&15;
+        if(!ordinal || ordinal>im->ndep || (seen&(1u<<ordinal))) return 0;
+        seen|=1u<<ordinal;
+        p+=3;
+        if(!slot) {
+            if(end-p<3 || p[0]!=(id==APP?0x72:0x71) || p[1]) return 0;
+            p+=2;
+        }
+        if(*p++!=0x90) return 0;
+        byte *symbol=resolve(im->dep[ordinal-1],name);
+        if(!symbol) return 0;
+        ((byte **)(im->base+2*PAGE))[slot]=symbol;
+    }
+    if(p==end) return 0;
+    while(p<end) if(*p++) return 0;
+    return 1;
+}
+
+static int load(unsigned id) {
+    Image *im=&images[id];
+    if(im->state==2) return 0;
+    if(im->state) return 110; // dependency cycle
+    im->state=1;
+    if(id!=APP) {
+        long fd=syscall6(SYS_open,(long)path(id),0,0,0,0,0);
+        if(fd<0) return 111;
+        long size=syscall6(SYS_SEEK,fd,0,2,0,0,0);
+        if(size<=2*PAGE || size>4*PAGE) return 112;
+        long addr=syscall6(SYS_MAP,0,size,1,2,fd,0);
+        syscall6(SYS_close,fd,0,0,0,0,0);
+        if(addr<=0) return 113;
+        if(!parse(id,(byte *)addr,size)) return 114;
+        // File-backed, private. Only __TEXT is executable. Only __DATA is writable.
+        if(syscall6(SYS_PROTECT,addr,2*PAGE,5,0,0,0)) return 115;
+        if(im->ndep && syscall6(SYS_PROTECT,addr+2*PAGE,PAGE,3,0,0,0)) return 116;
+    }
+    for(unsigned i=0;i<im->ndep;i++) {
+        int err=load(im->dep[i]);
+        if(err) return err;
+    }
+    if(im->ndep && !bind_data(id)) return 117;
+    im->state=2;
+    return 0;
+}
+__attribute__((noreturn)) void link_test(byte *base) {
+    int result=parse(APP,base,4*PAGE)?load(APP):109;
+    if(!result) result=((int (*)(void))(base+images[APP].entry))();
+    syscall6(SYS_exit,result,0,0,0,0,0);
+    __builtin_unreachable();
+}

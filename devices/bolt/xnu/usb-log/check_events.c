@@ -88,7 +88,9 @@ int main(void) {
     scan=1;assert(request_log_mode()==1);
     scan=2;assert(request_log_mode()==1);
     assert(before_kernel() && starts==1);
-#ifdef BOLT_DYNAMIC
+#ifdef BOLT_MULTI
+    const char *expected="BOLT09 PRE PID 1\n";
+#elif defined(BOLT_DYNAMIC)
     const char *expected="BOLT08 PRE PID 1\n";
 #elif defined(BOLT_ALIGNED)
     const char *expected="BOLT07 PRE PID 1\n";

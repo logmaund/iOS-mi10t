@@ -23,8 +23,10 @@ def inspect(data, pid1=False):
         raise ValueError('Missing Bolt INTID 19 confirmation')
     if pid1:
         from userspace import verify_pid1
-        elapsed=verify_pid1(kernel, dynamic=(TEST==8))
-        if TEST==8:
+        elapsed=verify_pid1(kernel, dynamic=(TEST>=8), multi=(TEST==9))
+        if TEST==9:
+            print('Shared library calls passed. Single 71, direct 95, indirect 42.')
+        elif TEST==8:
             print('Dynamic Mach-O child exited with 71')
         print('PID 1 passed fork, separate Mach-O exec, pipe, Mach and kqueue. Timer ms',elapsed)
     return len(kernel),b'Darwin Kernel Version' in kernel

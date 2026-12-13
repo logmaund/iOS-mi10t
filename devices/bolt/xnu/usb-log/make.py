@@ -34,11 +34,17 @@ if pid1:
         assert hashlib.sha256(kernel).hexdigest()=='9c12c660b9c19124502cc2e7c5fdcf2a64b1e05641d8d7e0d143408cd14bda19'
         init=(stage/'payload/init.macho').read_bytes()
         assert root.count(init)==1 and bytes.fromhex('e00300911fec7c92') in init
-        if test==8:
+        if test>=8:
             for name in ('bolt-dynamic','dyld','libBolt2.dylib'):
                 assert root.count((stage/'payload'/name).read_bytes())==1,name
             assert (stage/'payload/libBolt4.dylib').read_bytes() not in root
             assert b'BOLT08 exec /bin/bolt-dynamic' in init
+        if test==9:
+            for name in ('bolt-chain','bolt-indirect','libStage7.dylib'):
+                assert root.count((stage/'payload'/name).read_bytes())==1,name
+            assert (stage/'payload/libStage9.dylib').read_bytes() not in root
+            for name in (b'bolt-chain',b'bolt-indirect'):
+                assert b'BOLT09 exec /bin/'+name in init
     elif timer:
         assert hashlib.sha256(root).hexdigest()=='b11d2dc15390ec5a6531c2462e39e306e2e038d4cbc5324bc9374f9ea5aa7cc5'
         assert kernel==(stage/'xnu/BUILD/obj/mach.development.bcm2837').read_bytes()
@@ -84,8 +90,10 @@ if timer:
     code='#define BOLT_TIMER 1\n'+code
 if test>=7:
     code='#define BOLT_ALIGNED 1\n'+code
-if test==8:
+if test>=8:
     code='#define BOLT_DYNAMIC 1\n'+code
+if test==9:
+    code='#define BOLT_MULTI 1\n'+code
 Path('log.c').write_text(code)
 r=pinned(s/'src/run.c','f45c44e11d802e97f63a3a760ab2055d8b5be1e45cc525ff82e4984d2c1aaca4')
 if pid1:
