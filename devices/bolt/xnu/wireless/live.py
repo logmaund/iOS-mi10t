@@ -7,7 +7,7 @@ import sys
 import time
 import serial
 from serial.tools.list_ports import comports
-from sender import PAIR,ADDRESS,pairing,media,transfer
+from sender import OUT,PAIR,ADDRESS,pairing,media,transfer
 
 def on_stage_subnet():
     p = subprocess.run(['/usr/sbin/ipconfig','getifaddr','en0'],capture_output=True,text=True)
@@ -28,6 +28,8 @@ def watch(com,prefix,seconds):
 
 def main():
     os.umask(0o077)
+    if sys.argv[1:] not in ([],['--join']):
+        sys.exit('Usage: live.py [--join]')
     if not (PAIR/'key.der').exists():
         sys.exit('Existing local pairing required')
     key,link = pairing()
@@ -41,7 +43,10 @@ def main():
         com.open()
         print('Tap RST. Wait a second, hold BOOT for a second and release.',flush=True)
         watch(com,'STAGE ready',150)
-        print('Join the BoltStage network from the local wifi.txt now.',flush=True)
+        if '--join' in sys.argv:
+            subprocess.run(['/usr/bin/swift',OUT/'join.swift'],cwd=OUT,check=True,timeout=65)
+        else:
+            print('Join the BoltStage network from the local wifi.txt now.',flush=True)
         end = time.monotonic()+110
         while time.monotonic()<end:
             if on_stage_subnet():

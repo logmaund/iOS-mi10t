@@ -22,7 +22,7 @@ disk = media()
 (OUT/'initial.bin').write_bytes(header(key,secrets.token_bytes(16),disk).ljust(4096,b'\xff')+disk[0])
 for name in ('enter_button.h','usb_keyboard.h','local_enter.h'):
     shutil.copyfile(here.parents[3]/'bridge'/name,src/name)
-for name in ('platformio.ini','wireless.csv'):
+for name in ('platformio.ini','wireless.csv','join.swift'):
     shutil.copyfile(here/name,OUT/name)
 for name in ('stage.h','main.cpp'):
     shutil.copyfile(here/name,src/name)

@@ -55,3 +55,14 @@ The [wireless staging test](wireless/README.md) reuses the photographed Razer XN
 The Mac loopback test sent 5,366,784 bytes through the shared receiver. Blank flash and recovery from corruption required 1,312 sector erases in the model. An identical transfer used zero staging erases. All three reconstructed disks matched the original 16 MiB image byte for byte. A wrong key, replay, malformed signature, oversize and corrupted duplicate left the previous disk intact. Incomplete and corrupted replacements left no mountable disk. An unpaired peer received only a fresh challenge. QEMU loaded the USB EFI and the loader declined the non-Razer machine as expected. The host Enter button regression suite passed.
 
 The COM preflight matched the original partition table and XNU app against the rollback copies. After the wired update the ESP32 verified the 3,072-byte table, 770,592-byte application and 5,370,880-byte signed disk region independently. Boot 118 reported Enter enabled, 5,366,784 payload bytes, USB stack started, history saved and the radio off. These checks establish offline startup on the ESP32. The phone was disconnected during installation.
+
+**PASS on physical ESP32 Wi-Fi.** The first window expired without a connection. The Mac detected the exact access point intermittently. The user reported a possible password error. The stored Wi-Fi details matched the firmware. On the second staging window the Swift interpreter joined the paired access point and the Mac received a verified receipt. Total time for the transfer and verification was 11.1 seconds. The Mac subsequently left the staging subnet and had a default route over Wi-Fi.
+
+```text
+PASS 5366784 bytes compared and verified on receiver
+STAGE verified=1
+BOOT_ENTER enabled=1
+BOLT ready=1 bytes=5366784 radio=0 saved=1
+```
+
+The transfer used the duplicate disk path, so the board compared the full data stream with flash. A different image has only been written through the host simulation and the initial wired install. No new boot on the Razer was attempted during this bench test. The local session log is in `~/.local/share/bolt-xnu/wireless/bench-retry.log`.

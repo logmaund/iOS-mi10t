@@ -13,6 +13,10 @@ This prototype sends the Razer Phone 2 XNU boot disk over a private Wi-Fi link t
 
 With no button held after reset, verified media should start offline. A staging timeout also falls back to any valid installed disk. If no valid image remains, repeat the physical staging sequence. The original wired image is in `known-good/bolt-01` under the lab folder.
 
+### Optional Mac-assisted join
+
+For a temporary network switch, launch `~/.local/share/bolt-xnu/wireless/Join and test BoltStage.command` instead of the manual helper. This runs `live.py --join`. The Mac waits for the physical staging sequence, looks for that exact network name and reads the password from the pairing file. It never prints the password. Internet access will drop during the test. Rejoin your usual Wi-Fi afterward if needed. The helper runs the local Swift source with the system Swift interpreter, which successfully found and joined the board during the live test. The standalone compiled helper missed the network on both attempts. The launcher is for COM bench use only.
+
 ## Rebuild and reproduce
 
 This follows the [Bolt build](../README.md) on the original Apple Silicon Mac. It needs the existing lab, PlatformIO, pyfatfs, cryptography, pyserial, Homebrew OpenSSL 3, QEMU and the original disk. Run in this directory.
