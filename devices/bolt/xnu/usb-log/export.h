@@ -15,7 +15,9 @@ static int request_log_mode(void) {
         return 0;
     }
     console_attribute(EFI_TEXT_YELLOW);
-#ifdef BOLT_ALIGNED
+#ifdef BOLT_DYNAMIC
+    print("USB TEST 08 | Either volume key for PID 1 checks | Wait 8s for shell\n");
+#elif defined(BOLT_ALIGNED)
     print("USB TEST 07 | Either volume key for PID 1 checks | Wait 8s for shell\n");
 #elif defined(BOLT_TIMER)
     print("USB TEST 06 | Either volume key for PID 1 checks | Wait 8s for shell\n");
@@ -114,7 +116,9 @@ static int exchange(const char *phase,const uint8_t *bytes,size_t len) {
 static int before_kernel(void) {
     print("USB log test selected. PRE before XNU.\n");
 #ifdef BOLT
-#ifdef BOLT_ALIGNED
+#ifdef BOLT_DYNAMIC
+    static const uint8_t hello[]="BOLT08 PRE PID 1\n";
+#elif defined(BOLT_ALIGNED)
     static const uint8_t hello[]="BOLT07 PRE PID 1\n";
 #elif defined(BOLT_TIMER)
     static const uint8_t hello[]="BOLT06 PRE PID 1\n";

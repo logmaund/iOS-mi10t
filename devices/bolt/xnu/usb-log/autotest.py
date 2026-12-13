@@ -4,13 +4,16 @@ import hashlib, os, shutil, subprocess, sys
 
 here = Path(__file__).resolve().parent
 lab = Path(sys.argv[1]).resolve()
-aligned = sys.argv[2:] == ['--aligned']
+dynamic = sys.argv[2:] == ['--dynamic']
+aligned = dynamic or sys.argv[2:] == ['--aligned']
 pid1 = aligned or sys.argv[2:] == ['--pid1']
-out = lab / 'usb-log07/payload' if aligned else lab / 'usb-log05/payload' if pid1 else lab / 'bolt-init-check'
+out = lab / 'usb-log08/payload' if dynamic else lab / 'usb-log07/payload' if aligned else lab / 'usb-log05/payload' if pid1 else lab / 'bolt-init-check'
 out.mkdir(exist_ok=True, parents=True)
 hak = lab / 'hakios'
 env = dict(os.environ, XNU_CLANG_DIR=str(lab/'bin'), QEMU_MEMORY='3072M',
            PATH=str(lab/'bin')+':'+os.environ['PATH'])
+if dynamic:
+    env['BOLT_BIAS']='2'
 def run(*cmd):
     subprocess.run(cmd, cwd=out, env=env, check=True)
 
@@ -42,7 +45,11 @@ if pid1:
     if aligned:
         script=script.replace('chmod 755 "$W/root/sbin/launchd"', 'chmod 755 "$W/root/sbin/launchd"\ncp "$W/root/sbin/launchd" "$HERE/init.macho"')
     if script.count(mark)!=1: raise ValueError(mark)
-    script=script.replace(mark,(here/'child.sh').read_text()+mark)
+    additions=(here/'child.sh').read_text()
+    if dynamic:
+        shutil.copytree(here/'dynamic',out/'tools/dynamic',dirs_exist_ok=True)
+        additions+=(here/'dynamic/build.sh').read_text()
+    script=script.replace(mark,additions+mark)
 (out/'tools/qemu-root.sh').write_text(script)
 shutil.copytree(hak/'tools/qemu-init', out/'tools/qemu-init', dirs_exist_ok=True)
 main = out/'tools/qemu-init/main.c'
@@ -72,7 +79,15 @@ extra = r'''	say("BEGIN local PID 1 checks\n");
 if pid1:
     entry='__asm__(".globl _start'
     assert source.count(entry)==1
-    source=source.replace(entry,(here/'pid1-check.h').read_text()+'\n'+entry)
+    check=(here/'pid1-check.h').read_text()
+    if dynamic:
+        mark='    run(pipe_test);'
+        if check.count(mark)!=1: raise ValueError(mark)
+        check=check.replace(mark,r'''    char dynamic[] = "fork /bin/bolt-dynamic";
+    say("BOLT08 exec /bin/bolt-dynamic\n");
+    run(dynamic);
+'''+mark)
+    source=source.replace(entry,check+'\n'+entry)
     extra='\tbolt_check();\n'
     # Poll with zero timeout. If timer delivery fails, still try to report earlier results.
     proc=out/'tools/qemu-init/processes.c'

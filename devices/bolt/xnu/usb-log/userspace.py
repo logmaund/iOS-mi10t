@@ -11,7 +11,7 @@ def verify(data):
             raise RuntimeError('Missing userspace result: '+repr(check))
 
 
-def verify_pid1(data):
+def verify_pid1(data, dynamic=False):
     """Require actual command output between the diagnostic boundaries."""
     start,end=b'BOLT05 BEGIN PID 1\n',b'BOLT05 END PID 1\n'
     data=data.replace(b'\r',b'')
@@ -26,6 +26,11 @@ def verify_pid1(data):
     body=re.sub(rb'(?m)^hakios: user exception [^\n]*\n',b'',body)
     if not re.search(rb'BOLT05 exec /bin/bolt-child\nfork: child (?:[2-9]|[1-9]\d+) ran it and exited with 53\n',body):
         raise ValueError('Independent Mach-O program did not confirm Darwin and parent PID 1')
+    if dynamic:
+        marker=b'BOLT08 exec /bin/bolt-dynamic\n'
+        if body.count(marker)!=1 or not re.match(
+                rb'fork: child (?:[2-9]|[1-9]\d+) ran it and exited with 71\n',body.split(marker)[1]):
+            raise ValueError('Dynamic Mach-O program did not return 71')
     if b'hakios: crash ' in body or b'ends by signal ' in body:
         raise ValueError('User process crashed during PID 1 checks')
     verify(body)

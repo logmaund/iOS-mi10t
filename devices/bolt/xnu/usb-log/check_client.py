@@ -57,6 +57,8 @@ with tempfile.TemporaryDirectory() as td:
                 b'mach: 64 messages to itself through a port, 1 ns each\n'
                 b'kevent: 2 timer events of 50 ms in 100 ms; a pipe with 5 bytes in it is readable\n'
                 b'BOLT05 END PID 1\n'+kernel[:-len(MARK)])
+    if protocol.TEST==8:
+        kernel=kernel.replace(b'pipe: 7',b'BOLT08 exec /bin/bolt-dynamic\nfork: child 4 ran it and exited with 71\npipe: 7')
     if TIMER:
         kernel=b'virtual timer on PPI 19\n'+kernel
     POST=(b'USB log test selected\nkernel returned: log at 1234, %d bytes\n'%len(kernel)
@@ -75,6 +77,10 @@ with tempfile.TemporaryDirectory() as td:
             cases.append((PRE,POST.replace(old,new)))
     if TIMER:
         cases.append((PRE,POST.replace(b'PPI 19',b'PPI 27')))
+    if protocol.TEST==8:
+        for old,new in ((b'BOLT08 exec',b'BOLT07 exec'),(b'exited with 71',b'exited with 73')):
+            assert old in POST
+            cases.append((PRE,POST.replace(old,new)))
     for pre,post in cases:
         try:
             capture(Path(td),lambda dest,timeout=0: (dest.write_bytes(post if timeout else pre),dest.read_bytes())[1],lambda _:None)

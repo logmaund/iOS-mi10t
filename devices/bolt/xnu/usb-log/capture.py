@@ -23,7 +23,9 @@ def inspect(data, pid1=False):
         raise ValueError('Missing Bolt INTID 19 confirmation')
     if pid1:
         from userspace import verify_pid1
-        elapsed=verify_pid1(kernel)
+        elapsed=verify_pid1(kernel, dynamic=(TEST==8))
+        if TEST==8:
+            print('Dynamic Mach-O child exited with 71')
         print('PID 1 passed fork, separate Mach-O exec, pipe, Mach and kqueue. Timer ms',elapsed)
     return len(kernel),b'Darwin Kernel Version' in kernel
 
