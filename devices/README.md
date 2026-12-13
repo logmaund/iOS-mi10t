@@ -51,3 +51,7 @@ The [collaborator report](../docs/apollo-progress-2026-12-13.md) describes a rea
 ## Test 04 · Bolt
 
 The Razer operator reported **PASS** for the [UniXNU data rehearsal](bolt/test04/README.md). See the [collaborator summary](bolt/test04/hardware.md) and [results with build hashes](bolt/test04/results.json). The Razer has yet to enter XNU.
+
+## Test 05 · shared display checks
+
+[Display recovery results and replay instructions](shared/test05/README.md) cover both phone geometries, the simulated failure and recovery sequence, and a visible Bolt EFI diagnostic. The result file reads are supporting evidence only.

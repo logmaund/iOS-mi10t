@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-13",
+  "source": "GopFramebuffer-apollo",
+  "revision": "b0d812d578efa2acb005b66f73168891719af09a",
+  "host_checks": [
+    "PASS: 60 kicks held on outstanding swap, explicit failure released it; stale success distinguished",
+    "PASS: 1080x2400 input pitch 1088 output stride 1088 mode 1, 5 frames, padding and 65536 patterns",
+    "PASS: 60 kicks held on outstanding swap, explicit failure released it; stale success distinguished",
+    "PASS: 1080x2400 input pitch 1088 output stride 1088 mode 2, 5 frames, padding and 65536 patterns",
+    "PASS: 60 kicks held on outstanding swap, explicit failure released it; stale success distinguished",
+    "PASS: 1440x2560 input pitch 1448 output stride 1440 mode 1, 5 frames, padding and 65536 patterns",
+    "PASS: 60 kicks held on outstanding swap, explicit failure released it; stale success distinguished",
+    "PASS: 1440x2560 input pitch 1448 output stride 1440 mode 2, 5 frames, padding and 65536 patterns"
+  ],
+  "qemu": {
+    "512": "PASS05",
+    "1024-hotplug": "PASS05",
+    "512-no-gop": "STOP05 NoGop"
+  },
+  "sha256": {
+    "test05.efi": "ccfba9ee5d714c90781946a5fb477550f3014706d98c4f836346b14895f43cc6",
+    "esp32/reconstructed.img": "e6c81fb28f7c268030f52d8ab6931da9b6d75146cdaa99e96a13b81331e81231",
+    "esp32/.pio/build/observe/firmware.bin": "2f387b85aacdbe5c891f2ad896bdcbab842dedd8ef3175c7813c6d6e7685ecae"
+  },
+  "esp32_verified": true,
+  "esp32_baseline_boot": 63,
+  "efi_sectors": 19,
+  "bolt_handset": null,
+  "apollo_handset": null
+}

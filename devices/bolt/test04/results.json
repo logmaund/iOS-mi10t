@@ -37,8 +37,9 @@
     "staged_data_readback": true,
     "release_confirmed_in_memory_map": true,
     "staging_address": null,
-    "return_to_firmware_confirmed": null,
+    "return_to_firmware_confirmed": true,
     "boot_services_exited": false,
-    "xnu_launched": false
+    "xnu_launched": false,
+    "return_evidence": "Operator confirmed return to UEFI after the pass."
   }
 }
