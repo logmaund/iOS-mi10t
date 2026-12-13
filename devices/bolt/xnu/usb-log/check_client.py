@@ -1,7 +1,7 @@
 """Local-only fixture to verify the Mac Fastboot client's log request and framing."""
 from pathlib import Path
 import socket,subprocess,tempfile
-from capture import capture,PRE,INIT,MARK,PID1
+from capture import capture,PRE,INIT,MARK,PID1,TIMER
 
 def take(s,n):
     b=bytearray()
@@ -55,6 +55,8 @@ with tempfile.TemporaryDirectory() as td:
                 b'mach: 64 messages to itself through a port, 1 ns each\n'
                 b'kevent: 2 timer events of 50 ms in 100 ms; a pipe with 5 bytes in it is readable\n'
                 b'BOLT05 END PID 1\n'+kernel[:-len(MARK)])
+    if TIMER:
+        kernel=b'virtual timer on PPI 19\n'+kernel
     POST=(b'USB log test selected\nkernel returned: log at 1234, %d bytes\n'%len(kernel)
           +(b'cmdline: bolt_diag=5 -v' if PID1 else b'STOPPED AT CHECKPOINT 80')+b'\n== KERNEL LOG ==\n'+kernel+b'\n== END OF LOG ==\n')
     result=capture(Path(td),fetch=fixture,pause=lambda _:None)
@@ -69,6 +71,8 @@ with tempfile.TemporaryDirectory() as td:
                         (b'100 ms',b'000 ms'),(b'BEGIN PID 1',b'BEGIN PID 2'),(b'64 messages',b'00 messages')]:
             assert old in POST
             cases.append((PRE,POST.replace(old,new)))
+    if TIMER:
+        cases.append((PRE,POST.replace(b'PPI 19',b'PPI 27')))
     for pre,post in cases:
         try:
             capture(Path(td),lambda dest,timeout=0: (dest.write_bytes(post if timeout else pre),dest.read_bytes())[1],lambda _:None)

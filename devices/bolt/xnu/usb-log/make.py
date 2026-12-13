@@ -4,9 +4,10 @@ import lzma, hashlib, os, shutil, subprocess, sys
 if not __debug__: raise RuntimeError('Enable assertions')
 lab=Path(sys.argv[1]).resolve()
 here=Path(__file__).resolve().parent
-pid1=sys.argv[2:]==['--pid1']
-stage=lab/('usb-log05' if pid1 else 'usb-log04')
-serial='boltlog05' if pid1 else 'boltlog04'
+timer=sys.argv[2:]==['--bolt-timer']
+pid1=timer or sys.argv[2:]==['--pid1']
+stage=lab/('usb-log06' if timer else 'usb-log05' if pid1 else 'usb-log04')
+serial='boltlog06' if timer else 'boltlog05' if pid1 else 'boltlog04'
 stage.mkdir(exist_ok=True)
 os.chdir(stage)
 def run(*args):
@@ -27,7 +28,12 @@ raw=(s/'ram.bin').read_bytes()
 kernel=(stage/'payload/bolt.macho').read_bytes()
 root=(stage/'payload/root.img' if pid1 else lab/'root.img').read_bytes()
 if pid1:
-    assert hashlib.sha256(kernel).hexdigest()=='c133df048766258f538558475849c3929c53756bc807e52244bca43fdbc142d1'
+    if timer:
+        assert hashlib.sha256(root).hexdigest()=='b11d2dc15390ec5a6531c2462e39e306e2e038d4cbc5324bc9374f9ea5aa7cc5'
+        assert kernel==(stage/'xnu/BUILD/obj/mach.development.bcm2837').read_bytes()
+        assert 'bolt_timer_id(' in (stage/'xnu/osfmk/arm64/gic_v3_irq.c').read_text()
+    else:
+        assert hashlib.sha256(kernel).hexdigest()=='c133df048766258f538558475849c3929c53756bc807e52244bca43fdbc142d1'
     assert b'BOLT05 BEGIN PID 1' in root and b'bolt_diag=5' in root
 else:
     assert hashlib.sha256(root).hexdigest()=='e99bf2ae476a038a1d9a4f7cdaec40172d3cf9b409ca808590fd23b700b50e82'
@@ -63,6 +69,8 @@ code=replace(code,'if (!run_kernel(0,0)) return stop_boot("Kernel handoff failed
 if pid1:
     code='#define PID1_DIAG 1\n'+code
     code=replace(code,'run_kernel(selection,selection?80:0)','run_kernel(selection,0)')
+if timer:
+    code='#define BOLT_TIMER 1\n'+code
 Path('log.c').write_text(code)
 r=pinned(s/'src/run.c','f45c44e11d802e97f63a3a760ab2055d8b5be1e45cc525ff82e4984d2c1aaca4')
 if pid1:

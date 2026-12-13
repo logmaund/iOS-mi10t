@@ -4,8 +4,9 @@ import os,subprocess,sys
 from userspace import verify, verify_pid1
 
 lab=Path(sys.argv[1]).resolve()
-pid1=sys.argv[2:]==['--pid1']
-out=lab/('usb-log05' if pid1 else 'usb-log04')
+timer=sys.argv[2:]==['--bolt-timer']
+pid1=timer or sys.argv[2:]==['--pid1']
+out=lab/('usb-log06' if timer else 'usb-log05' if pid1 else 'usb-log04')
 os.environ['QEMU_MEMORY']='3072M'
 for mode in ('qemu','bolt','qemu-normal'):
     log=out/(mode+'.log')
@@ -14,6 +15,8 @@ for mode in ('qemu','bolt','qemu-normal'):
     subprocess.run(['bash',lab/'hakios/tools/bolt-test.sh','--until',marker,
                     '--seconds','65','--log',log,*commands,out/(mode+'.efi')],cwd=lab,check=True)
     data=log.read_bytes()
+    if timer and mode=='qemu' and b'virtual timer on PPI 27' not in data:
+        raise ValueError('QEMU timer changed or missing')
     if mode=='qemu' and pid1:
         required=[b'bolt_diag=5 ',b'POST back in UEFI',b'POST PID 1 log ready',b'CPU halted']
         forbidden=[b'panic(cpu',b'a shell on the console',b'STOPPED AT CHECKPOINT']

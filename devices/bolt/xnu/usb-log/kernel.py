@@ -3,7 +3,8 @@ import hashlib, os, shutil, subprocess, sys
 from pathlib import Path
 
 lab = Path(sys.argv[1]).resolve()
-out = lab / 'usb-log04'
+timer = sys.argv[2:] == ['--bolt-timer']
+out = lab / ('usb-log06' if timer else 'usb-log04')
 out.mkdir(exist_ok=True)
 tree = out / 'xnu'
 deps = out / 'xnu-deps'
@@ -56,6 +57,23 @@ loader_return(void)
 		}
 		loader_jump(2, n);''')])
 
+if timer:
+    selector = Path(__file__).with_name('bolt_timer.h').read_text()
+    edit('osfmk/arm64/gic_v3_irq.c', '70e015b5130d44aac3a9862fb4f01b2467312b013d69d2533080a45ec3cccfc9', [
+        ('#define GIC_INTID_VTIMER        27          /* EL1 virtual timer PPI */',
+         selector + '\nstatic uint32_t gic_vtimer_id = 27;\n#define GIC_INTID_VTIMER gic_vtimer_id'),
+        ('uint32_t mine = 1u << GIC_INTID_VTIMER;', 'uint32_t mine;'),
+        ('\t\tsimple_lock_init(&gic_spi_lock, 0);', """
+        DTEntry chosen;
+        const void *name = NULL;
+        unsigned int length = 0;
+        if (SecureDTLookupEntry(NULL, "/chosen", &chosen) == kSuccess &&
+            SecureDTGetProperty(chosen, "darwin-board", &name, &length) == kSuccess) {
+            gic_vtimer_id = bolt_timer_id(name, length, gicd_phys, gicr_phys);
+        }
+        simple_lock_init(&gic_spi_lock, 0);"""),
+        ('\t/* System-register CPU interface */', '\tmine = 1u << GIC_INTID_VTIMER;\n\t/* System-register CPU interface */')])
+
 env = dict(os.environ, XNU_SRC=str(tree), XNUDEPS=str(deps),
            HAKIOS_DEVICES=str(Path(__file__).resolve().parents[1] / 'boards'),
            KCONFIG_FRAGMENTS='qemu', JOBS='9', TOOLCHAIN='apple',
@@ -76,6 +94,13 @@ if b'BOLT04 checkpoint 80' not in kernel.read_bytes():
     raise RuntimeError('Missing kernel marker')
 payload = out / 'payload'
 payload.mkdir(exist_ok=True)
+if timer:
+    root = lab/'known-good/usb-log-test05/payload/root.img'
+    if hashlib.sha256(root.read_bytes()).hexdigest()!='b11d2dc15390ec5a6531c2462e39e306e2e038d4cbc5324bc9374f9ea5aa7cc5':
+        raise ValueError('Expected the archived Test 05 RAM disk')
+    if (payload/'root.img').is_symlink():
+        raise ValueError('Refusing to write through root.img link')
+    shutil.copyfile(root,payload/'root.img')
 for name in ('bin','lz','hakios','root.img'):
     if not (payload / name).exists():
         (payload / name).symlink_to(lab / name)

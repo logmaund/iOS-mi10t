@@ -15,7 +15,9 @@ static int request_log_mode(void) {
         return 0;
     }
     console_attribute(EFI_TEXT_YELLOW);
-#ifdef PID1_DIAG
+#ifdef BOLT_TIMER
+    print("USB TEST 06 | Either volume key for PID 1 checks | Wait 8s for shell\n");
+#elif defined(PID1_DIAG)
     print("USB TEST 05 | Either volume key for PID 1 checks | Wait 8s for shell\n");
 #else
     print("USB TEST 04 | Either volume key for log | Wait 8s for shell\n");
@@ -110,7 +112,9 @@ static int exchange(const char *phase,const uint8_t *bytes,size_t len) {
 static int before_kernel(void) {
     print("USB log test selected. PRE before XNU.\n");
 #ifdef BOLT
-#ifdef PID1_DIAG
+#ifdef BOLT_TIMER
+    static const uint8_t hello[]="BOLT06 PRE PID 1\n";
+#elif defined(PID1_DIAG)
     static const uint8_t hello[]="BOLT05 PRE PID 1\n";
 #else
     static const uint8_t hello[]="BOLT04 PRE CHECKPOINT 80\n";
@@ -155,6 +159,10 @@ static void returned_log(void) {
         print("POST missing PID 1 output or panic\n");
         return;
     }
+#if defined(BOLT_TIMER) && !defined(BOLT)
+    if (contains_text(data,kernel_part_len,"virtual timer on PPI 27"))
+        print("QEMU confirmed virtual timer on PPI 27\n");
+#endif
     print("POST PID 1 log ready | framed bytes %d\n",kernel_part_len);
 #else
     if (!contains_text(data,kernel_part_len,"--- BOLT04 checkpoint 80 after load_init_program ---") ||
