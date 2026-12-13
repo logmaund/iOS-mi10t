@@ -36,7 +36,11 @@ Run `"$py" -B capture.py` for hardware capture. In `~/.local/share/bolt-xnu/usb-
 
 ## Test 04 records
 
-QEMU returned 17,935 bytes of kernel text and reached checkpoint 80. The normal QEMU boot reached the shell. The Bolt EFI declined virtual hardware. Host tests exercised both keys, transfer chunking, invalid checkpoint data, bad framing and a timeout. The firmware build passed independent EFI extraction and application checks. Image SHA-256 is `3de69cf5dec6692e187136228da382899dd5c0f061a13dbbe8833af2629ed1c2`.
+QEMU returned 17,935 bytes of kernel text and reached checkpoint 80. The normal QEMU boot reached the shell. Its automated commands checked separate process memory after fork, a seven-byte pipe transfer, 64 Mach port messages and two kqueue timer events. These tests use QEMU serial input and exercise the emulator only. The Bolt EFI declined virtual hardware. Host tests exercised both keys, transfer chunking, invalid checkpoint data, bad framing and a timeout. The firmware build passed independent EFI extraction and application checks. Image SHA-256 is `3de69cf5dec6692e187136228da382899dd5c0f061a13dbbe8833af2629ed1c2`.
+
+### Razer installation on December 13, 2026
+
+Fastboot reported a successful 11,896,832-byte write to boot_b, selected B with seven retries and rebooted. The unsupported automatic super read did not prevent the write. A remained bootable and marked successful. The image, kernel, EFI files, installation log and emulation records are in `~/.local/share/bolt-xnu/known-good/usb-log-test04`. Run `shasum -a 256 -c SHA256SUMS` there to check the artifacts.
 
 ## Android alternative
 
