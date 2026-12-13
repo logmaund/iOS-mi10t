@@ -38,7 +38,13 @@ func describe(_ d:Data) -> String {
     let hint = sectors == 19 && flags & 65536 != 0 ? ["waiting","PASS05","STOP05","ambiguous"][card] : "incomplete"
     let modes=["disk","menu idle","menu armed","key busy"]
     let mode=Int(d[8])<modes.count ? modes[Int(d[8])] : "unknown"
-    return "ESP boot \(word(d,0)) | \(mode) | USB configured \(flags & 65536 != 0) | EFI \(sectors)/19 | result hint \(hint) | key acknowledgement \(d[9])"
+    let reasons=["ready","waiting for USB","suspended","HID unavailable","settling","window expired","EFI read","USB link lost","cancelled"]
+    let index=Int(d[10]&0x3f)
+    var detail=""
+    if d[8] != 0 && d[10]&0x80 != 0 && index<reasons.count {
+        detail=" | "+reasons[index]+(d[10]&0x40 != 0 ? " | startup USB event" : "")
+    }
+    return "ESP boot \(word(d,0)) | \(mode) | USB configured \(flags & 65536 != 0) | EFI \(sectors)/19 | result hint \(hint) | key acknowledgement \(d[9])"+detail
 }
 
 final class Link: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {

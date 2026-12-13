@@ -29,6 +29,8 @@ static bool enabled=false;
 static uint32_t bootId,startTime;
 static std::atomic<bool> armed{false},lost{false},busy{false},releasing{false};
 static std::atomic<uint8_t> pending{0},ack{0};
+static std::atomic<bool> live{false},startupEvent{false};
+static std::atomic<uint8_t> reason{Waiting};
 static Challenge challenge; // Only accessed from the BLE callback task.
 static bool sign(const uint8_t *input,size_t len,uint8_t *digest){
     const auto *md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
@@ -42,7 +44,8 @@ class Reader: public BLECharacteristicCallbacks {
         memcpy(d+4,&bits,4);
         d[8]=!enabled ? Disk : busy || pending ? Busy : armed ? Armed : Idle;
         d[9]=ack;
-        esp_fill_random(d+10,10);
+        esp_fill_random(d+11,9);
+        d[10]=0x80 | (startupEvent ? 0x40 : 0) | (enabled ? reason.load() : 0);
         challenge.issue(millis(),d);
         c->setValue(d,sizeof(d));
     }
@@ -76,7 +79,11 @@ static void radio(uint32_t id) {
     ad->setScanResponse(true);
     ad->start();
 }
-static void disable(void*,esp_event_base_t,int32_t,void*) {lost=true;}
+static void disable(void*,esp_event_base_t,int32_t,void*) {
+    // USB reset and suspend can precede the first valid configuration.
+    if(live) { lost=true; armed=false; pending=0; }
+    else startupEvent=true;
+}
 static void setupMenu(){
     pinMode(0,INPUT_PULLUP);
     delay(200);
@@ -90,6 +97,10 @@ static void setupMenu(){
         delay(10);
     }
     if(enabled) {
+        // MSC and keyboard are independent interfaces, with no IAD.
+        USB.usbClass(0);
+        USB.usbSubClass(0);
+        USB.usbProtocol(0);
         USB.onEvent(ARDUINO_USB_STOPPED_EVENT,disable);
         USB.onEvent(ARDUINO_USB_SUSPEND_EVENT,disable);
         startTime=millis();
@@ -98,11 +109,15 @@ static void setupMenu(){
 static void serviceMenu(){
     if(!enabled) return;
     static uint32_t downAt;
-    static bool down=false,closed=false;
+    static bool down=false;
+    static Gate gate;
     uint32_t now=millis(),bits=flags.load();
-    closed |= stop(now-startTime,bits,lost,digitalRead(0)==LOW);
-    bool ready=(bits & configured) && tud_mounted() && !tud_suspended() && tud_hid_ready();
-    armed=!closed && ready;
+    bool mounted=(bits & configured) && tud_mounted();
+    bool suspended=tud_suspended();
+    bool ready=mounted && !suspended && tud_hid_ready();
+    reason=gate.step(now-startTime,bits,lost,digitalRead(0)==LOW,mounted,suspended,ready);
+    if(reason==Ready) live=true;
+    armed=reason==Ready && !lost;
     uint8_t keys[6]={};
     if(down){
         // Always finish an in-flight release, including after disarming.
@@ -115,7 +130,7 @@ static void serviceMenu(){
     }
     if(busy) return;
     uint8_t a=pending.exchange(0);
-    if(!armed || !usage(a)) return;
+    if(!armed || lost || !usage(a) || (flags.load() & 0x3f80ffffu)) return;
     keys[0]=usage(a);
     busy=true;
     down=tud_hid_keyboard_report(0,0,keys);

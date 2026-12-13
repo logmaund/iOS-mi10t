@@ -16,6 +16,25 @@ inline uint8_t usage(uint8_t a) {
 inline bool stop(uint32_t elapsed, uint32_t flags, bool lost, bool cancel) {
     return elapsed >= 90000 || (flags & 0x3f80ffffu) || lost || cancel;
 }
+enum Reason : uint8_t { Ready, Waiting, Suspended, Endpoint, Settling, Expired, StartedEFI, Removed, Cancelled };
+struct Gate {
+    uint32_t since=0;
+    bool stable=false;
+    Reason closed=Ready;
+    Reason step(uint32_t elapsed,uint32_t flags,bool lost,bool cancel,bool mounted,bool suspended,bool hid) {
+        if (closed!=Ready) return closed;
+        if (stop(elapsed,flags,lost,cancel)) {
+            closed=cancel ? Cancelled : lost ? Removed : elapsed>=90000 ? Expired : StartedEFI;
+            return closed;
+        }
+        if (!mounted || suspended || !hid) {
+            stable=false;
+            return !mounted ? Waiting : suspended ? Suspended : Endpoint;
+        }
+        if (!stable) {since=elapsed;stable=true;}
+        return elapsed-since>=300 ? Ready : Settling;
+    }
+};
 struct Challenge {
     uint8_t data[21]{};
     uint32_t issued=0;

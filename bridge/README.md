@@ -13,9 +13,11 @@ The Mac reads [Test 05](../devices/shared/test05/README.md) USB activity from th
 
 Use only on the graphical menu. Tap and release the ESP32 BOOT button roughly one second after power is connected. Holding it through reset can enter the ESP32 downloader. This opt-in adds a USB keyboard interface to the disk for that boot. Renegade can crash during USB enumeration, so try disk-only first.
 
+The board waits for 300 ms of stable USB keyboard readiness. The status line reports whether it is waiting for USB, suspended, missing a keyboard endpoint or settling. A startup USB event records an early stop or suspend before the first stable connection.
+
 Use one Mac client at a time. End the watch before trying controls. Check the highlighted row before each action. Run `out/bridge/RazerLink status` first. Only when it reports **menu armed**, use one of `out/bridge/RazerLink up`, `out/bridge/RazerLink down` or `out/bridge/RazerLink enter` once. An acknowledgement only confirms that USB completed the release report. Check the menu again before continuing. A timeout leaves the selection uncertain.
 
-Another BOOT press, a USB stop or suspend event, any observed full EFI sector, or 90 seconds after opting in disables new actions until a fresh power cycle. No keys are sent on startup. Each action uses a fresh single-use challenge, a three-second validity window and a truncated HMAC-SHA256 tag. Status reads are public to nearby Bluetooth clients and include no console or phone contents. The Mac key and the built firmware containing it stay in the private ignored output directory. Keep both local.
+Another BOOT press, a USB stop or suspend event after arming, any observed full EFI sector, or 90 seconds after opting in disables new actions until a fresh power cycle. No keys are sent on startup. Each action uses a fresh single-use challenge, a three-second validity window and a truncated HMAC-SHA256 tag. Status reads are public to nearby Bluetooth clients and include no console or phone contents. The Mac key and the built firmware containing it stay in the private ignored output directory. Keep both local.
 
 ## Rebuild and recovery
 
