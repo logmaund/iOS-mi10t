@@ -1,5 +1,11 @@
 # Display Test 05 · Apollo and Bolt
 
+## Physical Razer run · December 13, 2026
+
+The operator saw five green bars on the Razer Phone 2 panel. The program reaches that frame only after the first four frames pass their pixel checks. The ESP32 recorded all 19 EFI sectors and the PASS05 file read on boot 65. No STOP05 file read was recorded. The Mac retrieved the saved entry on boot 68 after reconnection over COM. See the [hardware record](results.json).
+
+The combined evidence supports a pass for the 480 × 112 EFI display test. The program requests PASS05 after the final pixel comparison and a successful firmware call to restore the original patch. The operator has not separately confirmed the return to the menu. This tests the real panel through UEFI with simulated GPU events. It does not reproduce or resolve the Mi 10T GPU freeze.
+
 ## Result for the Apollo team
 
 The Mac replay reproduced an outstanding presentation that remained pending across a change in presenter generation. In the single-request mock, 60 calls to kickSwapQueue left the old request outstanding. Injecting a failure for that request released the queue. The next validated frame took the CPU path and the replacement presenter could take a subsequent frame. A separate check modeled a reported success without a new visible frame.

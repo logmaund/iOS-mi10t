@@ -25,6 +25,36 @@
   "esp32_verified": true,
   "esp32_baseline_boot": 63,
   "efi_sectors": 19,
-  "bolt_handset": null,
+  "bolt_handset": {
+    "device": "Razer Phone 2 (bolt, SDM845)",
+    "local_revision": "e22fad4f5e067db115b2eec701a60e4b4b4d7ce4",
+    "visual_result": "Five green bars observed on the physical panel.",
+    "visual_step": 5,
+    "previous_steps_read_back": 4,
+    "patch_pixels": [
+      480,
+      112
+    ],
+    "final_readback_and_restore_hint": "PASS05 only",
+    "return_to_firmware_confirmed": null,
+    "gpu_failures_simulated": true,
+    "hardware_gpu_tested": false,
+    "xnu_launched": false,
+    "esp32_readout_boot": 68,
+    "esp32_test_entry": {
+      "boot": 65,
+      "configured": true,
+      "read": true,
+      "sector0": true,
+      "efi_sectors": 19,
+      "write_denied": false,
+      "stack_started": true,
+      "device_descriptor": true,
+      "config_descriptor": true,
+      "display05_card_read": "PASS05",
+      "display05_hint": "PASS"
+    },
+    "result": "PASS supported by physical panel observation and ESP32 read history"
+  },
   "apollo_handset": null
 }
