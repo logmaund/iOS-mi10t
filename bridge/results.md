@@ -16,3 +16,5 @@ The first build could latch a disconnect before the keyboard had ever become rea
 ## Local BOOT to Enter build
 
 The Enter-only application was installed on the same ESP32-S3 at 0x10000. The verified SHA-256 is `7088114d4b4ec42ec893e09b1983f0e9401a05049a3dad045e5ffc69660a97ad`. On boot 103 the board reported `BOOT_ENTER enabled=1`, USB stack started and saved history. The build excludes the Bluetooth controller and retains the verified Test 05 disk. Host button tests covered bouncing contacts, repeated taps, holding BOOT, USB suspension, report retries, timer wrap and extended idle.
+
+**Hardware PASS on December 13, 2026.** The operator confirmed that pressing BOOT opened the UEFI Boot Menu from the Simple Init grid on the Razer Phone 2. This verifies physical Enter with the local build. The ESP32 still serves the Test 05 display diagnostic.
