@@ -1,7 +1,7 @@
 """Local-only fixture to verify the Mac Fastboot client's log request and framing."""
 from pathlib import Path
 import socket,subprocess,tempfile
-from capture import capture,PRE
+from capture import capture,PRE,POST,TIMER
 
 def take(s,n):
     b=bytearray()
@@ -21,7 +21,8 @@ def fixture(dest,timeout=0):
         listener.settimeout(6)
         endpoint='tcp:127.0.0.1:'+str(listener.getsockname()[1])
         sample=b'USB log test selected\n== KERNEL LOG ==\n'+b'fixture\n'*2400+b'loader_return_after expired\n== END OF LOG ==\n'
-        if dest.name.endswith(".pre.partial"): sample=PRE
+        if dest.name.endswith(".pre.partial"): sample=mode
+        elif mode==PRE: sample=POST
         with subprocess.Popen(['fastboot','-s',endpoint,'get_staged',dest],stdout=subprocess.PIPE,stderr=subprocess.STDOUT) as cli:
             try:
                 conn,_=listener.accept()
@@ -48,9 +49,11 @@ def fixture(dest,timeout=0):
     return dest.read_bytes()
 
 with tempfile.TemporaryDirectory() as td:
-    result=capture(Path(td),fetch=fixture,pause=lambda _:None)
-    assert result.is_file() and result.with_suffix('.pre').read_bytes()==PRE
-    for pre,post in [(b'wrong',None),(PRE,b'short'),(PRE,b'USB log test selected\n== KERNEL LOG ==\n\n== END OF LOG ==\n')]:
+    for mode in (PRE,TIMER):
+        result=capture(Path(td),fetch=fixture,pause=lambda _:None)
+        assert result.is_file() and result.with_suffix('.pre').read_bytes()==mode
+        assert result.suffix==('.post' if mode==PRE else '.log')
+    for pre,post in [(b'wrong',None),(PRE,b'short'),(PRE,PRE),(PRE,POST+b'x'),(TIMER,POST),(TIMER,b'USB log test selected\n== KERNEL LOG ==\n\n== END OF LOG ==\n')]:
         try:
             capture(Path(td),lambda dest,timeout=0: (dest.write_bytes(post if timeout else pre),dest.read_bytes())[1],lambda _:None)
         except ValueError:

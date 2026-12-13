@@ -74,3 +74,7 @@ The transfer used the duplicate disk path, so the board compared the full data s
 **PASS by operator report, December 13, 2026.** The first boot entered the UEFI Shell after the timeout. On the next attempt with no ESP32 the Razer reached the Darwin banner and a `#` prompt from the internal menu. The root disk remains in RAM. Console input and post-handoff communication to the ESP32 remain unverified. See [the internal boot record](internal/README.md).
 
 [Optional direct USB log test](usb-log/README.md) records the later diagnostic build and its separate host and hardware results.
+
+## Direct USB across early XNU startup
+
+On December 13 the Razer returned from XNU checkpoint 21 to UEFI and the Mac verified both fixed USB messages. The separate 15-second log transfer timed out. The [Test 03 record](usb-log/README.md#physical-result-for-test-03) separates those results and identifies the local captures.

@@ -11,7 +11,9 @@ static uint8_t rx[65536],tx[65536],wire[131072];
 static char out_buf[65540];
 static const char *staged_data=out_buf;
 static uint64_t staged_len,kernel_part_at,kernel_part_len;
-static int screen_quiet;
+static int screen_quiet,checkpoint_test;
+enum { CTX_REASON, CTX_ESR };
+static uint64_t loader_ctx[2];
 #define BOLT 1
 #define READ_SYSREG(x) (x)
 #define CNTVCT_EL0 ticks
@@ -83,12 +85,29 @@ int main(void) {
     services.stall=stall;
     services.locate_protocol=locate;
     assert(!request_log_mode() && !starts);
-    scan=1;assert(request_log_mode());
-    scan=2;assert(request_log_mode());
+    scan=1;assert(request_log_mode()==1);
+    scan=2;assert(request_log_mode()==2);
+    checkpoint_test=1;
     assert(before_kernel() && starts==1);
-    const char *expected="BOLT02 PRE XNU USB OK\n";
+    const char *expected="BOLT03 PRE CHECKPOINT 21\n";
     assert(wire_n==strlen(expected)+16 && !memcmp(wire+12,expected,strlen(expected)));
     wire_n=0;
+    returned_log();
+    assert(!wire_n);
+    loader_ctx[CTX_REASON]=2;
+    loader_ctx[CTX_ESR]=20;
+    returned_log();
+    assert(!wire_n);
+    loader_ctx[CTX_ESR]=21;
+    loader_ctx[CTX_REASON]=1;
+    returned_log();
+    assert(!wire_n);
+    loader_ctx[CTX_REASON]=2;
+    returned_log();
+    expected="BOLT03 POST CHECKPOINT 21 OK\n";
+    assert(wire_n==strlen(expected)+16 && !memcmp(wire+12,expected,strlen(expected)));
+    wire_n=0;
+    checkpoint_test=0;
     returned_log();
     assert(!wire_n);
     staged_len=kernel_part_len=sizeof out_buf;
@@ -99,5 +118,5 @@ int main(void) {
     uint64_t begin=ticks;
     assert(!publish_bytes((const uint8_t *)expected,strlen(expected)));
     assert(ticks-begin==90000000);
-    puts("PASS normal boot, both keys, PRE, no empty POST, two-chunk POST, one startup, 90s timeout");
+    puts("PASS normal boot, both keys, PRE, checkpoint match and mismatch, no empty log, two-chunk POST, one startup, 90s timeout");
 }

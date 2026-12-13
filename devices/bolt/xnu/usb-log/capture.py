@@ -1,4 +1,4 @@
-"""Receive a fixed preflight marker followed by a completed Bolt log via the loader's read-only USB interface."""
+"""Receive a preflight marker followed by checkpoint proof or a completed Bolt log via the loader's read-only USB interface."""
 from pathlib import Path
 from datetime import datetime
 import hashlib,os,subprocess,sys,time
@@ -13,8 +13,10 @@ def inspect(data):
         raise ValueError('Unexpected loader or empty kernel log')
     return len(kernel),b'loader_return_after expired' in kernel,b'Darwin Kernel Version' in kernel
 
-DEVICE='boltlog02'
-PRE=b'BOLT02 PRE XNU USB OK\n'
+DEVICE='boltlog03'
+PRE=b'BOLT03 PRE CHECKPOINT 21\n'
+POST=b'BOLT03 POST CHECKPOINT 21 OK\n'
+TIMER=b'BOLT03 PRE TIMED LOG\n'
 
 def receive(dest,timeout=210):
     until=time.monotonic()+timeout
@@ -38,14 +40,21 @@ def capture(path,fetch=receive,pause=time.sleep):
     stamp=datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     proof=path/(stamp+'.pre.partial')
     print('Waiting for PRE from',DEVICE,flush=True)
-    if fetch(proof)!=PRE:
+    mode=fetch(proof)
+    if mode not in (PRE,TIMER):
         raise ValueError('Unexpected PRE response, stopping')
     proof.rename(proof.with_suffix(''))
-    print('PRE verified. Waiting for the 15-second run.',flush=True)
+    print('PRE verified.', 'Checkpoint 21' if mode==PRE else 'Timed log',flush=True)
     # Keep the host from issuing USB requests while XNU owns the only CPU.
-    pause(24)
+    pause(8 if mode==PRE else 24)
     dest=path/(stamp+'.partial')
     data=fetch(dest,timeout=75)
+    if mode==PRE:
+        if data!=POST:
+            raise ValueError('No verified return from XNU checkpoint 21')
+        dest=dest.rename(dest.with_suffix('.post'))
+        print('POST verified. XNU reached checkpoint 21 and returned to UEFI.',dest,flush=True)
+        return dest
     n,timer,darwin=inspect(data)
     dest=dest.rename(dest.with_suffix('.log'))
     print('POST verified',dest,'kernel bytes',n,'timer',timer,'Darwin banner',darwin,
@@ -54,7 +63,7 @@ def capture(path,fetch=receive,pause=time.sleep):
 
 if __name__=='__main__':
     os.umask(0o077)
-    path=Path.home()/'.local/share/bolt-xnu/usb-log02/captures'
+    path=Path.home()/'.local/share/bolt-xnu/usb-log03/captures'
     path.mkdir(mode=0o700,parents=True,exist_ok=True)
     try:
         capture(path)
