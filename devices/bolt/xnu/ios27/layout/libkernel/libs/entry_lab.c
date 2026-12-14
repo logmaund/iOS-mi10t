@@ -27,7 +27,17 @@ static unsigned initialized,checks,events,traces,stops,complete;
 static bool enabled;
 static Counter *observed;
 
-unsigned lab_entry_expected(void) { return complete?3:0; }
+#ifdef LAB_DEFAULTS
+enum { passes=4, handoffs=3, expected_objects=5 };
+extern int lab_defaults_begin(unsigned);
+extern int lab_defaults_result(unsigned,unsigned);
+extern int lab_defaults_drained(void);
+extern int lab_defaults_finish(void);
+extern void lab_defaults_report(void);
+#else
+enum { passes=2, handoffs=1, expected_objects=3 };
+#endif
+unsigned lab_entry_expected(void) { return complete?expected_objects:0; }
 static void initialize_log(void *context) {
     initialized++;
     lab_log_value=objc_alloc_init(lab_proxy_class("NSObject"));
@@ -41,7 +51,7 @@ void lab_init_log(void) {
 static unsigned bad;
 int lab_signpost_enabled(Counter *obj) {
     if(!obj || obj!=observed || !lab_instance_refs(obj) || lab_retain_count(obj)!=3 ||
-       checks!=stops || returned!=stops+1 || claimed!=stops+1) bad=1;
+       checks!=stops || returned!=stops*handoffs+1 || claimed!=stops*handoffs+1) bad=1;
     checks++;
     return enabled;
 }
@@ -58,12 +68,22 @@ int lab_kdebug_trace(unsigned code,uintptr_t a,uintptr_t b,uintptr_t c,uintptr_t
     traces++;
     return 0;
 }
-int lab_pool_checkpoint(void *pool,uintptr_t guard,int argc,const char **argv) {
+int lab_pool_checkpoint(void *pool,uintptr_t guard,int argc,const char **argv
+#ifdef LAB_DEFAULTS
+                        ,unsigned value
+#endif
+                        ) {
+#ifdef LAB_DEFAULTS
+    REQUIRE(lab_defaults_result(stops,value));
+#endif
     REQUIRE(pool && guard==guard_value && argc==1 && argv==arguments);
     REQUIRE(!bad && traces==stops+1 && observed && lab_retain_count(observed)==2);
     // Exercise the returned token before unwinding the synthetic boundary.
     REQUIRE(objc_autorelease(objc_retain(observed))==observed && lab_retain_count(observed)==3);
     objc_autoreleasePoolPop(pool);
+#ifdef LAB_DEFAULTS
+    REQUIRE(lab_defaults_drained());
+#endif
     REQUIRE(lab_retain_count(observed)==2);
     stops++;
     return 1;
@@ -101,25 +121,39 @@ int lab_entry_test(void) {
     // checkpoint verifies that the frame contains the same value.
     guard_value=(uintptr_t)&guard_value^(uintptr_t)&arguments^(uintptr_t)&observed;
     lab_guard_cell=&guard_value;
-    for(unsigned i=0;i<2;i++) {
+    for(unsigned i=0;i<passes;i++) {
+#ifdef LAB_DEFAULTS
+        REQUIRE(lab_defaults_begin(i));
+#endif
         enabled=i==0;
         void *outer=objc_autoreleasePoolPush();
         REQUIRE(lab_sb_start(1,arguments));
         REQUIRE(initialized==1 && lab_once_token==UINTPTR_MAX && observed && observed==lab_log_value);
-        REQUIRE(stops==i+1 && events==1 && claimed==stops && returned==stops);
+        REQUIRE(stops==i+1 && events==1 && claimed==stops*handoffs && returned==claimed);
         objc_autoreleasePoolPop(outer);
         REQUIRE(lab_retain_count(observed)==1);
     }
+#ifdef LAB_DEFAULTS
+    REQUIRE(lab_defaults_finish());
+#endif
     objc_release(lab_log_value);
     lab_log_value=NULL;
-    REQUIRE(!observed && !lab_live_instances() && checks==2 && traces==2 && !bad);
+    REQUIRE(!observed && !lab_live_instances() && checks==passes && traces==passes && !bad);
     complete=1;
     return 1;
 }
 void lab_entry_report(void) {
+#ifdef LAB_DEFAULTS
+    say("LIBKERNEL SB defaults 61 instructions, "); say_number(stops);
+    say(" runs, logging enabled "); say_number(events); say(" disabled "); say_number(checks-events); say("\n");
+    lab_defaults_report();
+    say("LIBKERNEL SB defaults "); say_number(claimed); say(" claims, ");
+    say_number(stops); say(" pools drained, both providers released\n");
+#else
     say("LIBKERNEL SB relocated prefix, project logging, "); say_number(stops);
     say(" calls "); say_number(initialized); say(" initialization "); say_number(claimed); say(" claims\n");
     say("LIBKERNEL SB "); say(lab_event_name); say(" enabled "); say_number(events);
     say(" disabled "); say_number(checks-events); say(", "); say_number(traces); say(" trace calls\n");
     say("LIBKERNEL SB first pool reached twice, drained, returned to harness before first class load\n");
+#endif
 }

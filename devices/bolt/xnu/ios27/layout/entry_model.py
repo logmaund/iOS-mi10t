@@ -100,7 +100,7 @@ DATA={12:('_lab_guard_cell',8,8),25:('_lab_image_header',0,None),
 LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 
 
-def assembly(values):
+def assembly(values,parts=None):
     info,launcher,main,helper,header=values
     def emit(words,calls,data):
         lines=[f'.long {w:#x}' for w in words]
@@ -108,10 +108,27 @@ def assembly(values):
             lines[i]=('bl ' if words[i]>>31 else 'b ')+target
         for i,(symbol,reg,load) in data.items():
             lines[i]=f'adrp x{reg}, {symbol}@PAGE'
+            if load=='offset':
+                lines[i+1]=f'ldrsw x{reg}, [x{reg}, {symbol}@PAGEOFF]'
+                continue
+            if load=='flags':
+                lines[i+1]=f'ldr d0, [x{reg}, {symbol}@PAGEOFF]'
+                continue
+            if load=='replace':
+                lines[i+2]=f'str x0, [x{reg}, {symbol}@PAGEOFF]'
+                load=1
             lines[i+1]=(f'add x{reg}, x{reg}, {symbol}@PAGEOFF' if load is None else
                         f'ldr x{load}, [x{reg}, {symbol}@PAGEOFF]')
         return '\n'.join(lines)
-    # Return to the harness after the pool token is stored. Check the frame
+    prefix=emit(main,CALLS,DATA)
+    extra=checkpoint=''
+    if parts:
+        prefix=emit(*parts['_lab_sb_prefix'])
+        checkpoint='mov w4, w21\n'
+        extra=''.join(f'.globl {key}\n{key}:\n{emit(*spec)}\n' for key,spec in parts.items()
+                      if key!='_lab_sb_prefix')
+        extra+='.globl _lab_release_x1\n_lab_release_x1:\nmov x0, x1\nb _objc_release\n'
+    # Return at the selected checkpoint with a live pool. Check the frame
     # before restoring the exact callee-saved register set and stack pointer.
     return f""".text
 .p2align 2
@@ -120,14 +137,14 @@ _lab_sb_start:
 .long {launcher:#x}
 .globl _lab_sb_prefix
 _lab_sb_prefix:
-{emit(main,CALLS,DATA)}
+{prefix}
 .globl _lab_sb_stop
 _lab_sb_stop:
 ldr x0, [sp, #80]
 ldr x1, [x29, #-120]
 ldr w2, [sp, #92]
 ldr x3, [sp, #96]
-bl _lab_pool_checkpoint
+{checkpoint}bl _lab_pool_checkpoint
 add sp, sp, #1632
 ldp x29, x30, [sp, #96]
 ldp x20, x19, [sp, #80]
@@ -141,7 +158,7 @@ ret
 .globl _lab_sb_log
 _lab_sb_log:
 {emit(helper,LOG_CALLS,LOG_DATA)}
-.section __TEXT,__const
+{extra}.section __TEXT,__const
 .p2align 3
 .globl _lab_image_header
 _lab_image_header:
@@ -163,7 +180,7 @@ def lines(info):
 
 
 
-def verify_binary(lab,binary,values):
+def verify_binary(lab,binary,values,parts=None):
     _,launcher,main,helper,header=values
     output=subprocess.check_output([lab/'bin/llvm-nm','--defined-only',binary],text=True)
     symbols={row[-1]:int(row[0],16) for line in output.splitlines() if len(row:=line.split())==3}
@@ -188,7 +205,7 @@ def verify_binary(lab,binary,values):
          'Changed startup data')
     need(audit.u32(section('_lab_sb_start',4),0)==launcher and
          symbols['_lab_sb_start']+4==symbols['_lab_sb_prefix'] and
-         symbols['_lab_sb_prefix']+len(main)*4==symbols['_lab_sb_stop'],'Prefix boundary')
+         symbols['_lab_sb_prefix']+len(parts['_lab_sb_prefix'][0] if parts else main)*4==symbols['_lab_sb_stop'],'Prefix boundary')
     def check(name,words,calls,refs):
         a=symbols[name]
         raw=section(name,4*len(words))
@@ -201,11 +218,16 @@ def verify_binary(lab,binary,values):
                     sym,reg,load=refs[i]
                     op=actual[i+1]
                     need((word&0x9f00001f)==(0x90000000|reg),'Page register')
-                    base=(0x91000000|reg<<5|reg) if load is None else (0xf9400000|reg<<5|load)
+                    if load=='offset': base=0xb9800000|reg<<5|reg
+                    elif load=='flags': base=0xfd400000|reg<<5
+                    elif load=='replace':
+                        base=0xf9400001|reg<<5
+                        need(actual[i+2]==(0xf9000000|reg<<5|(op&0x3ffc00)),'Replacement store')
+                    else: base=(0x91000000|reg<<5|reg) if load is None else (0xf9400000|reg<<5|load)
                     need(op&~(4095<<10)==base,'Data reference')
-                    scale=1 if load is None else 8
+                    scale=1 if load is None else 4 if load=='offset' else 8
                     need(page(pc,word)+(op>>10&4095)*scale==symbols[sym],'Data binding')
-                elif i-1 not in refs:
+                elif i-1 not in refs and not (i-2 in refs and refs[i-2][2]=='replace'):
                     need(word==words[i],'Changed startup instruction')
         actual=list(struct.unpack('<%dI'%len(words),raw))
         validate(actual)
@@ -215,24 +237,30 @@ def verify_binary(lab,binary,values):
             try: validate(changed)
             except ValueError: continue
             raise AssertionError((name,i,'Altered instruction accepted'))
-    check('_lab_sb_prefix',main,CALLS,DATA)
+    if parts:
+        for label,spec in parts.items(): check(label,*spec)
+    else: check('_lab_sb_prefix',main,CALLS,DATA)
     check('_lab_sb_log',helper,LOG_CALLS,LOG_DATA)
 
 
 def verify_entry(lab,work,report):
     values=inputs(lab,work,report)
     need(values[0]==report['sb_entry'],'Entry manifest')
+    import defaults_model
+    mutations=0
     for arch in ('baseline','experimental'):
+        parts=defaults_model.plan(lab,report,arch)
+        mutations+=17+(sum(len(p[0]) for p in parts.values()) if parts else 47)
         build=work/arch/'build'
-        need((build/'entry_path.s').read_text()==assembly(values),'Generated startup source')
-        verify_binary(lab,build/'dyld',values)
+        need((build/'entry_path.s').read_text()==assembly(values,parts),'Generated startup source')
+        verify_binary(lab,build/'dyld',values,parts)
     static=next_messages(lab,work,report)
     (work/'next-messages.json').write_text(json.dumps(static,indent=2)+'\n')
-    print('PASS entry bindings and original instructions, 128 altered words rejected')
+    print(f'PASS entry bindings and original instructions, {mutations} altered words rejected')
 
 
 def next_messages(lab,work,report):
-    """Static evidence only, starting at the first instruction beyond the stop."""
+    """Resolve the first three sends and the next call after the defaults branch."""
     import csv
     folder=lab/'storage-lab/userspace'
     cache=audit.Cache(folder/'inspect',json.loads((folder/'ipsw.json').read_text()))
@@ -278,5 +306,15 @@ def next_messages(lab,work,report):
              (c,d)==(0xf9400230,0xd71f0a11),'Unexpected singleton binding')
         target=cell(page(stub,a)+(b>>10&4095))
         need(target==export(cache,'/usr/lib/system/libdispatch.dylib','_dispatch_once'),'Once export')
-    return dict(evidence='static only',first_class=names[0],selectors=selectors,
+    result=dict(evidence='static only',first_class=names[0],selectors=selectors,
                 first_method=hex(local),shared_bindings=['_dispatch_once','_objc_retainAutoreleaseReturnValue'])
+    if 'defaults' in report:
+        module='/System/Library/PrivateFrameworks/BaseBoard.framework/BaseBoard'
+        name='_BSSetMainThreadPriorityFixedForUI'
+        arg,call=struct.unpack('<II',cache.read(entry+61*4,8))
+        need(arg==0x52800020 and call>>26==37 and resolve(cache,entry+62*4,call)==export(cache,module,name),
+             'Unexpected call after defaults')
+        result.update(evidence='relocated defaults test with project providers',
+                      transaction='local observer only',
+                      next_call=dict(image=module,symbol=name,argument=1,executed=False))
+    return result

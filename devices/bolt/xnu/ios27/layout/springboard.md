@@ -2,6 +2,53 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Defaults and the first conditional transaction request
+
+The paired `--sb-defaults` workload extends the relocated prefix to the first 61 instructions of `_SBSystemAppMain` from build 24A446. It runs the three message sends and observes whether the caller takes the branch that requests XPC transactions. The branch runs in a project interpreter. The original SpringBoard process and its event loop have yet to launch.
+
+The [cache reader](defaults_model.py) resolves the class, selector stubs, callbacks, property metadata and registration from SpringBoard and SpringBoardFoundation. The guest checks the source ranges and preference references against the read-only mapping. The [project bindings](libkernel/libs/defaults_lab.c) provide two limited NSObject subclasses with the instance sizes from the cache. They implement only the behavior needed here.
+
+| Message | What runs |
+| --- | --- |
+| `+[SBDefaults localDefaults]` | A linked copy of the 17-instruction class method returns one local provider per client. The project once helper runs the copied 15-instruction allocation callback. |
+| `-[SBLocalDefaults miscellaneousDefaults]` | Both interpreters run the copied 21-instruction callback and reuse the object at byte offset 176. ARM64e runs the relocated 42-instruction getter with a signed stack block. Baseline ARM64 uses a C wrapper with `dispatch_once_f` and a borrowed context. |
+| `-[SBMiscellaneousDefaults enableDynamicJetsamLimits]` | The property is a dynamic, read-only Boolean. The registration binds `SBEnableDynamicJetsamLimits` in `com.apple.springboard` to the true Boolean. The test reads the registration as data and supplies the getter with a process-local override. |
+
+Each client runs four passes with the same two objects. The test checks the actual return register and the change in a local counter bound to `_xpc_transactions_enable` on every pass. It never requests system transactions, changes jetsam limits or writes preferences.
+
+| Local override | Getter | Transaction requests on this pass |
+| --- | ---: | ---: |
+| Absent | 1 | 1 |
+| False | 0 | 0 |
+| True | 1 | 1 |
+| Removed | 1 | 1 |
+
+Each pass checks the ownership of both providers before and after the inner pool drains. The client verifies that both weak references clear on teardown. Additional checks reject unrelated domains and keys, out-of-range values and a setter for the read-only property.
+
+### Paired results for defaults
+
+Each row uses the same guest kernel and RAM disk within a pair. The two builds each ran three clients per boot, two concurrent and one fresh. These are QEMU results only.
+
+| Interpreter | Bolt CPU | Apollo CPU | Bolt passes across both builds | Apollo passes across both builds |
+| --- | --- | --- | ---: | ---: |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across 16 boots, 48 clients completed 192 passes and observed 144 transaction requests. The host rejected 304 one-word changes to linked instructions and 2,868 altered transcripts per build. The repeat build matched the interpreters, RAM disks, catalogs and runtime records.
+
+From the fork root with the [paired inputs](../../../../paired-qemu.md), run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-defaults
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-defaults
+```
+
+The paired runner includes the test in `--startup`. Private outputs stay under `storage-lab/pac-kernel/apple-sb-defaults` in the lab directory. The host checks the next call against the BaseBoard export and records it in `next-messages.json`. Execution stops before `_BSSetMainThreadPriorityFixedForUI(1)`. Full framework initialization, preference services and transaction behavior remain open.
+
 ## First pool reached in a relocated test
 
 The paired `--sb-entry` workload now reaches the first pool on both profiles. It runs inside the project interpreter with copies of instructions from build 24A446. A complete SpringBoard process launch remains unproven.
@@ -41,10 +88,6 @@ suite=devices/bolt/xnu/ios27/layout
 ```
 
 The paired runner includes this mode in `--startup`. Generated code, the input files and results remain private under `storage-lab/pac-kernel/apple-sb-entry` in the lab directory.
-
-### Next checkpoint
-
-The stop is intentional. A static check reads the next class reference and three selector stubs into `next-messages.json`. The next chain starts with `+[SBDefaults localDefaults]`, followed by `miscellaneousDefaults` and `enableDynamicJetsamLimits`. The first implementation shares the once and return helpers with the logging path. Identify its actual preferences provider and test the returned object and ownership through the subsequent messages. Those messages have not run. Full image loading, runtime initialization and service startup remain separate requirements.
 
 ## Baseline before the relocated test
 

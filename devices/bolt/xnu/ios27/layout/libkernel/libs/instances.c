@@ -54,7 +54,14 @@ static bool eligible(ClassRecord *cls,bool designated) {
            matches(k,"release",Release) && matches(k,"autorelease",Autorelease);
 }
 bool lab_instance_eligible(ClassRecord *cls) { return eligible(cls,false); }
+#ifdef LAB_DEFAULTS
+extern bool lab_defaults_bound(const LabMethod *);
+extern int lab_defaults_send(void *,const LabMethod *,uintptr_t *);
+#endif
 bool lab_instance_bound(ClassRecord *start,const LabMethod *m) {
+#ifdef LAB_DEFAULTS
+    if(lab_defaults_bound(m)) return true;
+#endif
 #ifdef LAB_IVARS
 #ifdef LAB_PROPERTIES
     if(lab_property_bound(m)) return true;
@@ -151,6 +158,9 @@ bool lab_reject_init(Counter *obj) {
 int lab_instance_send(void *obj,ClassRecord *actual,const LabMethod *m,uintptr_t arg,uintptr_t *out) {
 #ifdef LAB_IVARS
 #ifdef LAB_PROPERTIES
+#ifdef LAB_DEFAULTS
+    if(lab_defaults_bound(m)) return lab_defaults_send(obj,m,out);
+#endif
     if(lab_property_bound(m)) return lab_property_send(obj,m,arg,out);
 #endif
     if(lab_field_bound(m)) return lab_field_send(obj,m,arg,out);

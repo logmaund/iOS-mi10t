@@ -155,7 +155,7 @@ def error_table():
             'static const unsigned short error_offsets[]={'+','.join(map(str,offsets))+'};\n')
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -313,6 +313,9 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
             subprocess.run(['/usr/bin/clang',*target,'-c','entry_path.s','-o','entry_path.o'],cwd=out,check=True)
             archive_objects.append('entry_path.o')
             opts.append('-DLAB_SB_ENTRY')
+        if defaults:
+            if not sb_entry: raise ValueError('Defaults require startup prefix')
+            opts.append('-DLAB_DEFAULTS')
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
@@ -325,6 +328,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         if ivars: sources.extend([here/'libs/ivars.c',here/'libs/ivar_lab.c'])
         if properties: sources.extend([here/'libs/properties.c',here/'libs/property_lab.c'])
         if sb_entry: sources.append(here/'libs/entry_lab.c')
+        if defaults: sources.append(here/'libs/defaults_lab.c')
         for unit in sources:
             obj=unit.stem+'.o'
             flags=['-DLAB_MALLOC'] if unit.name=='arena.c' else []
@@ -345,7 +349,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*archive_objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -499,6 +503,11 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
             required.update(('_lab_sb_start','_lab_sb_prefix','_lab_sb_stop','_lab_sb_log',
                              '_lab_entry_test','_lab_pool_checkpoint','_objc_claimAutoreleasedReturnValue',
                              '_objc_retainAutoreleaseReturnValue','_lab_signpost_emit','_lab_kdebug_trace'))
+        if defaults:
+            members.append('defaults_lab.o')
+            required.update(('_lab_local_defaults','_lab_make_local','_lab_make_misc',
+                             '_lab_send_local','_lab_send_misc','_lab_send_limits','_lab_transaction_request'))
+            if name=='experimental': required.add('_lab_misc_getter')
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():

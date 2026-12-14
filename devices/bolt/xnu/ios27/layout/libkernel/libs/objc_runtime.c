@@ -10,7 +10,12 @@ static ClassRecord probe,probe_meta,child,child_meta;
 #ifdef LAB_TAGGED
 #include "tagged.h"
 static ClassRecord immediate,immediate_meta;
+#ifdef LAB_DEFAULTS
+static ClassRecord local_provider,local_meta,misc_provider,misc_meta;
+enum { records=12 };
+#else
 enum { records=8 };
+#endif
 #else
 enum { records=6 };
 #endif
@@ -37,6 +42,9 @@ const char *sel_getUid(const char *name) { return sel_registerName(name); }
 const char *sel_getName(const char *cmd) { return cmd?cmd:"<null selector>"; }
 
 static bool registered(const void *p) {
+#ifdef LAB_DEFAULTS
+    if(p==&local_provider || p==&misc_provider) return true;
+#endif
 #ifdef LAB_TAGGED
     if(p==&immediate) return true;
 #endif
@@ -49,6 +57,9 @@ bool class_isMetaClass(ClassRecord *cls) {
 #ifdef LAB_TAGGED
     if(cls==&immediate_meta) return true;
 #endif
+#ifdef LAB_DEFAULTS
+    if(cls==&local_meta || cls==&misc_meta) return true;
+#endif
     return cls==&lab_meta || cls==&probe_meta || cls==&child_meta;
 }
 bool lab_class_record(const void *p) {
@@ -60,6 +71,10 @@ bool lab_class_record(const void *p) {
 ClassRecord *objc_lookUpClass(const char *name) {
 #ifdef LAB_TAGGED
     if(name && !strcmp(name,"LabImmediate")) return &immediate;
+#endif
+#ifdef LAB_DEFAULTS
+    if(name && local_provider.ro && !strcmp(name,local_provider.ro->name)) return &local_provider;
+    if(name && misc_provider.ro && !strcmp(name,misc_provider.ro->name)) return &misc_provider;
 #endif
     if(name) for(ClassRecord *c=&child;c;c=c->parent)
         if(!strcmp(c->ro->name,name)) return c;
@@ -106,6 +121,10 @@ size_t class_getInstanceSize(ClassRecord *cls) {
     if(class_isMetaClass(cls)) return sizeof(ClassRecord);
 #ifdef LAB_INSTANCES
     if(lab_proxy_key(cls)) return (lab_instance_bytes(lab_proxy_key(cls))+7u)&~7u;
+#endif
+#ifdef LAB_DEFAULTS
+    if(cls==&local_provider) return 376;
+    if(cls==&misc_provider) return 48;
 #endif
     if(!registered(cls)) return 0;
     return cls==&lab_root?sizeof(Counter):sizeof(Accumulator);
@@ -255,6 +274,18 @@ static uintptr_t tagged_value(void *obj,const char *cmd,uintptr_t arg) {
     intptr_t signed_value;
     if(!lab_decode_tag(obj,&tag,&value,&signed_value)) __builtin_trap();
     return value;
+}
+#endif
+#ifdef LAB_DEFAULTS
+// Focused provider models. Only the lazy reference slot is accessed as
+// cache storage. NSObject supplies the lab's minimal lifetime behavior.
+void lab_register_defaults(WordMethod misc,WordMethod value) {
+    record(8,&local_provider,&local_meta,&lab_root,"SBLocalDefaults");
+    record(9,&local_meta,&lab_meta,&lab_meta,"SBLocalDefaults");
+    record(10,&misc_provider,&misc_meta,&lab_root,"SBMiscellaneousDefaults");
+    record(11,&misc_meta,&lab_meta,&lab_meta,"SBMiscellaneousDefaults");
+    method(8,"miscellaneousDefaults","@16@0:8",misc);
+    method(10,"enableDynamicJetsamLimits","B16@0:8",value);
 }
 #endif
 void lab_classes_init(void) {

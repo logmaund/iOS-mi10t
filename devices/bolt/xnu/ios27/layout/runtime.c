@@ -38,6 +38,24 @@ int finish_libraries(void);
 #endif
 #endif
 
+#ifdef LAB_DEFAULTS
+static int defaults_setup(void) {
+    extern int lab_defaults_setup(const char *,const char *,const char *,int,_Bool);
+    for(W i=0;i<sizeof(defaults_ranges)/sizeof(defaults_ranges[0]);i++) {
+        const Q *row=defaults_ranges[i];
+        const U *bytes=view_at(row[0],row[1]);
+        MUST(bytes && mix(FNV_SEED,bytes,row[1])==row[2]);
+    }
+    const char *domain=field_string(PREF_DOMAIN,128),*key=field_string(PREF_KEY,128);
+    const char *name=field_string(PREF_NAME,128),*attr=field_string(PREF_ATTR,128);
+    const U *offset=view_at(PREF_OFFSET,4),*boolean=view_at(PREF_BOOLEAN,8);
+    MUST(domain && key && name && attr && offset && boolean);
+    MUST(equal(domain,"com.apple.springboard") && equal(key,"SBEnableDynamicJetsamLimits"));
+    MUST(equal(name,"enableDynamicJetsamLimits") && equal(attr,"TB,R,D,N"));
+    return lab_defaults_setup(domain,key,name,word(offset),class_target(boolean)==PREF_TRUTH);
+}
+#endif
+
 static int intact(void) {
     MUST(window && !destination(lowest-1,1) && !destination(lowest+span,1) &&
          !destination(lowest+span-1,2) && !destination(lowest,0));
@@ -142,6 +160,9 @@ int layout_begin(void) {
     Q md=main_bytes?mix(FNV_SEED,main_bytes,47*4):0;
     Q ld=log_bytes?mix(FNV_SEED,log_bytes,17*4):0;
     if(!code && (md!=SB_MAIN_DIGEST || ld!=SB_LOG_DIGEST)) code=191;
+#ifdef LAB_DEFAULTS
+    if(!code && !defaults_setup()) code=194;
+#endif
     if(!code && !lab_entry_test()) code=192;
     if(!code && !callbacks_intact()) code=193;
 #endif
@@ -251,8 +272,10 @@ int layout_begin(void) {
     property_report();
 #ifdef LAB_SB_ENTRY
     extern void lab_entry_report(void);
+#ifndef LAB_DEFAULTS
     say("LIBKERNEL SB entry 47 instructions, log helper 17, source digests ");
     say_number(md); say(" "); say_number(ld); say("\n");
+#endif
     lab_entry_report();
 #endif
 #endif
