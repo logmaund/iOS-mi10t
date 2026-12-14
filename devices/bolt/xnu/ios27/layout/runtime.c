@@ -132,6 +132,10 @@ int layout_begin(void) {
     say("LIBKERNEL data shared leaves, ordered regions, concurrent maps and deferred cleanup\n");
     say("LIBKERNEL data read-only Mach alias across 2 pages and Base64 round trip\n");
     say("LIBKERNEL data async read, EOF, bad descriptor and main queue delivery\n");
+#ifdef LAB_XPC_DATA
+    say("LIBKERNEL XPC data 0 and 48 inline, 49 and 16397 mapped after sender release\n");
+    say("LIBKERNEL XPC data 4 invalid offers rejected, service reused, replies unmapped\n");
+#endif
 #endif
 #endif
 #endif

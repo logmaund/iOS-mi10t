@@ -20,6 +20,10 @@ DATA_CALLS={'_dispatch_data_'+suffix for suffix in (
     'create_with_transform','get_flattened_bytes_4libxpc','get_size','make_memory_entry')
     }|{'_dispatch_read'}
 DATA_OBJECTS={'__dispatch_data_'+suffix for suffix in ('empty','format_type_none','format_type_base64')}
+XPC_DATA_CALLS={'_xpc_'+suffix for suffix in (
+    'retain','release','data_create','data_create_with_dispatch_data','data_get_length',
+    'data_get_bytes_ptr','dictionary_create','dictionary_get_count','dictionary_get_value',
+    'dictionary_set_value','dictionary_get_data','dictionary_set_data')}
 QUEUE_TYPES={'__dispatch_source_type_mach_recv','__dispatch_source_type_timer'}
 TARGETS={'libxpc':(XPC,20,328,2),'CoreFoundation':(CF,5,885,0)}
 need=audit.need
@@ -98,7 +102,7 @@ def compare(lab,work,report,matrix):
             need(len(api)==16 and api<=symbols,'Missing Mach channel definition '+name)
             disasm=subprocess.check_output([lab/'bin/llvm-objdump','-d','--no-show-raw-insn',binary],
                                           text=True)
-            calls=set(re.findall(r'\s(?:bl|b)\s+[^\n<]*<(_dispatch_[\w$]+)>',disasm))
+            calls=set(re.findall(r'\s(?:bl|b)\s+[^\n<]*<(_(?:dispatch|xpc)_[\w$]+)>',disasm))
             need(api<=calls,('Missing Mach call sites',name,sorted(api-calls)))
             if report.get('queues'):
                 strong={r['symbol'] for r in report['frameworks']['libxpc']['imports']
@@ -112,6 +116,11 @@ def compare(lab,work,report,matrix):
                     missing=DATA_CALLS-(strong & symbols & calls)
                     missing|=DATA_OBJECTS-(strong & symbols)
                     need(not missing,('Missing data imports, definitions or calls',name,sorted(missing)))
+            if report.get('xpc_data'):
+                cf={r['symbol'] for r in report['frameworks']['CoreFoundation']['imports']
+                    if not r['weak'] and r['provider']==XPC}
+                missing=XPC_DATA_CALLS-(cf & symbols & calls)
+                need(not missing,('Missing XPC data imports, definitions or calls',name,sorted(missing)))
         detail=report['interpreter_names'][name]={}
         for key,image in report['frameworks'].items():
             matches=[]

@@ -16,6 +16,9 @@ typedef struct {
 #include "mach_channel_lab.h"
 #endif
 
+#ifdef LAB_XPC_DATA
+void run_xpc_data(RpcClient *);
+#endif
 static void rpc_lookup(RpcClient *c) {
     CHECK(!c->service && c->generation<2);
     Body b={.name=SCALE_NAME,.pid=c->client,.serial=++c->generation};
@@ -166,6 +169,9 @@ void run_rpc_loop(void) {
         if(c->results==3 && !loop->done && !c->pending) {
             CHECK(!extra_blocks && disposed==24);
             run_mach_channel(c);
+#ifdef LAB_XPC_DATA
+            run_xpc_data(c);
+#endif
             extra_blocks=disposed-24;
             CHECK(extra_blocks);
             rpc_send(c,5);

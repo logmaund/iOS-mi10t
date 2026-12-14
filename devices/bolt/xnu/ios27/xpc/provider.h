@@ -19,7 +19,11 @@ static int serve_dictionary(void) {
         Envelope in;
         Dict out;
         reset_dict(&out);
+#ifdef LAB_XPC_DATA
+        if(!accept_data_or_dict(server,&in)) return 162;
+#else
         if(!accept_dict(server,&in)) return 162;
+#endif
         if(in.dict.count==1 && is_text(&in.dict,"op","stop")) {
             if(!put_bool(&out,"ok",1) || !put_number(&out,"calls",calls) ||
                !respond(&in,&out,0) || drop_receive(server)) return 163;

@@ -10,7 +10,7 @@ Two XNU pthread workers rendezvous before requesting a contiguous view. The firs
 
 ## XNU memory entry
 
-A snapshot copies just the requested bytes into zero-filled anonymous pages. The guest requests a read-only Mach memory entry from its own task and removes the temporary pages. It changes one byte in the original allocation, drops that allocation, maps the entry back into the task and releases the port. It checks the original 16,397 bytes, the zero padding to 32,768 bytes, denial of write access and eventual removal of both pages. This exercises the guest kernel's memory object interface within one process. Passing the right to another process remains a separate test.
+A snapshot copies just the requested bytes into zero-filled anonymous pages. The guest requests a read-only Mach memory entry from its own task and removes the temporary pages. It changes one byte in the original allocation, drops that allocation, maps the entry back into the task and releases the port. It checks the original 16,397 bytes, the zero padding to 32,768 bytes, denial of write access and eventual removal of both pages. This exercises the guest kernel's memory object interface within one process. The [XPC data test](xpc_data.md) passes the right to another process.
 
 ## Asynchronous delivery
 

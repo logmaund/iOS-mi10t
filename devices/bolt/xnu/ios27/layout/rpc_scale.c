@@ -1,6 +1,9 @@
 // The replacement runs the existing dictionary provider. The first process
 // is deterministic so the deadline test needs no timing guesses.
 #include "../async-ipc/async.h"
+#ifdef LAB_XPC_DATA
+#include "data_provider.h"
+#endif
 #include "../xpc/provider.h"
 
 static void first_generation(void) {

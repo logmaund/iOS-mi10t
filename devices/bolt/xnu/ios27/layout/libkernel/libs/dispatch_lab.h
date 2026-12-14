@@ -167,6 +167,10 @@ static void dispose_semaphore(dispatch_semaphore_t s) {
 #ifdef LAB_DATA
 #include "dispatch_data.h"
 #include "data_lab.h"
+#ifdef LAB_XPC_DATA
+#include "xpc_data.h"
+#include "xpc_data_lab.h"
+#endif
 #endif
 #endif
 #endif
