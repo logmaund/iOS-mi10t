@@ -1,6 +1,9 @@
 // Test 09. Two known ARM64 dylibs, classic non-lazy pointer binds and a
 // single regular function export per library. All images live in the RAM disk.
 #include "init.h"
+#ifdef PAIRED_LAYOUT
+#include "runtime.h"
+#endif
 typedef unsigned char byte;
 typedef struct { uint32_t magic,cpu,subtype,type,count,bytes,flags,reserved; } Header;
 typedef struct { uint32_t kind,size; } Cmd;
@@ -210,11 +213,23 @@ static int load(unsigned id) {
     return 0;
 }
 __attribute__((noreturn)) void link_test(byte *base) {
-    int result=parse(APP,base,4*PAGE)?load(APP):109;
+    int result=0;
+#ifdef PAIRED_LAYOUT
+    result=layout_begin();
+    int mapped=!result;
+    if(mapped && !layout_inputs(base,0,1)) result=170;
+#endif
+    if(!result) result=parse(APP,base,4*PAGE)?load(APP):109;
 #ifdef BOLT_CLASS_LIBRARY
     if(!result && images[CLASSES].state==2) initialize_classes(&images[CLASSES]);
 #endif
+#ifdef PAIRED_LAYOUT
+    if(!result) result=layout_ready();
+#endif
     if(!result) result=((int (*)(void))(base+images[APP].entry))();
+#ifdef PAIRED_LAYOUT
+    if(mapped) result=layout_finish(result);
+#endif
     syscall6(SYS_exit,result,0,0,0,0,0);
     __builtin_unreachable();
 }

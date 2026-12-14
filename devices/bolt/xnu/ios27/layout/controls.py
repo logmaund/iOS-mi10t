@@ -1,0 +1,63 @@
+"""Verify paired loader inputs, embedded code and every stage of the transcript."""
+from pathlib import Path
+import json, os, sys
+from test_layout import (reference,header,need,DISK_SHA,MATRIX,
+                         digest,payload,check,transcript)
+from phone_pair import reports,targets
+from build import kernel
+from profiles import compare
+from fixtures import inspect_client
+from startup import inspect, ALPHA, BETA
+from fixture import SYSTEM
+
+
+def verify(lab,work):
+    _,report=reference(lab,work)
+    lines=(work/'summary.log').read_text().splitlines()
+    need(json.loads((work/'reference.json').read_text())==report,'Layout inventory')
+    boots=rejected=0
+    for name,cpus in MATRIX.items():
+        case=work/name
+        out=case/'build'
+        app,libs,_=payload(name)
+        if name=='baseline':
+            inspect_client(out/app,lab/'bin')
+        else:
+            slots=compare(out/app)
+            need(len(slots)==212 and sum(s[0]=='bind' for s in slots)==10 and
+                 len(set(slots[7:]))==205,'ARM64e slots')
+            inspect(out/'libAlphaEdge.dylib',ALPHA,BETA,SYSTEM)
+            inspect(out/'libBeta.dylib',BETA,None,SYSTEM)
+        root=case/'vm/root.img'
+        image=root.read_bytes()
+        need((out/'launch.h').read_text()==header(report),'Compiled layout constants')
+        for path in [app,'dyld',*libs.values()]:
+            need(image.count((out/path).read_bytes())==1,'Wrong embedded file '+path)
+        loader=(out/'dyld').read_bytes()
+        need(all(s.encode()+b'\0' in loader for s in [*report['roots'],report['entry']]),
+             'Missing loader metadata')
+        efi=case/'standalone/qemu/EFI/BOOT/BOOTAA64.EFI'
+        source=lab/'known-good/usb-log-test11/payload/bolt.macho' if name=='baseline' else work.parent/'xnu'/kernel
+        ram=(case/'standalone/ram.bin').read_bytes()
+        need(lines.count(f'{name} root SHA-256 {digest(root)}')==1 and
+             lines.count(f'{name} EFI SHA-256 {digest(efi)}')==1 and
+             lines.count(f'{name} disk SHA-256 {DISK_SHA}')==1 and
+             ram.count(image)==ram.count(source.read_bytes())==1,'Kernel, disk or EFI mismatch')
+        for phone,cpu,path,text,outcome in reports(efi,work,name,cpus,lines):
+            need(check(text,name,report)==outcome,'Layout boot result')
+            boots+=1
+            terms=[s for s in transcript(name,report) if not s.startswith('fork: ')]
+            terms+=['ran it and exited with 57','Rave24A446.D52gSystemCryptex','a shell on the console']
+            for term in terms:
+                try: check(text.replace(term,'missing',1),name,report)
+                except ValueError: rejected+=1
+                else: raise AssertionError((path,term))
+    need(boots==sum(len(targets(c)) for c in MATRIX.values())==sum(l.startswith('PASS ') for l in lines),
+         'Layout matrix incomplete')
+    print(f'PASS {boots} layout boots, {rejected} altered transcripts rejected')
+
+
+if __name__=='__main__':
+    os.umask(0o077)
+    lab=Path(sys.argv[1]).resolve()
+    verify(lab,lab/'storage-lab/pac-kernel/layout')

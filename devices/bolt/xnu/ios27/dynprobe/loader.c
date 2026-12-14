@@ -2,6 +2,9 @@
 // The host verifies the Mach-O records and emits a fixed plan. No search paths,
 // arbitrary imports, external address inputs or writable executable mappings.
 #include "init.h"
+#ifdef PAIRED_LAYOUT
+#include "runtime.h"
+#endif
 #include <ptrauth.h>
 #include "slots.h"
 #include "plan.h"
@@ -80,6 +83,9 @@ static int run_test(Byte *app) {
     volatile Table *slots=(volatile Table *)(app+TABLE_OFFSET);
     const uint64_t *chain=(const uint64_t *)(app+TABLE_OFFSET);
     for(unsigned i=0;i<sizeof(Table)/8;i++) if(chain[i]!=expected[i]) return BAD_TABLE;
+#ifdef PAIRED_LAYOUT
+    if(!layout_inputs(app,1,3)) return 170;
+#endif
     REPORT("DYN format 12 verified");
 #ifdef RELAY_TEST
     int error=check_route();
@@ -95,6 +101,9 @@ static int run_test(Byte *app) {
     const Byte *lib=(const Byte *)addr;
     uint32_t crc=checksum(lib,LIB_SIZE);
     if(crc!=LEAF2_CRC && crc!=LEAF4_CRC) return BAD_LIB;
+#ifdef PAIRED_LAYOUT
+    if(!layout_inputs(lib,1,0)) return 171;
+#endif
     unsigned value=resolve(app,lib,chain[0],"_bolt_value");
     unsigned bias=resolve(app,lib,chain[2],"_bolt_bias");
     if(!value || !bias || value!=resolve(app,lib,chain[1],"_bolt_value")) return BAD_LIB;
@@ -137,12 +146,21 @@ static int run_test(Byte *app) {
     REPORT("DYN 10 binds 202 rebases read-only");
     typedef int (*Entry)(void);
     Entry entry=(Entry)ptrauth_sign_unauthenticated(app+ENTRY_OFFSET,ptrauth_key_function_pointer,0);
+#ifdef PAIRED_LAYOUT
+    int check=layout_ready();
+    if(check) return check;
+#endif
     return entry();
 }
 
 __attribute__((noreturn)) void start_test(Byte *app) {
     output=syscall6(SYS_open,(long)"/dev/console",2|0x20000,0,0,0,0);
+#ifdef PAIRED_LAYOUT
+    int result=output<0 ? 108 : layout_begin();
+    if(!result) result=layout_finish(run_test(app));
+#else
     int result=output<0 ? 108 : run_test(app);
+#endif
     syscall6(SYS_exit,result,0,0,0,0,0);
     __builtin_unreachable();
 }

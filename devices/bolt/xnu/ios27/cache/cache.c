@@ -1,6 +1,8 @@
 // Guest-only probe. Use the existing private, read-only mapping code with
 // the cache volume mounted directly as the only extra virtio disk.
+#ifndef PAIRED_LAYOUT
 #include "../mach/guest.h"
+#endif
 #include "launch.h"
 #define CACHE_ROOT "/mnt/"
 #include "../userspace/resolver.c"
@@ -126,6 +128,7 @@ static int graph(void) {
     say(" absent weak "); say_number(missing); say(" order "); say_number(hash); say("\n");
     return 1;
 }
+#ifndef PAIRED_LAYOUT
 __attribute__((noreturn)) void probe(void) {
     if(syscall6(167,(long)"apfs",(long)"/mnt",1,(long)"/dev/rvblk0",0,0)) finish(30);
     say("DSC mounted 24A446 read only\n");
@@ -138,3 +141,4 @@ __attribute__((noreturn)) void probe(void) {
     say("DSC end\n");
     finish(0);
 }
+#endif

@@ -65,7 +65,7 @@ All three examples use boolean KeepAlive. Our binary reader expects a dictionary
 ## Next engineering checks
 
 1. The [project policy test](../config/README.md) now checks startup decisions and private Mach registration. Device-specific load conditions and event delivery remain open.
-2. The [paired cache test](../cache/README.md) now maps the original cache read-only in a separate guest process. Next, exercise relative mapping, fixups and initialization together with project-built ARM64e libraries.
+2. The [paired cache test](../cache/README.md) now maps the original cache read-only in a separate guest process. The [runtime layout test](../layout/README.md) combines relative placement with project ARM64e binding and initialization.
 3. Validate actual service contracts, starting with event delivery, process creation, bootstrap IPC and dispatch. The current IPC tests cover our protocol. Apple service behavior, graphics, input and physical Qualcomm hardware remain unverified.
 
 ## Reproduction

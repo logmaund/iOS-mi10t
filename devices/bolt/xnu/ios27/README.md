@@ -8,7 +8,7 @@ The [combined boot and data experiment](storage/README.md) adds an EFI partition
 
 See the [paired startup comparison](compat/README.md) for the guest runtime and import inventory. The [service configuration reader](config/README.md) tests the original launch catalog and daemon files on Apollo and Bolt.
 
-The [paired cache test](cache/README.md) reads the original system cryptex, checks every cached image header and locates the SpringBoard framework export in each guest.
+The [paired cache test](cache/README.md) reads the original system cryptex, checks every cached image header and locates the SpringBoard framework export in each guest. The [runtime layout test](layout/README.md) keeps those regions at their relative offsets throughout a project client launch.
 
 ## Measurements
 

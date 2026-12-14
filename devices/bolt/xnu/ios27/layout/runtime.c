@@ -1,0 +1,72 @@
+// Linked into each project interpreter. Cache contents remain read-only
+// and never supply callable targets. All offsets are checked in the guest.
+#include "init.h"
+static long console_fd;
+static void log_line(const char *s,unsigned n) {
+    if(syscall6(SYS_write,console_fd,(long)s,n,0,0,0)!=n)
+        syscall6(SYS_exit,161,0,0,0,0,0);
+}
+#include "../cache/cache.c"
+#include "dependencies.h"
+
+static int intact(void) {
+    MUST(window && !destination(lowest-1,1) && !destination(lowest+span,1) &&
+         !destination(lowest+span-1,2) && !destination(lowest,0));
+    for(W i=0;i<region_count;i++) {
+        const struct region *r=regions+i;
+        MUST((Q)r->view==destination(r->addr,r->size));
+        if(i && regions[i-1].addr+regions[i-1].size!=r->addr) {
+            MUST(!view_at(r->addr-1,1) && !view_at(r->addr-1,2));
+        }
+    }
+    for(W i=0;i<IMAGES;i++) {
+        const Image *im=images+i;
+        const U *p=(const U *)destination(im->base,im->length);
+        MUST(p && p==im->header && word(p)==0xfeedfacf && word(p+20)+32==im->length);
+    }
+    MUST(libs[1].exports && mix(FNV_SEED,libs[1].exports,libs[1].size)==TRIE_DIGEST);
+    return 1;
+}
+
+int layout_begin(void) {
+    console_fd=syscall6(SYS_open,(long)"/dev/console",2|0x20000,0,0,0,0);
+    if(console_fd<0) return 162;
+    if(syscall6(167,(long)"apfs",(long)"/mnt",1,(long)"/dev/rvblk0",0,0)) return 163;
+    say("DSC mounted 24A446 read only\n");
+    if(!index_cache() || !reserve_layout() || !map_cache() || !headers() ||
+       !graph() || !intact() || failure) {
+        say("LAYOUT failed line "); say_number(failure); say("\n");
+        if(window) release_layout();
+        return 164;
+    }
+    say("LAYOUT one span "); say_number(span);
+    say(" gaps "); say_number(gaps); say(" guards 2\n");
+    return 0;
+}
+
+// After constructors and binds, require an inherited reader to see the same
+// relative addresses and independently discard its view before app entry.
+int layout_ready(void) {
+    if(!intact()) return 165;
+    say("LAYOUT dependency edges cached "); say_number(cache_hits);
+    say(" project "); say_number(project_edges); say("\n");
+    int child;
+    long pid=syscall_fork(&child);
+    if(pid<0) return 166;
+    if(child) {
+        int ok=intact() && release_layout();
+        syscall6(SYS_exit,ok?0:167,0,0,0,0,0);
+        __builtin_unreachable();
+    }
+    int status=0;
+    if(syscall6(7,pid,(long)&status,0,0,0,0)!=pid || status || !intact()) return 168;
+    say("LAYOUT child inherited and released, parent intact\n");
+    return 0;
+}
+int layout_finish(int code) {
+    int verified=intact();
+    if(!release_layout() || !verified || failure) return 169;
+    say("LAYOUT parent released after result "); say_number(code); say("\n");
+    syscall6(SYS_close,console_fd,0,0,0,0,0);
+    return code;
+}

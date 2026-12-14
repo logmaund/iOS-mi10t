@@ -115,6 +115,9 @@ static Q mix(Q h,const U *data,Q n) {
     for(Q j=0;j<n;j++) h=(h^data[j])*1099511628211ULL;
     return h;
 }
+#ifdef PAIRED_LAYOUT
+#include "../layout/span.h"
+#endif
 static int map_region(struct region *r) {
     const char *path=files[r->file];
     Q end=r->offset+r->size;
@@ -131,15 +134,22 @@ static int map_region(struct region *r) {
     r->view=ptr;
 #else
     enum { dsc_fstat64=339, dsc_mmap=197, rd=1, private_map=2 };
+    Q target=0;
+    int flags=private_map;
+#ifdef PAIRED_LAYOUT
+    target=destination(r->addr,r->size);
+    MUST(target);
+    flags|=0x10; // MAP_FIXED, within the private reservation only
+#endif
     long fd=syscall6(SYS_open,(long)path,0,0,0,0,0);
     MUST(fd>=0);
     struct stat64_head st;
     long ptr=-1;
     if(!syscall6(dsc_fstat64,fd,(long)&st,0,0,0,0) && st.size>=(long)end)
-        ptr=syscall6(dsc_mmap,0,r->size,rd,private_map,fd,r->offset);
+        ptr=syscall6(dsc_mmap,target,r->size,rd,flags,fd,r->offset);
     syscall6(SYS_close,fd,0,0,0,0,0);
     if(ptr<=0) { say("DSC mmap failed file "); say_number(r->file); say(" error "); say_number(-ptr); say("\n"); }
-    MUST(ptr>0);
+    MUST(ptr>0 && (!target || (Q)ptr==target));
     r->view=(const U *)ptr;
 #endif
     return 1;

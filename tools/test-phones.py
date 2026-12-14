@@ -22,7 +22,8 @@ def main():
     subprocess.run([sys.executable,'-B',root/'tools/check.py','both','--fresh'],cwd=root,check=True)
     selected=suites
     if args.startup:
-        selected+=(('compat','test_compat.py'),('config','test_config.py'),('cache','test_cache.py'))
+        selected+=(('compat','test_compat.py'),('config','test_config.py'),('cache','test_cache.py'),
+                   ('layout','test_layout.py'))
     for folder,runner in selected:
         suite=ios/folder
         if not args.verify_only:

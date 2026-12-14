@@ -56,6 +56,9 @@ static int prepare_image(InitImage *image,unsigned id) {
     // Only the code page is executable. State is private to this process.
     if(syscall6(PROTECT,addr+PAGE,PAGE,5,0,0,0) ||
        syscall6(PROTECT,addr+2*PAGE,PAGE,3,0,0,0)) return 127;
+#ifdef PAIRED_LAYOUT
+    if(!layout_inputs(base,1,deps-1)) return 172;
+#endif
     image->base=base;
     image->plan=plan;
     image->edge=deps==2;

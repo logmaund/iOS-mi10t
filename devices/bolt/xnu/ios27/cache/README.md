@@ -34,12 +34,12 @@ The framework declares 251 regular and seven weak dependencies. Across the full 
 
 ## Milestone estimate
 
-For a first verified call into SpringBoard's framework in QEMU, two of eight broad milestones have evidence. This is an informal checklist. The remaining tasks may take much more effort than the first two.
+For a first verified call into SpringBoard's framework in QEMU, the original cache probe covered the first two of eight broad milestones. The [runtime layout experiment](../layout/README.md) adds partial evidence for the next four. This is an informal checklist. The remaining tasks may take much more effort than the first two.
 
 1. Done. Boot XNU and run project processes, including [separate ARM64e test programs](../dynprobe/README.md).
 2. Done. Locate the actual cache images, dependencies and target export in both guests.
-3. Establish the required relative address layout and shared-region lifetime across processes.
-4. Validate the runtime loader handoff for an ARM64e process with multiple libraries.
+3. The project linkers preserve relative placement and test inheritance across fork. System-wide mapping reuse across independent execs remains open.
+4. The ARM64e project interpreter hands off to a client with three test libraries. Apple loader compatibility remains open.
 5. Handle the necessary relocations, authenticated references and bindings at runtime.
 6. Establish required library initialization and Objective-C registration.
 7. Supply the process startup environment and kernel or service contracts needed to reach the target.

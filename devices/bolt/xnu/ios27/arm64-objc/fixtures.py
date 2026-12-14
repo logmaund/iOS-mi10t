@@ -138,7 +138,7 @@ def inspect_client(path,tools,*,service=False,mach=False):
     return int(chain[0]),names
 
 
-def build(lab,out,*,service=False,mach=False,xpc=False):
+def build(lab,out,*,service=False,mach=False,xpc=False,layout=False):
     need(sum((service,mach,xpc))<=1,"Choose one service transport")
     out.mkdir(parents=True,exist_ok=True)
     tools=lab/'bin'
@@ -188,8 +188,15 @@ def build(lab,out,*,service=False,mach=False,xpc=False):
     cc(here/'client.m','client.o',*flags,*extra)
     call(*ld,'-fixup_chains','-no_data_const','-o','classes','client.o','register_client.o','base.dylib')
     inspect_client(out/'classes',tools,service=service,mach=mach or xpc)
-    cc(usb/'multi/linker.c','linker.o','-DBOLT_CLASS_LIBRARY','-I',here,'-I',out)
-    call(*classic,'-pagezero_size','0','-headerpad','400','-e','_start','linker.o','-o','linker.lld')
+    extra_objects=[]
+    runtime_flags=[]
+    if layout:
+        folder=here.parent/'layout'
+        runtime_flags=['-DPAIRED_LAYOUT','-I',folder]
+        cc(folder/'runtime.c','layout.o',*runtime_flags,'-I',out)
+        extra_objects.append('layout.o')
+    cc(usb/'multi/linker.c','linker.o','-DBOLT_CLASS_LIBRARY','-I',here,'-I',out,*runtime_flags)
+    call(*classic,'-pagezero_size','0','-headerpad','400','-e','_start','linker.o',*extra_objects,'-o','linker.lld')
     fixes=subprocess.check_output(['/usr/bin/dyld_info','-fixups',out/'linker.lld'],text=True)
     need(not re.search(r'\b(rebase|bind)\b',fixes),'Interpreter requires self-relocation')
     import sys
