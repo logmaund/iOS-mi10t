@@ -135,6 +135,11 @@ int layout_begin(void) {
 #ifdef LAB_XPC_DATA
     say("LIBKERNEL XPC data 0 and 48 inline, 49 and 16397 mapped after sender release\n");
     say("LIBKERNEL XPC data 4 invalid offers rejected, service reused, replies unmapped\n");
+#ifdef LAB_VALUES
+    say("LIBKERNEL XPC values nested UTF-8, signed, unsigned, double and bool preserved\n");
+    say("LIBKERNEL XPC values 5 requests rejected, sync -42, async -42 then 78\n");
+    say("LIBKERNEL XPC connection 1 barrier, 1 cancellation and 1 finalizer after replies\n");
+#endif
 #endif
 #endif
 #endif

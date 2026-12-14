@@ -18,6 +18,9 @@ typedef struct {
 
 #ifdef LAB_XPC_DATA
 void run_xpc_data(RpcClient *);
+#ifdef LAB_VALUES
+void run_xpc_values(RpcClient *);
+#endif
 #endif
 static void rpc_lookup(RpcClient *c) {
     CHECK(!c->service && c->generation<2);
@@ -171,6 +174,9 @@ void run_rpc_loop(void) {
             run_mach_channel(c);
 #ifdef LAB_XPC_DATA
             run_xpc_data(c);
+#ifdef LAB_VALUES
+            run_xpc_values(c);
+#endif
 #endif
             extra_blocks=disposed-24;
             CHECK(extra_blocks);

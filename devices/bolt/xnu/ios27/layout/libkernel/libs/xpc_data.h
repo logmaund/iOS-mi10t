@@ -1,6 +1,7 @@
-// Data-only XPC subset for the project interpreter. Dictionaries are
+// Project XPC subset for the project interpreter. Dictionaries are
 // single-writer and retain each value. Getters borrow from the owner.
 #include "../../data_wire.h"
+#include "../../value_wire.h"
 #define XD_API __attribute__((used,noinline))
 typedef struct XDObject *xpc_object_t;
 typedef struct {
@@ -8,11 +9,18 @@ typedef struct {
     xpc_object_t value;
 } XDSlot;
 struct XDObject {
-    unsigned refs,count;
-    dispatch_data_t data; // NULL identifies a dictionary
+    unsigned refs,count,kind;
+    dispatch_data_t data;
+#ifdef LAB_VALUES
+    union { uint64_t bits; int64_t signed_value; double real; char *text; void *connection; };
+#endif
     XDSlot slots[];
 };
 
+#ifdef LAB_VALUES
+static void xv_close(xpc_object_t);
+static bool xv_insertable(xpc_object_t,xpc_object_t);
+#endif
 XD_API xpc_object_t xpc_retain(xpc_object_t x) {
     unsigned n=__atomic_fetch_add(&x->refs,1,__ATOMIC_RELAXED);
     CHECK(n && n!=UINT32_MAX);
@@ -22,7 +30,12 @@ XD_API void xpc_release(xpc_object_t x) {
     unsigned n=__atomic_fetch_sub(&x->refs,1,__ATOMIC_ACQ_REL);
     CHECK(n);
     if(n!=1) return;
-    if(x->data) dispatch_release(x->data);
+#ifdef LAB_VALUES
+    if(x->kind==XV_CONN) xv_close(x);
+    else if(x->kind==XV_STRING) mfm_free(x->text);
+    else
+#endif
+    if(x->kind==XV_DATA) dispatch_release(x->data);
     else for(unsigned i=0;i<x->count;i++) xpc_release(x->slots[i].value);
     mfm_free(x);
 }
@@ -31,6 +44,8 @@ XD_API xpc_object_t xpc_data_create_with_dispatch_data(dispatch_data_t d) {
     xpc_object_t x=mfm_alloc(sizeof(*x));
     CHECK(x);
     x->refs=1;
+    x->kind=XV_DATA;
+    x->count=0;
     dispatch_retain(d);
     x->data=d;
     return x;
@@ -43,10 +58,10 @@ XD_API xpc_object_t xpc_data_create(const void *bytes,size_t length) {
     return x;
 }
 XD_API size_t xpc_data_get_length(xpc_object_t x) {
-    return x && x->data?dispatch_data_get_size(x->data):0;
+    return x && x->kind==XV_DATA?dispatch_data_get_size(x->data):0;
 }
 XD_API const void *xpc_data_get_bytes_ptr(xpc_object_t x) {
-    return x && x->data?dispatch_data_get_flattened_bytes_4libxpc(x->data):NULL;
+    return x && x->kind==XV_DATA?dispatch_data_get_flattened_bytes_4libxpc(x->data):NULL;
 }
 static unsigned xd_find(xpc_object_t dict,const char *key,unsigned n) {
     for(unsigned i=0;i<dict->count;i++) {
@@ -56,9 +71,12 @@ static unsigned xd_find(xpc_object_t dict,const char *key,unsigned n) {
     return dict->count;
 }
 XD_API void xpc_dictionary_set_value(xpc_object_t dict,const char *key,xpc_object_t value) {
-    CHECK(dict && !dict->data && key && (!value || value->data));
+    CHECK(dict && dict->kind==XV_DICT && key);
+#ifdef LAB_VALUES
+    CHECK(!value || xv_insertable(dict,value));
+#endif
     unsigned n=chars(key);
-    CHECK(n && n<=16);
+    CHECK(n && n<=16 && xv_utf8((const uint8_t *)key,n));
     unsigned i=xd_find(dict,key,n);
     if(i==dict->count) {
         if(!value) return;
@@ -83,15 +101,16 @@ XD_API xpc_object_t xpc_dictionary_create(const char *const *keys,const xpc_obje
     CHECK(x);
     x->refs=1;
     x->count=0;
+    x->kind=XV_DICT;
     x->data=NULL;
     for(size_t i=0;i<n;i++) xpc_dictionary_set_value(x,keys[i],values[i]);
     return x;
 }
 XD_API size_t xpc_dictionary_get_count(xpc_object_t x) {
-    return x && !x->data?x->count:0;
+    return x && x->kind==XV_DICT?x->count:0;
 }
 XD_API xpc_object_t xpc_dictionary_get_value(xpc_object_t x,const char *key) {
-    if(!x || x->data || !key) return NULL;
+    if(!x || x->kind!=XV_DICT || !key) return NULL;
     unsigned i=xd_find(x,key,chars(key));
     return i<x->count?x->slots[i].value:NULL;
 }

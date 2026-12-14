@@ -1,5 +1,6 @@
 """Verify paired loader inputs, embedded code and every stage of the transcript."""
 import json, os, sys
+from pathlib import Path
 from test_layout import (reference,header,need,DISK_SHA,MATRIX,
                          digest,payload,check,transcript,options,apple_build,MODES)
 import frameworks as fw
@@ -11,8 +12,8 @@ from startup import inspect, ALPHA, BETA
 from fixture import SYSTEM
 
 
-def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False):
-    _,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data)
+def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False):
+    _,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values)
     if frameworks: fw.compare(lab,work,report,MATRIX)
     lines=(work/'summary.log').read_text().splitlines()
     need(json.loads((work/'reference.json').read_text())==report,'Layout inventory')
@@ -21,7 +22,7 @@ def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,thre
         case=work/name
         out=case/'build'
         app,libs,_=payload(name)
-        if apple: apple_build.verify(lab,out,name,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,channel,queues,scheduling,buffers,xpc_data)
+        if apple: apple_build.verify(lab,out,name,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,channel,queues,scheduling,buffers,xpc_data,values)
         if name=='baseline':
             inspect_client(out/app,lab/'bin')
         else:
@@ -74,7 +75,16 @@ def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,thre
         from framework_controls import check_tables
         check_tables()
         fw.write_comparison(lab,work,report,MATRIX,payload)
-    mode=list(MODES)[sum((reuse,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data))].lstrip('-') or 'layout'
+    if values:
+        import subprocess, tempfile
+        with tempfile.TemporaryDirectory(dir=work) as tmp:
+            binary=Path(tmp)/'value-check'
+            subprocess.run(['/usr/bin/clang','-O2','-Wall','-Wextra','-Werror',
+                            '-I',lab/'hakios/tools/qemu-init',Path(__file__).with_name('value_controls.c'),
+                            '-o',binary],check=True)
+            subprocess.run([binary],check=True)
+        print('PASS typed dictionary grammar, truncations, UTF-8 and size limits')
+    mode=list(MODES)[sum((reuse,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values))].lstrip('-') or 'layout'
     print(f'PASS {boots} {mode} boots, {rejected} altered transcripts rejected')
 
 

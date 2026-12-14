@@ -1,6 +1,10 @@
 // One in-flight offer per private service. Ordinary RPC calls keep their
 // original packet and stop-count semantics.
 #include "data_wire.h"
+#ifdef LAB_VALUES
+#define XV_PROVIDER
+#include "value_wire.h"
+#endif
 
 static int read_offer(const Envelope *offer,uint64_t *sum,Slice *small) {
     const Dict *d=&offer->dict;
@@ -57,6 +61,12 @@ static int accept_data_or_dict(Port server,Envelope *in) {
         Header h=p.buf.h;
         if(h.local!=server || !h.remote || h.voucher || (h.bits&31)!=ONCE ||
            !decode_dict(&p,in)) return 0;
+#ifdef LAB_VALUES
+        if(h.id==xv_request && !in->port) {
+            if(!xv_serve(in,h.remote)) return 0;
+            continue;
+        }
+#endif
         if(h.id==REQUEST_ID && !in->port) {
             in->port=h.remote;
             return 1;

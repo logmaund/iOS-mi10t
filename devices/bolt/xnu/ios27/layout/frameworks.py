@@ -24,6 +24,19 @@ XPC_DATA_CALLS={'_xpc_'+suffix for suffix in (
     'retain','release','data_create','data_create_with_dispatch_data','data_get_length',
     'data_get_bytes_ptr','dictionary_create','dictionary_get_count','dictionary_get_value',
     'dictionary_set_value','dictionary_get_data','dictionary_set_data')}
+XPC_VALUE_CALLS={'_xpc_'+suffix for suffix in (
+    'string_create','string_get_length','string_get_string_ptr',
+    'bool_create','bool_get_value','double_create','double_get_value',
+    'int64_create','int64_get_value',
+    'array_append_value','array_apply','array_create','array_create_empty','array_get_count',
+    'array_get_string','array_get_value','array_set_uint64','array_set_value',
+    'dictionary_apply','dictionary_get_array','dictionary_get_bool','dictionary_get_double',
+    'dictionary_get_int64','dictionary_get_string','dictionary_get_uint64',
+    'dictionary_set_bool','dictionary_set_int64','dictionary_set_string','dictionary_set_uint64',
+    'connection_create_mach_service','connection_activate','connection_cancel',
+    'connection_get_context','connection_get_pid','connection_set_context',
+    'connection_set_event_handler','connection_set_finalizer_f','connection_send_barrier',
+    'connection_send_message_with_reply','connection_send_message_with_reply_sync')}
 QUEUE_TYPES={'__dispatch_source_type_mach_recv','__dispatch_source_type_timer'}
 TARGETS={'libxpc':(XPC,20,328,2),'CoreFoundation':(CF,5,885,0)}
 need=audit.need
@@ -121,6 +134,13 @@ def compare(lab,work,report,matrix):
                     if not r['weak'] and r['provider']==XPC}
                 missing=XPC_DATA_CALLS-(cf & symbols & calls)
                 need(not missing,('Missing XPC data imports, definitions or calls',name,sorted(missing)))
+                if report.get('values'):
+                    # These two scalar helpers are local. CF imports the unsigned
+                    # dictionary and array operations directly in this build.
+                    local={'_xpc_uint64_create','_xpc_uint64_get_value'}
+                    missing=XPC_VALUE_CALLS-(cf & symbols & calls)
+                    missing|=local-(symbols & calls)
+                    need(not missing,('Missing XPC value imports, definitions or calls',name,sorted(missing)))
         detail=report['interpreter_names'][name]={}
         for key,image in report['frameworks'].items():
             matches=[]
