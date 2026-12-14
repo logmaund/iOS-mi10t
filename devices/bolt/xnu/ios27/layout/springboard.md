@@ -2,6 +2,49 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## File manager and restore cache cleanup
+
+The paired `--sb-restore` workload continues past the identifier comparison. A matching identifier and build skip the sweep at word 280. The other cases run word 281 through the build threshold decision at word 430 of `_SBSystemAppMain`. The checkpoint observes each branch before continuing to the test's own cleanup.
+
+* [The host model](restore_model.py) verifies seven source ranges in the private 24A446 cache, including the original five prefixes, the directory search arguments and the build cutoff. Each guest checks the same source bytes. The relocated `+[NSFileManager defaultManager]` uses its once block and `-init` to construct a single 32-byte manager. The original code installs its bridge at offset 24. ARM64e uses a signed stack block, while baseline calls the same callback with a borrowed capture.
+* [The guest adapters](libkernel/libs/restore_lab.h) provide allocation, a local file manager bridge, collections and reference tracking. Foundation's directory and removal wrappers forward to this bridge. The original SpringBoard loops enumerate both collections and choose which paths to remove. The guest reads directory entries through XNU, returns batches of 16 and 2, and checks 18 names against all five prefixes. A separate exact-name check limits unlink operations to the five disposable targets.
+* Each case first checks the files on the read-only APFS RAM root. It mounts a fresh writable `ramfs` over the synthetic user's `Library/Caches` directory and creates the same fixtures there with exclusive creation. After the decision it checks the contents of every survivor, verifies the missing names, unmounts the directory and verifies that the APFS originals are still present. No host or phone caches participate.
+
+| Case | Expected cache result | Build check |
+| --- | --- | --- |
+| Missing identifier and saved build | Remove 5, preserve 13 | Message to nil returns zero |
+| Matching identifier and build | Leave 18 intact | Skip the manager and comparison |
+| Different identifier, saved build `13Z99` | Remove 5, preserve 13 | Earlier than `14A9999` |
+| Malformed identifier, saved build `24A446b` | Remove 5, preserve 13 | Later than `14A9999` |
+
+The older build replaces `23Z99` only in this workload. The comparison uses the relocated `compareBuildVersionString:withPrecision:`, initializer and comparator. Near misses include changed case and a prefix occurring after the first character.
+
+### Paired results
+
+Each row counts four startup cases per client and three clients per boot. Both profiles used the same kernel and RAM disk within each pair. Results include the independent rebuild.
+
+| Build | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across both builds, 48 clients ran 192 startup cases. The manager was initialized 48 times and handled 144 scans. Those scans checked 2,592 entries and removed 720 matching fixtures. The other 1,872 files survived. The 48 skipped scans left another 864 files untouched.
+
+The independent rebuild matched the interpreters, RAM disks, catalogs and runtime records. Each build rejected seven altered file manager code ranges, 5,086 changed instruction words across the startup path and 3,420 altered transcripts.
+
+Run from the fork root with the same [private inputs](../../../../paired-qemu.md) as the path test.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-restore
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-restore
+```
+
+The paired runner includes this workload in `--startup`. Private results stay under `storage-lab/pac-kernel/apple-sb-restore`. The report records both unexecuted branches in `next-messages.json`. The legacy branch at word 442 leads to `BSPathProviderFactory`. The other branch at word 431 leads toward `SBFMappedImageCache`. Later snapshot work, saving the new build and replacing the restore identifier are outside this test. It does not launch the SpringBoard UI.
+
 ## Foundation paths and the restore identifier
 
 The paired `--sb-path` workload continues at word 196 of `_SBSystemAppMain` and tests the restore decision through word 280. It uses real files in the guest APFS RAM disk. All identifiers and user roots are synthetic. Neither the Mac's preferences nor either phone's data is used.

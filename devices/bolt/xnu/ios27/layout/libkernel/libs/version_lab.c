@@ -29,6 +29,21 @@ extern long lab_build_compare(Build *,const char *,Build *,unsigned);
 static unsigned errors,pass,allocs,destroyed,comparisons;
 static Text strings[32],letters;
 static Build builds[2];
+#ifdef LAB_RESTORE
+static Build threshold_build;
+Text lab_threshold={0,"14A9999"};
+#define OLD_VERSION "13Z99"
+#define OLD_MAJOR 13
+#else
+#define OLD_VERSION "23Z99"
+#define OLD_MAJOR 23
+#endif
+static int is_build(void *obj) {
+#ifdef LAB_RESTORE
+    if(obj==&threshold_build) return 1;
+#endif
+    return obj==&builds[0] || obj==&builds[1];
+}
 static unsigned used;
 Text lab_empty_string;
 static char build_type,charset_type,text_type;
@@ -43,7 +58,7 @@ static Text *slice(const char *p,size_t n) {
 }
 static Text *text(const char *p) { return p?slice(p,strlen(p)):NULL; }
 static unsigned *count(void *obj) {
-    if(obj==&builds[0] || obj==&builds[1]) return &((Build *)obj)->refs;
+    if(is_build(obj)) return &((Build *)obj)->refs;
     return &((Text *)obj)->refs;
 }
 void *lab_vhold(void *obj) {
@@ -54,8 +69,11 @@ void lab_vdrop(void *obj) {
     if(!obj) return;
     unsigned *n=count(obj);
     if(!*n) { errors++; return; }
-    if(--*n==0 && (obj==&builds[0] || obj==&builds[1])) {
+    if(--*n==0 && is_build(obj)) {
         lab_build_destroy(obj);
+#ifdef LAB_RESTORE
+        if(obj==&threshold_build) return;
+#endif
         destroyed++;
     }
 }
@@ -271,7 +289,7 @@ unsigned lab_restore_equal(Text *a,uintptr_t cmd,void *file) {
 int lab_version_begin(unsigned i) {
     CHECK(!errors && i==pass && i<4);
     if(i) CHECK(weak_boot && lab_retain_count(weak_boot)==1);
-    previous=i==0?NULL:i==1?"24A446":i==2?"23Z99":"24A446b";
+    previous=i==0?NULL:i==1?"24A446":i==2?OLD_VERSION:"24A446b";
 #ifdef LAB_PATHS
     CHECK(lab_path_begin(i));
     restore=i?"lab-restore":NULL;
@@ -287,6 +305,21 @@ static int parsed(Build *b,const char *label,long major,const char *letter,long 
            lab_vmajorBuildNumber(b)==major && matches(lab_vmajorBuildLetterString(b),letter) &&
            lab_vminorBuildNumber(b)==minor && matches(lab_vminorBuildLetterString(b),suffix);
 }
+#ifdef LAB_RESTORE
+extern long lab_compare_threshold(Build *,const char *,Text *,unsigned);
+extern int lab_sweep_result(unsigned,void **);
+Build *lab_threshold_alloc(void *cls) {
+    if(cls!=lab_build_class || threshold_build.refs) errors++;
+    threshold_build.isa=cls;
+    threshold_build.refs=1;
+    return &threshold_build;
+}
+long lab_compare_previous(Build *obj,uintptr_t cmd,Text *label,unsigned precision) {
+    if(label!=&lab_threshold || precision!=2) errors++;
+    // A message to nil returns zero on first boot.
+    return obj?lab_compare_threshold(obj,"compareBuildVersionString:withPrecision:",label,precision):0;
+}
+#endif
 int lab_version_result(unsigned i,void **frame) {
     Counter *provider=frame[104/8];
     Build *now=frame[160/8],*old=frame[152/8];
@@ -298,10 +331,19 @@ int lab_version_result(unsigned i,void **frame) {
     CHECK(loads==1 && !paths && copies==gets && lookups==gets && dictionary.refs==2);
     CHECK(matches(&dictionary.product,"iPhone OS") && matches(&dictionary.version,"27.0.1"));
     CHECK(matches(&dictionary.build,"24A446") && !lab_version_lookup(&dictionary,0,"ProductVersion"));
+#ifdef LAB_RESTORE
+    CHECK(lab_sweep_result(i,frame));
+    CHECK(!threshold_build.refs && !lab_threshold.refs);
+    if(i!=1) {
+        CHECK(frame[128/8]==old && frame[136/8]==now);
+        lab_vdrop(old);
+        lab_vdrop(now);
+    }
+#endif
     CHECK(parsed(now,"24A446",24,"A",446,""));
     if(!previous) CHECK(!old);
     else {
-        CHECK(parsed(old,previous,i==2?23:24,i==2?"Z":"A",i==2?99:446,i==3?"b":""));
+        CHECK(parsed(old,previous,i==2?OLD_MAJOR:24,i==2?"Z":"A",i==2?99:446,i==3?"b":""));
         for(unsigned precision=0;precision<=2;precision++) {
             long result=lab_build_compare(now,"compareBuildVersion:withPrecision:",old,precision);
             CHECK(result==(i==2?1:i==3 && precision==2?-1:0));

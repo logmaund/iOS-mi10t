@@ -62,6 +62,14 @@ static const char *library(void) {
     return roots[pass];
 }
 Item *lab_search_user(unsigned directory,unsigned mask,unsigned expand) {
+#ifdef LAB_RESTORE
+    if(directory==13) {
+        if(mask!=1 || expand!=1 || search.refs || root.refs) record_error(__LINE__);
+        strlcpy(root.value,library(),capacity);
+        strlcat(root.value,"/Caches",capacity);
+        return &search;
+    }
+#endif
     if(directory!=5 || mask!=1 || expand!=1 || searches++!=pass) record_error(__LINE__);
     strlcpy(root.value,library(),capacity);
     search.count=1;
@@ -242,6 +250,9 @@ void lab_same_boot(void) {
     unchanged++;
 }
 
+#ifdef LAB_RESTORE
+#include "restore_lab.h"
+#endif
 int lab_paths_setup(void) {
     lab_suffix.count=2;
     lab_suffix.items[0]="SpringBoard";
@@ -263,6 +274,9 @@ int lab_paths_setup(void) {
 }
 int lab_path_begin(unsigned i) {
     CHECK(i==pass && !errors && !pending);
+#ifdef LAB_RESTORE
+    CHECK(begin_cache());
+#endif
     code=0;
     size=0;
     return 1;

@@ -69,9 +69,17 @@ void lab_init_log(void) {
 
 // These bindings observe the calls locally. No system tracing service runs.
 static unsigned bad;
+static unsigned expected_handoffs(unsigned n) {
+#ifdef LAB_RESTORE
+    // Only the second pass matches and skips the extra localDefaults claim.
+    return n*handoffs+n-(n>1);
+#else
+    return n*handoffs;
+#endif
+}
 int lab_signpost_enabled(Counter *obj) {
     if(!obj || obj!=observed || !lab_instance_refs(obj) || lab_retain_count(obj)!=3 ||
-       checks!=stops || returned!=stops*handoffs+1 || claimed!=stops*handoffs+1) bad=1;
+       checks!=stops || returned!=expected_handoffs(stops)+1 || claimed!=expected_handoffs(stops)+1) bad=1;
     checks++;
     return enabled;
 }
@@ -208,7 +216,7 @@ int lab_entry_test(void) {
         void *outer=objc_autoreleasePoolPush();
         REQUIRE(lab_sb_start(1,arguments));
         REQUIRE(initialized==1 && lab_once_token==UINTPTR_MAX && observed && observed==lab_log_value);
-        REQUIRE(stops==i+1 && events==1 && claimed==stops*handoffs && returned==claimed);
+        REQUIRE(stops==i+1 && events==1 && claimed==expected_handoffs(stops) && returned==claimed);
         objc_autoreleasePoolPop(outer);
         REQUIRE(lab_retain_count(observed)==1);
     }
@@ -232,7 +240,9 @@ int lab_entry_test(void) {
 }
 void lab_entry_report(void) {
 #ifdef LAB_DEFAULTS
-#ifdef LAB_PATHS
+#ifdef LAB_RESTORE
+    say("LIBKERNEL SB defaults 431 instructions, ");
+#elif defined(LAB_PATHS)
     say("LIBKERNEL SB defaults 281 instructions, ");
 #elif defined(LAB_VERSION)
     say("LIBKERNEL SB defaults 196 instructions, ");
@@ -273,6 +283,10 @@ void lab_entry_report(void) {
 #ifdef LAB_PATHS
     extern void lab_paths_report(void);
     lab_paths_report();
+#ifdef LAB_RESTORE
+    extern void lab_sweep_report(void);
+    lab_sweep_report();
+#endif
 #endif
 #endif
 #endif

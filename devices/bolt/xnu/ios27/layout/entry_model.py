@@ -105,6 +105,7 @@ LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 SHARED_REFS={
     'path_text':[(1,'ldr x19',0xf9400013),(28,'ldr x0',0xf9400000)],
     'search_flags':[(1,'ldrb w8',0x39400008)],
+    'restore_locals':[(i,'ldr x0',0xf9400000) for i in (1,105,257)],
     'locals':[(i,'ldr x0',0xf9400000) for i in (1,105)],
     'builds':[(i,'ldr x0',0xf9400000) for i in (1,17)],
     'strings':[(i,'ldr x0',0xf9400000) for i in (1,15)],
@@ -193,6 +194,11 @@ def assembly(values,parts=None):
                 for reg in regs:
                     sym=f'_lab_{action}{reg}'
                     extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb _lab_{action}\n'
+        if '_lab_default_manager' in parts:
+            for fn,reg in [('fm_hold',19),('vhold',8),('list_hold',8),('pdrop',25),
+                           ('list_drop',23),('list_drop',19)]:
+                sym=f'_lab_{fn}{reg}'
+                extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb _lab_{fn}\n'
         extra+='.globl _lab_release_x1\n_lab_release_x1:\nmov x0, x1\nb _objc_release\n'
     landing=''
     if parts and '_lab_setup_entry' in parts:
@@ -201,7 +207,7 @@ def assembly(values,parts=None):
         if '_lab_build_init' in parts:
             landing=landing.replace('mov w6, w20','ldr w6, [sp, #204]')
             checkpoint='ldr w4, [sp, #200]\nmov x7, sp\n'
-            if '_lab_file_init' in parts:
+            if '_lab_file_init' in parts and '_lab_default_manager' not in parts:
                 checkpoint='str x21, [sp, #64]\n'+checkpoint
     elif parts and '_lab_is_multi' in parts:
         # CBZ at index 97 lands at 114. Stop the fallthrough after trace 104.
@@ -509,5 +515,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'paths' in report:
         from path_model import continuation
+        continuation(cache,entry,result)
+    if 'restore' in report:
+        from restore_model import continuation
         continuation(cache,entry,result)
     return result

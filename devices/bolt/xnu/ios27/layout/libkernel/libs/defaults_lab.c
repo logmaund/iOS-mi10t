@@ -74,8 +74,15 @@ static uintptr_t miscellaneous(void *obj,const char *cmd,uintptr_t arg) {
     if(!result || result!=weak_misc || result!=lazy() || result->isa!=lab_misc_class) errors++;
     return (uintptr_t)result;
 }
+static unsigned local_count(unsigned n) {
+#ifdef LAB_RESTORE
+    return n*local_sends+n-(n>1);
+#else
+    return n*local_sends;
+#endif
+}
 static uintptr_t dynamic_limit(void *obj,const char *cmd,uintptr_t arg) {
-    if(!obj || obj!=weak_misc || strcmp(cmd,limit_selector) || reads+1!=miscs || locals!=reads*local_sends+1) {
+    if(!obj || obj!=weak_misc || strcmp(cmd,limit_selector) || reads+1!=miscs || locals!=local_count(reads)+1) {
         errors++;
         return 0;
     }
@@ -122,9 +129,13 @@ int lab_defaults_begin(unsigned pass) {
 }
 int lab_defaults_result(unsigned pass,unsigned value) {
     CHECK(!errors && pass<4 && value==(pass!=1));
-    CHECK(requests==previous_requests+value && reads==pass+1 && locals==reads*local_sends && miscs==reads);
+    CHECK(requests==previous_requests+value && reads==pass+1 && locals==local_count(reads) && miscs==reads);
     CHECK(lab_local_once==UINTPTR_MAX && lab_misc_once==UINTPTR_MAX);
-    CHECK(weak_local && weak_misc && lab_retain_count(weak_local)==1+local_sends && lab_retain_count(weak_misc)==2);
+    unsigned refs=1+local_sends;
+#ifdef LAB_RESTORE
+    if(pass!=1) refs+=2;
+#endif
+    CHECK(weak_local && weak_misc && lab_retain_count(weak_local)==refs && lab_retain_count(weak_misc)==2);
     return 1;
 }
 int lab_defaults_drained(void) {

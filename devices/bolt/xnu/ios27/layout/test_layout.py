@@ -11,11 +11,11 @@ from fixtures import build as arm64
 from fixture import build as arm64e
 from startup import scenarios
 import apple_build
-import defaults_model,priority_model,user_model,io_model,sqlite_model,language_model,version_model,path_model
+import defaults_model,priority_model,user_model,io_model,sqlite_model,language_model,version_model,path_model,restore_model
 import frameworks as fw
 
 
-def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False):
+def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False):
     disk,report=inventory(lab,work)
     folder=lab/'storage-lab/userspace'
     cache=audit.Cache(folder/'inspect',json.loads((folder/'ipsw.json').read_text()))
@@ -82,6 +82,8 @@ def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False
         report['version_plist']=version_model.system_plist(lab)
     if paths:
         report['paths']=path_model.inspect(lab,report)[0]
+    if restore:
+        report['restore']=restore_model.inspect(lab,report)[0]
     return disk,report
 
 
@@ -108,6 +110,7 @@ def header(report,reuse=False):
             (('#define LAB_SB_ENTRY 1\n#define SB_MAIN {entry}ULL\n#define SB_LOG {log}ULL\n'
               '#define SB_MAIN_DIGEST {main}ULL\n#define SB_LOG_DIGEST {helper}ULL\n').format(**report['sb_entry'])
              if 'sb_entry' in report else '')+
+            (restore_model.header(report['restore']) if 'restore' in report else '')+
             (path_model.header(report['paths']) if 'paths' in report else '')+
             (version_model.header(report) if 'version' in report else '')+
             (language_model.header(report['language']) if 'language' in report else '')+
@@ -148,7 +151,7 @@ def stage(lab,work,name,report,reuse=False):
     out=work/'build'
     out.mkdir(exist_ok=True,parents=True)
     (out/'launch.h').write_text(header(report,reuse))
-    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc','channel','queues','scheduling','buffers','xpc_data','values','endpoints','objects','transfer','registry','strings','syscalls','objc_runtime','tagged','lookup','instances','ivars','properties','sb_entry','defaults','priority','users','io','sqlite','language','version','paths')}
+    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc','channel','queues','scheduling','buffers','xpc_data','values','endpoints','objects','transfer','registry','strings','syscalls','objc_runtime','tagged','lookup','instances','ivars','properties','sb_entry','defaults','priority','users','io','sqlite','language','version','paths','restore')}
     if features['properties']:
         from property_index import assembly
         (out/'property_bodies.s').write_text(assembly(report['properties']))
@@ -184,7 +187,7 @@ def stage(lab,work,name,report,reuse=False):
     if features['rpc']: helpers.append('rpc_scale')
     libs={k:out/v for k,v in files.items()}
     return build_root(lab,work,['supervisor' if reuse else 'linked'],programs,
-                      helpers=helpers,resources=path_model.FILES if features['paths'] else None,
+                      helpers=helpers,resources=restore_model.FILES if features['restore'] else path_model.FILES if features['paths'] else None,
                       libraries={'dyld':out/'dyld',**libs})
 
 
@@ -307,7 +310,7 @@ def transcript(name,report,reuse=False):
         from property_index import lines as property_lines
         prepared+=property_lines(report['properties'])
     if 'defaults' in report:
-        prepared+=defaults_model.lines(281 if 'paths' in report else 196 if 'version' in report else 152 if 'language' in report else 133 if 'sqlite' in report else 126 if 'io' in report else 105 if 'users' in report else 63 if 'priority' in report else 61)
+        prepared+=defaults_model.lines(431 if 'restore' in report else 281 if 'paths' in report else 196 if 'version' in report else 152 if 'language' in report else 133 if 'sqlite' in report else 126 if 'io' in report else 105 if 'users' in report else 63 if 'priority' in report else 61)
         if 'priority' in report: prepared+=priority_model.lines()
         if 'users' in report: prepared+=user_model.lines()
         if 'io' in report: prepared+=io_model.lines()
@@ -315,6 +318,7 @@ def transcript(name,report,reuse=False):
         if 'language' in report: prepared+=language_model.lines()
         if 'version' in report: prepared+=version_model.lines()
         if 'paths' in report: prepared+=path_model.lines()
+        if 'restore' in report: prepared+=restore_model.lines()
     elif 'sb_entry' in report:
         from entry_model import lines as entry_lines
         prepared+=entry_lines(report['sb_entry'])
@@ -365,6 +369,7 @@ def check(text,name,report,reuse=False):
     if 'methods' in report: mode+='superclasses and method lists, '
     if 'lookup' in report: mode+='inherited and category dispatch, '
     if 'instances' in report: mode+='cache proxy object lifetime, '
+    if 'restore' in report: mode+='restore cache sweep, '
     if 'paths' in report: mode+='restore file reads, '
     if 'version' in report: mode+='boot and system versions, '
     if 'language' in report: mode+='Darwin notifications and NSLocale, '
@@ -392,8 +397,8 @@ def check(text,name,report,reuse=False):
     return mode+('ARM64 classes' if name=='baseline' else 'ARM64e constructors')
 
 
-def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False):
-    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime,tagged,methods,lookup,instances,ivars,properties,sb_entry,defaults,priority,users,io,sqlite,language,version,paths)
+def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False):
+    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime,tagged,methods,lookup,instances,ivars,properties,sb_entry,defaults,priority,users,io,sqlite,language,version,paths,restore)
     tree=work.parent/'xnu'
     if not (work/'xnu').exists(): (work/'xnu').symlink_to(tree)
     need((work/'xnu').resolve()==tree.resolve(),'Experimental kernel tree')
@@ -425,7 +430,7 @@ MODES={'':'layout','--reuse':'reuse','--libkernel':'apple-init','--callbacks':'a
        '--bootstrap':'apple-bootstrap','--strings':'apple-strings','--system':'apple-system',
        '--objc-runtime':'apple-objc-runtime','--tagged':'apple-tagged','--methods':'apple-methods','--lookup':'apple-lookup',
        '--instances':'apple-instances','--ivars':'apple-ivars','--properties':'apple-properties','--sb-entry':'apple-sb-entry','--sb-defaults':'apple-sb-defaults',
-       '--sb-priority':'apple-sb-priority','--sb-users':'apple-sb-users','--sb-io':'apple-sb-io','--sb-sqlite':'apple-sb-sqlite','--sb-language':'apple-sb-language','--sb-version':'apple-sb-version','--sb-path':'apple-sb-path'}
+       '--sb-priority':'apple-sb-priority','--sb-users':'apple-sb-users','--sb-io':'apple-sb-io','--sb-sqlite':'apple-sb-sqlite','--sb-language':'apple-sb-language','--sb-version':'apple-sb-version','--sb-path':'apple-sb-path','--sb-restore':'apple-sb-restore'}
 
 
 def options(argv):

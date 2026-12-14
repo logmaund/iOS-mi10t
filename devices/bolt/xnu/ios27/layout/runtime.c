@@ -67,6 +67,15 @@ static int defaults_setup(void) {
     }
     MUST(lab_user_setup(fields));
 #endif
+#ifdef LAB_RESTORE
+    extern int lab_sweep_setup(void);
+    for(W i=0;i<sizeof(restore_ranges)/sizeof(restore_ranges[0]);i++) {
+        const Q *row=restore_ranges[i];
+        const U *bytes=view_at(row[0],row[1]);
+        MUST(bytes && mix(FNV_SEED,bytes,row[1])==row[2]);
+    }
+    MUST(lab_sweep_setup());
+#endif
 #ifdef LAB_PATHS
     extern int lab_paths_setup(void);
     for(W i=0;i<sizeof(path_ranges)/sizeof(path_ranges[0]);i++) {

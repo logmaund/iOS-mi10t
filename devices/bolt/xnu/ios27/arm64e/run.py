@@ -47,7 +47,7 @@ def build_root(lab,work,programs,compile_programs,*,libraries=None,helpers=(),re
             copies+='cp "$HERE/fixtures/usr/lib/'+name+'" "$W/root/usr/lib/"\n'
     for relative,data in (resources or {}).items():
         # Limit data fixtures to regular files under the guest's var tree.
-        need(re.fullmatch(r'var/(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+',relative),'Guest resource path')
+        need(re.fullmatch(r'var/(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-][A-Za-z0-9_.-]*',relative),'Guest resource path')
         srcfile=vm/'fixtures/data'/relative
         srcfile.parent.mkdir(parents=True,exist_ok=True)
         srcfile.write_bytes(data)
