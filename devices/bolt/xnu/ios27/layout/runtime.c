@@ -125,6 +125,10 @@ int layout_begin(void) {
 #ifdef LAB_QUEUES
     say("LIBKERNEL queues 4 pending, duplicate and overflow refused, replies 2 then 1 on 2 workers\n");
     say("LIBKERNEL queues 2 waiter disconnects before cancel, 4 Mach events, timer cancellation ordered\n");
+#ifdef LAB_SCHEDULING
+    say("LIBKERNEL scheduling 5 ordered jobs, 2 sync calls, retained target chain released\n");
+    say("LIBKERNEL timers stale delivery suppressed, 3 periodic and 1 delayed fire, cancel drained\n");
+#endif
 #endif
 #endif
 #endif

@@ -33,6 +33,8 @@ On December 14, 2026 two independent builds passed the following boots. Counts c
 
 Each build rejected 1,500 altered transcripts. The interpreters, RAM disks, cache comparisons, summaries and measured log lines matched across builds for each configuration. These results cover virtual hardware.
 
+The [scheduling workload](scheduling.md) extends the two-queue baseline with target chains, priorities, synchronous calls and adjustable timers.
+
 ## Limits
 
 The channel has one submitting thread, four pending reply registrations and two additional serial queues. The caller must keep target queues alive until callbacks drain. The channel still requires queued sends and send barriers to drain before cancellation. The project uses explicit event pumping, default queue attributes, simple messages and a one-shot timer scheduled for the next guest millisecond. It does not implement general queue targeting, priority propagation, arbitrary timer deadlines or all dispatch object types. No Apple framework or SpringBoard code runs from the cache.

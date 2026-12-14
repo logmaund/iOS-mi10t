@@ -2,6 +2,14 @@
 static void dx_push(dispatch_queue_t q,dispatch_continuation_t dc,dispatch_qos_t qos) {
     CHECK(q && !qos && dc->dc_func);
     lock();
+#ifdef LAB_SCHEDULING
+    if(q->managed) {
+        static uint64_t next_ticket;
+        CHECK(q->base.refs && q->base.refs<UINT32_MAX);
+        q->base.refs++;
+        dc->ticket=++next_ticket;
+    }
+#endif
     os_mpsc_push_item(os_mpsc(q,items),dc,do_next);
     CHECK(!pthread_cond_broadcast(&changed));
     unlock();
@@ -9,7 +17,9 @@ static void dx_push(dispatch_queue_t q,dispatch_continuation_t dc,dispatch_qos_t
 
 // Two runtime-owned queues share a two-thread pool. Hold the scheduler lock
 // for selection and bookkeeping only. Client callouts may submit more work.
-#ifdef LAB_QUEUES
+#ifdef LAB_SCHEDULING
+enum { lane_count=7 };
+#elif defined(LAB_QUEUES)
 enum { lane_count=4 };
 #else
 enum { lane_count=2 };
@@ -18,8 +28,14 @@ static struct dispatch_queue_s lanes[lane_count];
 #define serial_q (&lanes[0])
 #define parallel_q (&lanes[1])
 static unsigned shutdown_pool,retired;
+#ifdef LAB_SCHEDULING
+#include "scheduling.h"
+#endif
 static dispatch_continuation_t pick(dispatch_queue_t *selected) {
     for(unsigned i=0;i<lane_count;i++) {
+#ifdef LAB_SCHEDULING
+        if(i==2) return sch_pick(selected);
+#endif
         dispatch_queue_t q=&lanes[i];
 #ifdef LAB_QUEUES
         if(q->suspended) continue;
@@ -55,11 +71,24 @@ static void *execute_items(void *arg) {
         CHECK((dc->dc_flags&DC_FLAG_CONSUME) && (dc->dc_flags&DC_FLAG_ALLOCATED));
         if(dc->dc_flags&DC_FLAG_GROUP_ASYNC) _dispatch_continuation_with_group_invoke(dc);
         else _dispatch_client_callout(dc->dc_ctxt,dc->dc_func);
+#ifdef LAB_SCHEDULING
+        unsigned *completion=dc->completion;
+#endif
         mfm_free(dc);
         lock();
         CHECK(q->active);
         q->active--;
         q->barrier=0;
+#ifdef LAB_SCHEDULING
+        if(q->managed) {
+            for(dispatch_queue_t p=q->target;p;p=p->target) {
+                CHECK(p->active==1);
+                p->active--;
+            }
+            sch_drop(q);
+        }
+        if(completion) *completion=1;
+#endif
         retired++;
         CHECK(!pthread_cond_broadcast(&changed));
     }
@@ -133,6 +162,9 @@ static void dispose_semaphore(dispatch_semaphore_t s) {
 #include "queue_sources.h"
 #endif
 #include "rpc_lab.h"
+#ifdef LAB_SCHEDULING
+#include "scheduling_lab.h"
+#endif
 #endif
 #endif
 #endif
@@ -201,6 +233,9 @@ void run_dispatch(void) {
     run_event_loop();
 #ifdef LAB_RPC
     run_rpc_loop();
+#ifdef LAB_SCHEDULING
+    run_scheduling();
+#endif
 #endif
 #endif
 #endif

@@ -11,6 +11,10 @@ typedef struct dispatch_continuation_s {
     dispatch_function_t dc_func;
     void *dc_ctxt,*dc_data;
     unsigned dc_priority;
+#ifdef LAB_SCHEDULING
+    uint64_t ticket;
+    unsigned *completion;
+#endif
 } *dispatch_continuation_t;
 struct dispatch_object_s { unsigned kind,refs; };
 struct dispatch_queue_s {
@@ -21,6 +25,11 @@ struct dispatch_queue_s {
     unsigned suspended;
     void *context;
     char label[48];
+#ifdef LAB_SCHEDULING
+    dispatch_queue_t target;
+    unsigned rank;
+    bool managed,immutable;
+#endif
 #endif
 };
 typedef struct dispatch_group_s {

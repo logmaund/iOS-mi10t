@@ -2,8 +2,10 @@
 // the owner creates and drains them. Workers run outside the scheduler lock.
 #define MQ_API __attribute__((used,noinline))
 static bool mq_serial(dispatch_queue_t q) {
-    return (q==&lanes[2] || q==&lanes[3]) && q->width==1;
+    for(unsigned i=2;i<lane_count;i++) if(q==lanes+i) return q->width==1;
+    return false;
 }
+#ifndef LAB_SCHEDULING
 MQ_API dispatch_queue_t dispatch_queue_create(const char *label,const void *attr) {
     if(attr) return NULL;
     unsigned n=0;
@@ -21,6 +23,7 @@ MQ_API dispatch_queue_t dispatch_queue_create(const char *label,const void *attr
     unlock();
     return q;
 }
+#endif
 MQ_API const char *dispatch_queue_get_label(dispatch_queue_t q) {
     CHECK(mq_serial(q));
     return q->label;
@@ -60,6 +63,9 @@ typedef struct {
     dispatch_function_t event,cancel;
     dispatch_block_t event_block,cancel_block;
     bool active,registered,canceled,finished,timer_set;
+#ifdef LAB_SCHEDULING
+    uint64_t deadline,period,generation;
+#endif
 } *MQSource;
 
 MQ_API void dispatch_retain(void *object) {
@@ -73,6 +79,13 @@ MQ_API void dispatch_release(void *object) {
     struct dispatch_object_s *o=object;
     lock();
     CHECK(o && o->refs);
+#ifdef LAB_SCHEDULING
+    if(o->kind==D_QUEUE) {
+        sch_drop(object);
+        unlock();
+        return;
+    }
+#endif
     if(!--o->refs) {
         if(o->kind==D_QUEUE) {
             dispatch_queue_t q=object;
@@ -91,6 +104,22 @@ MQ_API void dispatch_release(void *object) {
     }
     unlock();
 }
+#ifdef LAB_SCHEDULING
+MQ_API void dispatch_set_target_queue(void *object,dispatch_queue_t target) {
+    struct dispatch_object_s *o=object;
+    lock();
+    if(o->kind==D_QUEUE) sch_target(object,target);
+    else {
+        MQSource s=object;
+        CHECK(o->kind==mq_source_kind && !s->active && mq_serial(target));
+        CHECK(target->base.refs<UINT32_MAX);
+        target->base.refs++;
+        sch_drop(s->queue);
+        s->queue=target;
+    }
+    unlock();
+}
+#endif
 MQ_API void dispatch_set_context(void *object,void *ctx) {
     struct dispatch_object_s *o=object;
     if(o->kind==D_QUEUE) ((dispatch_queue_t)object)->context=ctx;
@@ -138,19 +167,31 @@ MQ_API void dispatch_source_set_mandatory_cancel_handler(MQSource s,dispatch_blo
     CHECK(!s->active && !s->cancel && !s->cancel_block && work);
     s->cancel_block=Block_copy(work);
 }
+#ifdef LAB_SCHEDULING
+#include "dispatch_timer.h"
+#else
 MQ_API void dispatch_source_set_timer(MQSource s,dispatch_time_t start,uint64_t interval,uint64_t leeway) {
     CHECK(!s->active && s->type==&_dispatch_source_type_timer && start==DISPATCH_TIME_NOW &&
           interval==DISPATCH_TIME_FOREVER && !leeway);
     s->timer_set=true;
 }
+#endif
 MQ_API void dispatch_activate(MQSource s) {
     CHECK(!s->active && (s->event || s->event_block) && (s->cancel || s->cancel_block));
     if(s->type==&_dispatch_source_type_timer) {
         CHECK(s->timer_set);
+#ifdef LAB_SCHEDULING
+        sch_arm(s);
+#else
         // Round an immediate one-shot deadline to one guest millisecond.
         loop_change(&s->loop,1,EVFILT_TIMER,EV_ADD|EV_ONESHOT,0,1);
-    } else loop_change(&s->loop,s->handle,EVFILT_MACHPORT,EV_ADD|EV_DISPATCH,0,0);
-    s->active=s->registered=true;
+        s->registered=true;
+#endif
+    } else {
+        loop_change(&s->loop,s->handle,EVFILT_MACHPORT,EV_ADD|EV_DISPATCH,0,0);
+        s->registered=true;
+    }
+    s->active=true;
 }
 // Only the owner pumps the kqueue. The serial lane orders cancellation
 // after a running handler. Disable before enqueue, rearm only after return.
@@ -160,18 +201,29 @@ static void mq_poll(MQSource s) {
     CHECK(e.filter==s->type->filter);
     if(e.filter==EVFILT_TIMER) {
         CHECK(e.ident==1 && e.data>0);
+#ifdef LAB_SCHEDULING
+        sch_fired(s);
+#else
         s->registered=false;
+#endif
     } else CHECK(e.ident==s->handle && e.data==s->handle);
+#ifdef LAB_SCHEDULING
+    uint64_t generation=s->generation;
+#endif
     dispatch_async(s->queue,^{
         lock();
         bool deliver=!s->canceled;
+#ifdef LAB_SCHEDULING
+        deliver=deliver && s->generation==generation;
+#endif
         unlock();
         if(deliver) {
             if(s->event) s->event(s->context);
             else s->event_block();
         }
         lock();
-        if(s->registered) loop_change(&s->loop,s->handle,EVFILT_MACHPORT,EV_ENABLE,0,0);
+        if(s->registered && s->type==&_dispatch_source_type_mach_recv)
+            loop_change(&s->loop,s->handle,EVFILT_MACHPORT,EV_ENABLE,0,0);
         unlock();
     });
 }

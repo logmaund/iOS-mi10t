@@ -121,7 +121,17 @@ void run_mach_queues(void) {
     t->q[1]=dispatch_queue_create("odd",NULL);
     label[0]='X';
     CHECK(t->q[0] && t->q[1] && dispatch_queue_get_label(t->q[0])[0]=='e');
+#ifdef LAB_SCHEDULING
+    dispatch_queue_t spare[lane_count-4];
+    for(unsigned i=0;i<lane_count-4;i++) {
+        spare[i]=dispatch_queue_create("spare",NULL);
+        CHECK(spare[i]);
+    }
+#endif
     CHECK(!dispatch_queue_create("full",NULL));
+#ifdef LAB_SCHEDULING
+    for(unsigned i=0;i<lane_count-4;i++) dispatch_release(spare[i]);
+#endif
     MQSource rx=dispatch_source_create(&_dispatch_source_type_mach_recv,t->peer,0,t->q[0]);
     CHECK(rx && dispatch_source_get_handle(rx)==t->peer);
     dispatch_set_context(rx,t);
