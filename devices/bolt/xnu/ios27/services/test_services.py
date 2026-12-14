@@ -41,7 +41,7 @@ def transcript():
             'JOB five child exit events matched wait4','fork: child ran it and exited with 0','ARCH finished'])
 
 
-def check(text,name):
+def check_boot(text,name):
     text=text.replace('\r','')
     need('Darwin Kernel Version 12377.121.6:' in text and text.count('a shell on the console')==1
          and text.index('a shell on the console')>text.find('ARCH finished'),'Missing XNU or shell')
@@ -54,13 +54,18 @@ def check(text,name):
         need(text.count('pac: ROUNDTRIP-OK')==1 and 'pac: key check mismatches 0' in text and
              re.search(r'pac: keys made, [1-9a-f][0-9a-f]* pointers signed, [0-9a-f]+ rebased, 0 skipped',text),
              'Experimental kernel')
+
+
+def check(text,name):
+    text=text.replace('\r','')
+    check_boot(text,name)
     rows=[re.sub(r'^fork: child [0-9]+ ','fork: child ',line) for line in text.splitlines()
           if line.startswith(('ARCH ','JOB ','DYN ','fork: '))]
     need(rows==transcript(),(name,rows))
     return RESULT
 
 
-def run(lab,work):
+def run(lab,work,stage=stage,check=check):
     root=stage(lab,work)
     tree=work.parent/'xnu'
     if not (work/'xnu').exists(): (work/'xnu').symlink_to(tree)
