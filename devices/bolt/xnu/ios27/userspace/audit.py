@@ -182,23 +182,53 @@ class Cache:
         need(fo<=off and off+n<=fo+length,'Export bounds '+library)
         return self.read(va+off-fo,n)
 
-    def provider(self,library,name,seen):
+    def route(self,library,name,seen):
         if (library,name) in seen or library not in self.images: return None
         seen.add((library,name))
         deps=self.image(library)['dependencies']
         result=lookup(self.trie(library),name)
         if result:
             ordinal,alias=result
-            if not ordinal: return library
+            if not ordinal: return []
             need(1<=ordinal<=len(deps),'Reexport ordinal')
-            return self.provider(deps[ordinal-1][0],alias or name,seen)
+            child=deps[ordinal-1][0]
+            tail=self.route(child,alias or name,seen)
+            return None if tail is None else [('S',child)]+tail
         for lib,kind in deps:
             if kind=='reexport':
-                found=self.provider(lib,name,seen)
-                if found: return found
+                tail=self.route(lib,name,seen)
+                if tail is not None: return [('L',lib)]+tail
         return None
 
-def site_counts(path):
+
+def bind_sites(data,meta):
+    """Read the ordered import indices and authentication flags for this launchd."""
+    chain=cut(data,*meta['fixups'])
+    start=u32(chain,4)
+    result=[]
+    for desc in meta['chains']:
+        ptr=start+u32(chain,start+4+4*desc['segment'])
+        _,page,fmt,offset,_,pages=struct.unpack('<IHHQIH',cut(chain,ptr,22))
+        need(page==16384 and fmt==12,'Expected ARM64e format 12')
+        for j in range(pages):
+            pos=struct.unpack('<H',cut(chain,ptr+22+2*j,2))[0]
+            if pos==65535: continue
+            while True:
+                need(pos%8==0 and pos<=page-8,'Invalid site location')
+                entry=struct.unpack('<Q',cut(data,offset+j*page+pos,8))[0]
+                if (entry>>62)&1:
+                    index=entry&0xffffff
+                    need(index<meta['import_count'],'Invalid import index')
+                    result.append((index,entry>>63))
+                delta=(entry>>51)&2047
+                if not delta: break
+                pos+=delta*8
+    need(Counter(a for _,a in result)==Counter({0:meta['sites']['bind'],1:meta['sites']['auth-bind']}),
+         'Unexpected bind site counts')
+    return result
+
+
+def site_counts(path,reference=None):
     text=subprocess.check_output(['/usr/bin/dyld_info','-fixups',path],text=True)
     counts=Counter()
     for line in text.splitlines():
@@ -206,8 +236,22 @@ def site_counts(path):
         if len(row)>=5 and row[2].startswith('0x'):
             need(row[3] in ('bind','auth-bind','rebase','auth-rebase'),'Unknown fixup')
             counts[row[3]]+=1
+            if reference is not None and row[3] in ('bind','auth-bind'):
+                reference.append((row[3]=='auth-bind',row[4],'[weak-import]' in row))
     need(counts,'No fixup sites')
     return dict(counts)
+
+def verify_bindings(bindings,rows,reference):
+    # dyld_info abbreviates these 24A446 install names at the first period.
+    labels={row['library']:Path(row['library']).name.split('.')[0] for row in rows}
+    need(len(set(labels.values()))==len(labels),'Ambiguous short library name')
+    need({index for index,_ in bindings}==set(range(len(rows))),'Unused or unknown import')
+    actual=[]
+    for index,auth in bindings:
+        row=rows[index]
+        actual.append((bool(auth),labels[row['library']]+'/'+row['symbol'],row['weak']))
+    need(actual==reference,'Binding sequence disagrees with dyld_info')
+
 
 def audit(lab):
     out=lab/'storage-lab/userspace'
@@ -216,6 +260,7 @@ def audit(lab):
     cache=Cache(folder,reference)
     inventory=json.loads((lab/'ios-inputs/24A446/inspection/inventory.json').read_text())
     report={'cache_images':len(cache.images),'cache_files':len(cache.files),'mappings':len(cache.maps)}
+    reference_sites=[]
     for name,kind in [(DYLD,7),(LAUNCH,2)]:
         file=folder/name
         need(digest(file)==inventory['system']['programs'][name]['sha256'],'Unexpected program '+name)
@@ -224,7 +269,7 @@ def audit(lab):
         need(meta['kind']==kind and meta['interpreter']=='/'+DYLD,'Unexpected interpreter')
         table=imports(content,meta)
         meta['import_count']=len(table)
-        meta["sites"]=site_counts(file)
+        meta["sites"]=site_counts(file,reference_sites if name==LAUNCH else None)
         print(name,meta["sites"])
         report[name]=meta
     direct=[lib for lib,_ in meta['dependencies']]
@@ -247,12 +292,20 @@ def audit(lab):
     rows=[]
     summary=Counter()
     for library,symbol,weak in table:
-        provider=cache.provider(library,symbol,set())
+        route=cache.route(library,symbol,set())
+        provider=None if route is None else (route[-1][1] if route else library)
         result=('weak_absent' if weak else 'unresolved') if not provider else (
             'direct' if provider==library else 'reexport')
         summary[result]+=1
-        rows.append(dict(library=library,symbol=symbol,weak=weak,provider=provider,result=result))
+        rows.append(dict(library=library,symbol=symbol,weak=weak,provider=provider,result=result,route=route))
     report['imports']=rows
+    report['bindings']=bind_sites(content,meta)
+    verify_bindings(report['bindings'],rows,reference_sites)
+    need(all(row['route'] is not None for row in rows),'Incomplete provider routes')
+    patterns=[''.join(step for step,_ in row['route']) or 'D' for row in rows]
+    report['routes']=dict(Counter(patterns))
+    report['bind_routes']=dict(Counter(patterns[i] for i,_ in report['bindings']))
+    print('Import routes',report['routes'],'binding routes',report['bind_routes'])
     report['counts']=dict(summary)
     (out/'audit.json').write_text(json.dumps(report,indent=2)+'\n')
     print('Matched',len(cache.images),'images in',len(cache.files),'files with',len(cache.maps),'mappings')

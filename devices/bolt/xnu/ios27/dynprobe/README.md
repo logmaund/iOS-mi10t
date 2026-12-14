@@ -19,6 +19,22 @@ The [guest interpreter](loader.c) checks the fixture layout, resolves the two im
 
 This interpreter requires a host-generated plan and recognizes only this application and two library builds. Its CRC check detects fixture mix-ups inside the private RAM disk. The host verifies the packaged files separately. This test leaves general dependency resolution, shared-cache loading and Apple service startup open. The phone hardware remains untested for this milestone.
 
+## Three-library test
+
+The [shared-cache inspection](../userspace/README.md#paths-from-launchd-to-providers) found 25 authenticated binding sites in launchd that use two forwarding steps. The optional relay test builds a second executable with the same 212 fields. Both imported symbols name libRelay. The guest follows a [whole-library re-export](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h) to libBridge and checks its individual symbol records for libProbe. The interpreter reads the intermediaries as metadata. Only libProbe supplies code and data to the program.
+
+[relay.py](relay.py) builds the intermediary variants with the Apple linker. The [guest checks](relay.h) require the expected dependency names, command types, symbol spellings and library ordinals in the fixed test layout. Each case keeps a valid leaf library present, including every failure case. The interpreter and executable stay byte-identical within the suite. This is a fixture-specific loader with a host-generated plan. It does not load the Apple shared cache for execution.
+
+| Intermediate libraries | Provider | QEMU max | Cortex-A710 |
+| --- | --- | ---: | ---: |
+| Both re-exports present | Original | 57 | 57 |
+| Both re-exports present | Reordered | 61 | 61 |
+| Ordinary dependency instead of a whole-library re-export | Original | 120 | 120 |
+| Named data re-export missing | Original | 121 | 121 |
+| libBridge absent | Original | 122 | 122 |
+
+The three failure codes are expected early stops before binding. Every guest returned to its shell. The separate cache reader and this executable test use different XNU builds.
+
 ## Reproduce on the development Mac
 
 Use the [ARM64e kernel build and matrix reference](../pac-kernel/README.md), the existing [iOS inspection inputs](../userspace/README.md), and the local Apple and LLVM toolchains. From this directory run the two commands below. The test starts the pair of QEMU models concurrently per case. The existing guest root builder emits Mac SDK warnings while cross-compiling.
@@ -29,6 +45,10 @@ lab="$HOME/.local/share/bolt-xnu"
 py="$lab/.venv/bin/python"
 "$py" -Bu test.py "$lab"
 "$py" -B controls.py "$lab"
+"$py" -Bu test.py --relay "$lab"
+"$py" -B controls.py --relay "$lab"
 ```
 
 The private output directory is storage-lab/pac-kernel/dynprobe/full. It contains summary.log, eight serial logs, the generated layout and the fixture images. [controls.py](controls.py) checks the files in each of the four packaged disks, verifies each original report and rejects 84 altered reports. Rebuilding the prior static test with the shared RAM disk helper reproduced its original SHA-256.
+
+The relay suite saves its separate summary and ten serial logs in storage-lab/pac-kernel/relay/full. The five packaged images passed verification and 122 altered reports were rejected.

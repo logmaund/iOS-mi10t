@@ -30,11 +30,28 @@ def main(lab):
         reject(audit.imports,altered,header)
     reject(audit.lookup,b'\x80','_test')
     reject(audit.lookup,b'\0\1bad','_test')
-    for marker in ['DSC begin','DSC end','DSC direct 103','DSC sites /mnt/usr/lib/dyld','3006449947074960934']:
+    for marker in ['DSC begin','DSC end','DSC direct 103','DSC sites /mnt/usr/lib/dyld','3006449947074960934',str(check.ROUTE_DIGEST)]:
         reject(check.verify,log.replace(marker,'changed'),report,guest=True)
+    reference=[]
+    audit.site_counts(dev/'inspect'/audit.LAUNCH,reference)
+    audit.verify_bindings(report['bindings'],report['imports'],reference)
+    reject(audit.verify_bindings,report['bindings'],report['imports'],reference[:-1])
+    reject(audit.verify_bindings,report['bindings'],report['imports'],reference[::-1])
+    first=report['bindings'][0]
+    for changed in [[705,first[1]],[first[0],1-first[1]],[(first[0]+1)%705,first[1]]]:
+        report['bindings'][0]=changed
+        reject(check.verify,log,report,guest=True)
+    report['bindings'][0]=first
+    route=next(row['route'] for row in report['imports'] if len(row['route'])==2)
+    original=route[0]
+    for changed in [['S',original[1]],['L','wrong-library']]:
+        route[0]=changed
+        reject(check.verify,log,report,guest=True)
+    route[0]=original
+    check.verify(log,report,guest=True)
     report['imports'][0]['provider']='different'
     reject(check.verify,log,report,guest=True)
-    print('PASS 13 controls for headers, imports, exports, guest log and provider changes')
+    print('PASS 21 controls for metadata, guest logs, binding routes and providers')
 
 if __name__=='__main__':
     os.umask(0o077)

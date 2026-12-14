@@ -15,9 +15,27 @@ def fingerprint(rows):
                 h=((h^c)*1099511628211)&((1<<64)-1)
     return h
 
+ROUTE_DIGEST=8703350795840793667
+
+def binding_fingerprint(report):
+    h=14695981039346656037
+    for index,auth in report['bindings']:
+        need(0<=index<len(report['imports']) and auth in (0,1),'Binding entry')
+        route=report['imports'][index]['route']
+        data=index.to_bytes(2,'little')+bytes([auth])
+        data+=''.join(step for step,_ in route).encode()+b'\0'
+        for _,library in route:
+            data+=library.encode()+b'\0'
+        for c in data:
+            h=((h^c)*1099511628211)&((1<<64)-1)
+    return h
+
+
 def verify(text,report,guest=False):
     expected=fingerprint(report['imports'])
     need(expected==3006449947074960934,'Unexpected provider list')
+    paths=binding_fingerprint(report)
+    need(paths==ROUTE_DIGEST and len(report['bindings'])==1024,'Unexpected binding routes')
     prefix='/mnt/' if guest else ''
     def sites(name):
         counts=report[name]['sites']
@@ -26,7 +44,7 @@ def verify(text,report,guest=False):
     lines=['DSC begin','DSC 78 files 103 mappings',sites(audit.DYLD),sites(audit.LAUNCH),
            'DSC dyld and launchd headers OK',
            'DSC closure 56 weak edges outside 1','DSC direct 103 reexport 602',
-           'DSC ordered digest '+str(expected),'DSC end']
+           'DSC ordered digest '+str(expected),'DSC binding routes 1024 digest '+str(paths),'DSC end']
     actual=[s for s in text.splitlines() if s.startswith('DSC ')]
     need(actual==lines,'Resolver mismatch: '+repr(actual))
 
@@ -44,7 +62,7 @@ def main(lab):
     print('PASS Mac resolver')
     bootcheck.test(out,'userspace',probe=here/'resolver.c')
     verify((out/'stick-userspace.log').read_text(errors='replace'),report,guest=True)
-    print('PASS XNU and host agree on 705 imports')
+    print('PASS XNU and host agree on 705 imports and 1024 binding routes')
 
 if __name__=='__main__':
     os.umask(0o077)

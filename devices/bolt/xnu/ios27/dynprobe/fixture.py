@@ -21,7 +21,7 @@ SYSTEM=('/usr/lib/libSystem.B.dylib','load')
 PROBE='/usr/lib/libProbe.dylib'
 
 
-def plan(tools,out,profiles):
+def plan(tools,out,profiles,dependency):
     def symbols(path):
         text=subprocess.check_output([tools/'llvm-nm','-n',path],text=True)
         return {name:int(value,16) for value,name in re.findall(r'^([0-9a-fA-F]+) [TtSs] (_\w+)$',text,re.M)}
@@ -29,9 +29,9 @@ def plan(tools,out,profiles):
     data=app.read_bytes()
     info=macho(data)
     need(info['kind']==2 and info['entry']=='LC_MAIN' and info['interpreter']=='/usr/lib/dyld','Executable')
-    need(info['dependencies']==[SYSTEM,(PROBE,'load')],'Application dependencies')
+    need(info['dependencies']==[SYSTEM,(dependency,'load')],'Application dependencies')
     need(info['fixups']==(49152,112),'App chain layout')
-    need(sorted(imports(data,info))==[(PROBE,'_bolt_bias',False),(PROBE,'_bolt_value',False)],'Imports')
+    need(sorted(imports(data,info))==[(dependency,'_bolt_bias',False),(dependency,'_bolt_value',False)],'Imports')
     need(compare(app)==basic+profiles,'Required authenticated slots')
     syms=symbols(app)
     base=syms['__mh_execute_header']
@@ -75,7 +75,7 @@ def plan(tools,out,profiles):
     (out/'plan.h').write_text(header)
 
 
-def build(lab,out):
+def build(lab,out,*,via_relay=False):
     out.mkdir(parents=True,exist_ok=True)
     tools=lab/'bin'
     def call(*args):
@@ -98,9 +98,14 @@ def build(lab,out):
     (out/'assign.inc').write_text(''.join(
         f'slots->slot{i}={sources[p[:2]]};\n' for i,p in enumerate(profiles)))
     cc(here/'app.c','app.o','-I',out)
-    call(*ld,'-L.','-lSystem','app.o','libProbe2.dylib','-o','app')
-    plan(tools,out,profiles)
-    cc(here/'loader.c','loader.o','-I',out,'-I',lab/'hakios/tools/qemu-init')
+    target,dependency,flags=['libProbe2.dylib'],PROBE,[]
+    if via_relay:
+        import relay
+        target=relay.link(out,here,cc,ld,call,SYSTEM,PROBE)
+        dependency,flags=relay.RELAY,['-DRELAY_TEST']
+    call(*ld,'-L.','-lSystem','app.o',*target,'-o','app')
+    plan(tools,out,profiles,dependency)
+    cc(here/'loader.c','loader.o','-I',out,'-I',lab/'hakios/tools/qemu-init',*flags)
     call(*ld,'-dylinker','-e','_start','loader.o','-o','dyld')
     loader=(out/'dyld').read_bytes()
     meta=macho(loader)

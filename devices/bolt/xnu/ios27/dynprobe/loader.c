@@ -36,6 +36,10 @@ static int matches(const Byte *p,const Byte *end,const char *s) {
     return 0;
 }
 
+#ifdef RELAY_TEST
+#include "relay.h"
+#endif
+
 static unsigned resolve(const Byte *app,const Byte *lib,uint64_t slot,const char *symbol) {
     unsigned index=slot&0xffffff;
     if(index>=2 || slot>>62!=3) return 0;
@@ -69,6 +73,10 @@ static int run_test(Byte *app) {
     const uint64_t *chain=(const uint64_t *)(app+TABLE_OFFSET);
     for(unsigned i=0;i<sizeof(Table)/8;i++) if(chain[i]!=expected[i]) return BAD_TABLE;
     REPORT("DYN format 12 verified");
+#ifdef RELAY_TEST
+    int error=check_route();
+    if(error) return error;
+#endif
     long fd=syscall6(SYS_open,(long)"/usr/lib/libProbe.dylib",0,0,0,0,0);
     if(fd<0) return NO_FILE;
     long length=syscall6(SEEK,fd,0,2,0,0,0);

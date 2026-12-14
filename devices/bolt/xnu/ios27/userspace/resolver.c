@@ -140,6 +140,9 @@ static int find_lib(const char *path) {
 }
 // Count the kinds of sites without modifying any page. This profile has
 // a single chain per nonempty 16 KiB page and format 12 in both files.
+struct binding { W index,auth; };
+static struct binding bindings[1024];
+static W bound;
 static W half(const U *p) { return (W)p[0] | (W)p[1]<<8; }
 static int sites(const char *path,W size) {
     W start=word(fixups+4),limit=word(fixups+8),counts[4]={0,0,0,0};
@@ -161,7 +164,11 @@ static int sites(const char *path,W size) {
                 MUST(off<=sizeof(head)-8 && !(off&7));
                 Q entry=wide(head+off);
                 counts[entry>>62]++;
-                if((entry>>62)&1) MUST((entry&0xffffff)<word(fixups+16));
+                if((entry>>62)&1) {
+                    W index=entry&0xffffff;
+                    MUST(index<word(fixups+16) && bound<1024);
+                    bindings[bound++]=(struct binding){index,entry>>63};
+                }
                 W delta=(entry>>51)&2047;
                 if(!delta) break;
                 off+=8*delta;
@@ -248,7 +255,9 @@ static int uleb(const U *bytes,W size,W *p,W *value) {
 }
 
 // Resolve names only, following explicit aliases and whole-library reexports.
-static int provider(int id,const char *name,W depth) {
+struct route { char steps[33]; int targets[32]; };
+static struct route routes[705];
+static int provider(int id,const char *name,W depth,struct route *route) {
     MUST(depth<32 && id>0 && (W)id<used);
     struct library *lib=libs+id;
     const U *bytes=lib->exports;
@@ -261,12 +270,17 @@ static int provider(int id,const char *name,W depth) {
             if(!term) break;
             W flags,end=pos+term;
             MUST(uleb(bytes,end,&pos,&flags));
-            if(!(flags&8)) return id;
+            if(!(flags&8)) {
+                route->steps[depth]=0;
+                return id;
+            }
             W ordinal;
             MUST(uleb(bytes,end,&pos,&ordinal) && ordinal && ordinal<=lib->count);
             const char *alias=str_at(bytes,end,pos);
             MUST(alias);
-            return provider(lib->dep[ordinal-1],*alias?alias:name,depth+1);
+            route->steps[depth]='S';
+            route->targets[depth]=lib->dep[ordinal-1];
+            return provider(lib->dep[ordinal-1],*alias?alias:name,depth+1,route);
         }
         pos+=term;
         MUST(pos<size);
@@ -288,7 +302,9 @@ static int provider(int id,const char *name,W depth) {
         if(!found) break;
     }
     for(W j=0;j<lib->count;j++) if(lib->mode[j]==0x8000001f) {
-        int found=provider(lib->dep[j],name,depth+1);
+        route->steps[depth]='L';
+        route->targets[depth]=lib->dep[j];
+        int found=provider(lib->dep[j],name,depth+1,route);
         if(found || failure) return found;
     }
     return 0;
@@ -315,13 +331,26 @@ static int resolve_all(void) {
         int lib=libs[0].dep[ordinal-1];
         const char *name=str_at(fixups,total,symbols+(info>>9));
         MUST(name && lib);
-        int result=provider(lib,name,0);
+        int result=provider(lib,name,0,routes+i);
         MUST(result && !failure);
         if(result==lib) direct++;
         record(libs[lib].name); record(name); record(libs[result].name); record(info&256?"weak":"strong");
     }
     say("DSC direct "); say_number(direct); say(" reexport "); say_number(705-direct); say("\n");
-    say("DSC ordered digest "); say_number(hash); say("\nDSC end\n");
+    say("DSC ordered digest "); say_number(hash); say("\n");
+    MUST(bound==1024);
+    hash=14695981039346656037ULL;
+    for(W i=0;i<bound;i++) {
+        struct binding b=bindings[i];
+        MUST(b.index<705);
+        const struct route *route=routes+b.index;
+        hash=(hash^(b.index&255))*1099511628211ULL;
+        hash=(hash^(b.index>>8))*1099511628211ULL;
+        hash=(hash^b.auth)*1099511628211ULL;
+        record(route->steps);
+        for(W j=0;route->steps[j];j++) record(libs[route->targets[j]].name);
+    }
+    say("DSC binding routes "); say_number(bound); say(" digest "); say_number(hash); say("\nDSC end\n");
     return 1;
 }
 void check_userspace(void) {

@@ -1,19 +1,29 @@
 """One executable and one interpreter, changing only the library on each RAM disk."""
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
-import os, re, shutil, sys
+import argparse, os, re, shutil, sys
 from fixture import build as compile_fixture, here, need
 sys.path[:0]=[str(here.parent/'arm64e'),str(here.parent/'pac-kernel')]
 from run import build_root
 from build import digest, kernel
 from experiment import boot, package, CPUS
 
-cases={'base':('libProbe2.dylib',57),'changed':('libProbe4.dylib',61),
-       'missing':(None,111),'wrong':('libProbe6.dylib',114)}
+def scenarios(via_relay):
+    if via_relay:
+        import relay
+        return relay.scenarios()
+    return {'base':({'libProbe.dylib':'libProbe2.dylib'},57,[]),
+            'changed':({'libProbe.dylib':'libProbe4.dylib'},61,[]),
+            'missing':({},111,[]),
+            'wrong':({'libProbe.dylib':'libProbe6.dylib'},114,[])}
 
 
-def check(text,label):
-    code=cases[label][1]
+def paths(work,via_relay):
+    return (work/'relay/full','relay212-') if via_relay else (work/'dynprobe/full','dyn212-')
+
+
+def check(text,label,via_relay=False):
+    _,code,steps=scenarios(via_relay)[label]
     text=text.replace('\r','')
     need('Darwin Kernel Version 12377.121.6:' in text and text.count('a shell on the console')==1
          and text.index('a shell on the console')>text.find('ARCH finished'),'Missing guest shell')
@@ -25,7 +35,7 @@ def check(text,label):
     need(len(signed)==1 and int(signed[0][0],16)>0 and int(signed[0][1],16)==0,'Kernel pointer checks')
     rows=[re.sub(r'^fork: child \d+ ','fork: child ',line) for line in text.splitlines()
           if line.startswith(('ARCH ','DYN ','fork: '))]
-    expected=['ARCH probe','DYN format 12 verified']
+    expected=['ARCH probe','DYN format 12 verified',*steps]
     if code in (57,61):
         expected.append('DYN resolved original' if label=='base' else 'DYN resolved reordered')
         expected.append('DYN 10 binds 202 rebases read-only')
@@ -34,32 +44,35 @@ def check(text,label):
     return code
 
 
-def run(lab,labels):
+def run(lab,labels,via_relay):
     work=lab/'storage-lab/pac-kernel'
-    out=work/'dynprobe/full'
+    out,prefix=paths(work,via_relay)
+    cases=scenarios(via_relay)
+    labels=labels or list(cases)
+    need(all(label in cases for label in labels),'Unknown test case')
     need(digest(work/'xnu'/kernel)==digest(work/'matrix/bolt.macho'),'Expected tested ARM64e kernel')
-    compile_fixture(lab,out)
+    compile_fixture(lab,out,via_relay=via_relay)
     def stage(bindir,call):
         shutil.copy2(out/'app',bindir/'probe')
-    hashes={name:digest(out/name) for name in ('app','dyld','libProbe2.dylib','libProbe4.dylib','libProbe6.dylib')}
+    providers=sorted({name for files,_,_ in cases.values() for name in files.values()})
+    hashes={name:digest(out/name) for name in ['app','dyld',*providers]}
     results=[f'{key} SHA-256 {value}' for key,value in hashes.items()]
     for label in labels:
-        lib,_=cases[label]
-        files={'dyld':out/'dyld'}
-        if lib:
-            files['libProbe.dylib']=out/lib
+        libraries=cases[label][0]
+        files={'dyld':out/'dyld',**{dst:out/name for dst,name in libraries.items()}}
         root=build_root(lab,out/label,['probe'],stage,libraries=files)
         for name,value in hashes.items():
             need(digest(out/name)==value,'Changed build '+name)
-        for name in ('libProbe2.dylib','libProbe4.dylib','libProbe6.dylib'):
-            need(root.read_bytes().count((out/name).read_bytes())==int(lib==name),'Wrong library on disk')
-        efi=package(lab,work,'dyn212-'+label,root)
+        contents=root.read_bytes()
+        for name in providers:
+            need(contents.count((out/name).read_bytes())==int(name in libraries.values()),'Wrong library on disk')
+        efi=package(lab,work,prefix+label,root)
         before=digest(efi)
         results.append(f'{label} EFI SHA-256 {before}')
         def exercise(cpu):
             need(digest(efi)==before,'EFI changed')
             log=out/(label+'-'+cpu+'.log')
-            observed=check(boot(lab,efi,cpu,log),label)
+            observed=check(boot(lab,efi,cpu,log),label,via_relay)
             return f'PASS {label} {cpu} exit {observed}'
         with ThreadPoolExecutor(max_workers=2) as pool:
             for result in pool.map(exercise,CPUS):
@@ -71,4 +84,9 @@ def run(lab,labels):
 
 if __name__=='__main__':
     os.umask(0o077)
-    run(Path(sys.argv[1]).resolve(),sys.argv[2:] or cases)
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--relay',action='store_true')
+    parser.add_argument('lab',type=Path)
+    parser.add_argument('cases',nargs='*')
+    args=parser.parse_args()
+    run(args.lab.resolve(),args.cases,args.relay)

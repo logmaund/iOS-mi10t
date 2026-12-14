@@ -17,7 +17,23 @@ The test reads Apple binaries as data. It never maps them for execution, applies
 | launchd | 1,058 | 115 | 389 | 909 | 2,471 |
 | Combined | 2,236 | 115 | 1,046 | 909 | 4,306 |
 
-Both files use 16 KiB pages and chained pointer format 12. The [current test linker](../../usb-log/multi/linker.c) rejects LC_DYLD_CHAINED_FIXUPS and supports only the project's small classic binding test. These files need real runtime mapping, authenticated pointer support, initialization and kernel service compatibility before execution. The [follow-up interpreter experiment](../chains/README.md) runs project-owned plain ARM64 fixtures with chained imports and re-exports in QEMU. The format 12 ARM64e work remains open.
+Both files use 16 KiB pages and chained pointer format 12. The [current test linker](../../usb-log/multi/linker.c) rejects LC_DYLD_CHAINED_FIXUPS and supports only the project's small classic binding test. These files need real runtime mapping, authenticated pointer support, initialization and kernel service compatibility before execution. The [follow-up interpreter experiment](../chains/README.md) runs project-owned plain ARM64 fixtures with chained imports and re-exports in QEMU. The [ARM64e experiment](../dynprobe/README.md) runs a fixed format 12 test with project-built libraries in a separate VM.
+
+## Paths from launchd to providers
+
+The Mac matched every binding in file order against a fresh dyld_info report, including the library, symbol, weak flag and authentication flag. Separate Python and C readers traced all 705 import records through the shared cache to 31 providers. The C reader also ran under the storage test kernel using read-only APFS mounts. An import can appear at several binding sites.
+
+| Path | Imports | Ordinary sites | Authenticated sites | Total sites |
+| --- | ---: | ---: | ---: | ---: |
+| Direct | 103 | 62 | 159 | 221 |
+| Whole library re-export | 581 | 53 | 721 | 774 |
+| Named symbol re-export | 4 | 0 | 4 | 4 |
+| Whole library then named symbol | 17 | 0 | 25 | 25 |
+| Total | 705 | 115 | 909 | 1,024 |
+
+The second FNV-1a checksum was 8703350795840793667 on the Mac and in the guest. It covers each site's little-endian two-byte import index, one authentication byte, a zero-terminated path string and each destination library name terminated by zero. The path uses L for an entire library, S for a named symbol and the empty string for a direct lookup. The summary labels direct lookups D. This checks routing and import identities. It leaves runtime mapping, address adjustment and execution untested.
+
+The [three-library test](../dynprobe/README.md#three-library-test) exercises the two-step pattern with project-owned symbols.
 
 ## Reproduce on the Mac
 
@@ -36,7 +52,7 @@ py="$lab/.venv/bin/python"
 
 [check.py](check.py) compiles [resolver.c](resolver.c) twice. The Mac version reads staged files. The guest version reads through XNU system calls and the three read-only APFS mounts on a disposable clone of the virtual USB disk. Both feed each requested library, symbol, provider and weak/strong flag in order into FNV-1a. Each field ends with a zero byte. The expected 64-bit value is 3006449947074960934. This checksum detects discrepancies and is separate from the SHA-256 verification of input files.
 
-The resolver is deliberately specific to this profile. The test requires the cache UUID, file counts, exact ordered result and fixup totals. The 13 controls exercise metadata parsing and detection of missing or changed results.
+The resolver is deliberately specific to this profile. The test requires the cache UUID, file counts, exact ordered result and fixup totals. The 21 controls cover metadata, site order, intermediate libraries, provider changes and incomplete logs.
 
 The private output files relative to the lab are storage-lab/userspace/audit.json, storage-lab/userspace/host.log and storage-lab/stick-userspace.log. The four counts on each DSC sites line use the order of the four fixup columns above. The QEMU harness ends the guest after the final marker.
 
