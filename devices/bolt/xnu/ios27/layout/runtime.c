@@ -67,6 +67,13 @@ static int defaults_setup(void) {
     }
     MUST(lab_user_setup(fields));
 #endif
+#ifdef LAB_IO
+    for(W i=0;i<sizeof(io_ranges)/sizeof(io_ranges[0]);i++) {
+        const Q *row=io_ranges[i];
+        const U *bytes=view_at(row[0],row[1]);
+        MUST(bytes && mix(FNV_SEED,bytes,row[1])==row[2]);
+    }
+#endif
     const char *domain=field_string(PREF_DOMAIN,128),*key=field_string(PREF_KEY,128);
     const char *name=field_string(PREF_NAME,128),*attr=field_string(PREF_ATTR,128);
     const U *offset=view_at(PREF_OFFSET,4),*boolean=view_at(PREF_BOOLEAN,8);

@@ -284,4 +284,7 @@ void run_threads(void) {
 
 #ifdef APPLE_DISPATCH
 #include "dispatch_lab.h"
+#ifdef LAB_IO
+#include "launch_queue.h"
+#endif
 #endif

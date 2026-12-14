@@ -105,7 +105,12 @@ def assembly(values,parts=None):
     def emit(words,calls,data):
         lines=[f'.long {w:#x}' for w in words]
         for i,target in calls.items():
-            lines[i]=('bl ' if words[i]>>31 else 'b ')+target
+            if target=='_lab_io_cold':
+                lines[i]='cbnz w0, '+target
+            elif target=='_lab_io_release':
+                lines[i]='.globl _lab_io_resume\n_lab_io_resume:\nbl '+target
+            else:
+                lines[i]=('bl ' if words[i]>>31 else 'b ')+target
         for i,(symbol,reg,load) in data.items():
             lines[i]=f'adrp x{reg}, {symbol}@PAGE'
             if load in ('read_byte','write_byte','mark_byte'):
@@ -137,9 +142,15 @@ def assembly(values,parts=None):
         if '_lab_is_multi' in parts:
             for reg in (19,20):
                 extra+=f'.globl _lab_mode_release{reg}\n_lab_mode_release{reg}:\nmov x0, x{reg}\nb _lab_mode_release\n'
+        if '_lab_setup_entry' in parts:
+            for kind in ('queue','io'):
+                extra+=f'.globl _lab_{kind}_release\n_lab_{kind}_release:\nmov x0, x19\nb _lab_{kind}_drop\n'
         extra+='.globl _lab_release_x1\n_lab_release_x1:\nmov x0, x1\nb _objc_release\n'
     landing=''
-    if parts and '_lab_is_multi' in parts:
+    if parts and '_lab_setup_entry' in parts:
+        # Both paths meet here. Track the actual submission separately from w20.
+        landing='adrp x8, _lab_submitted@PAGE\nldr w5, [x8, _lab_submitted@PAGEOFF]\nmov w6, w20\n'
+    elif parts and '_lab_is_multi' in parts:
         # CBZ at index 97 lands at 114. Stop the fallthrough after trace 104.
         landing="""mov w5, #1
 b 1f
@@ -231,7 +242,11 @@ def verify_binary(lab,binary,values,parts=None):
         def validate(actual):
             for i,word in enumerate(actual):
                 pc=a+i*4
-                if i in calls:
+                if calls.get(i)=='_lab_io_cold':
+                    delta=(word>>5)&0x7ffff
+                    need(word&0xff00001f==0x35000000 and pc+4*((delta^0x40000)-0x40000)==symbols[calls[i]],
+                         'Policy error branch')
+                elif i in calls:
                     need(word>>26==words[i]>>26 and branch(pc,word)==symbols[calls[i]],'Call binding')
                 elif i in refs:
                     sym,reg,load=refs[i]
@@ -264,8 +279,16 @@ def verify_binary(lab,binary,values,parts=None):
     if parts:
         for label,spec in parts.items(): check(label,*spec)
         if '_lab_is_multi' in parts:
-            landing=struct.unpack('<11I',section('_lab_sb_stop',44))
-            need(landing==(0x52800025,0x14000009,*([0]*7),0x52800005,0x2a1403e6),'User branch landing')
+            if '_lab_setup_entry' in parts:
+                x,y,z=struct.unpack('<3I',section('_lab_sb_stop',12))
+                need(x&0x9f00001f==0x90000008 and y&0xffc003ff==0xb9400105 and z==0x2a1403e6 and
+                     page(symbols['_lab_sb_stop'],x)+4*(y>>10&4095)==symbols['_lab_submitted'] and
+                     symbols['_lab_io_resume']==symbols['_lab_sb_prefix']+125*4,'I/O landing')
+                from io_model import FORMAT
+                need(section('_lab_io_format',len(FORMAT)+1)==FORMAT.encode()+b'\0','Error format')
+            else:
+                landing=struct.unpack('<11I',section('_lab_sb_stop',44))
+                need(landing==(0x52800025,0x14000009,*([0]*7),0x52800005,0x2a1403e6),'User branch landing')
             for sym,value in [('_lab_startup_name',b'SB_STARTUP'),('_lab_startup_format',b' enableTelemetry=YES '),
                               ('_lab_init_name',b'init')]:
                 need(section(sym,len(value)+1)==value+b'\0','UserManagement literal '+sym)
@@ -377,4 +400,27 @@ def next_messages(lab,work,report):
                  'Multi-user continuation '+symbol)
             queued.append(dict(symbol=symbol,executed=False))
         result['next_multi_user_calls']=queued
+    if 'io' in report:
+        result['user_manager'].update(single_stop=126,multi_stop=126)
+        result['process_io']=result.pop('next_single_user_call')
+        result['process_io'].update(executed=True,arguments=[9,0,1],scope='guest process')
+        result['multi_user_calls']=result.pop('next_multi_user_calls')
+        for item in result['multi_user_calls']: item.update(executed=True,provider='project queue bindings')
+        result['setup_assistant']=dict(symbol='_BYSetupAssistantPrepareLaunchSentinel',executed=False)
+        # Check argument setup separately from the branch destinations.
+        words=struct.unpack('<7I',cache.read(entry+126*4,28))
+        need((words[0],words[1],words[3],words[5])==(0xa9007fff,0x528001a0,0x52800140,0x52800020),
+             'SQLite argument setup')
+        support='/System/Library/PrivateFrameworks/AppSupport.framework/AppSupport'
+        sequence=[]
+        for index,image,symbol,args in [
+                (128,'/usr/lib/libsqlite3.dylib','_sqlite3_config',[13,0,0]),
+                (130,support,'_CPSqliteSetDefaultPageCacheSize',[10]),
+                (132,support,'_CPSqliteSetDefaultSharedCacheModeEnabledState',[1])]:
+            call=words[index-126]
+            need(call>>26==37 and resolve(cache,entry+index*4,call)==export(cache,image,symbol),
+                 'SQLite continuation '+symbol)
+            sequence.append(dict(image=image,symbol=symbol,arguments=args,executed=False))
+        result['next_call']=sequence[0]
+        result['following_calls']=sequence[1:]
     return result

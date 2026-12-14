@@ -86,6 +86,10 @@ int lab_pool_checkpoint(void *pool,uintptr_t guard,int argc,const char **argv
 #ifdef LAB_DEFAULTS
     REQUIRE(lab_defaults_result(stops,value));
 #ifdef LAB_USERS
+#ifdef LAB_IO
+    extern int lab_io_result(unsigned,unsigned);
+    REQUIRE(lab_io_result(stops,multi));
+#endif
     REQUIRE(lab_user_result(stops,branch,multi));
 #endif
 #ifdef LAB_PRIORITY
@@ -155,6 +159,10 @@ int lab_entry_test(void) {
         REQUIRE(lab_defaults_begin(i));
 #ifdef LAB_USERS
         REQUIRE(lab_user_begin(i));
+#ifdef LAB_IO
+        extern int lab_io_begin(unsigned);
+        REQUIRE(lab_io_begin(i));
+#endif
 #endif
 #endif
         enabled=i==0;
@@ -179,7 +187,9 @@ int lab_entry_test(void) {
 }
 void lab_entry_report(void) {
 #ifdef LAB_DEFAULTS
-#ifdef LAB_USERS
+#ifdef LAB_IO
+    say("LIBKERNEL SB defaults 126 instructions, ");
+#elif defined(LAB_USERS)
     say("LIBKERNEL SB defaults 105");
     say(" instructions, ");
 #elif defined(LAB_PRIORITY)
@@ -197,6 +207,10 @@ void lab_entry_report(void) {
     lab_priority_report();
 #ifdef LAB_USERS
     lab_user_report();
+#ifdef LAB_IO
+    extern void lab_io_report(void);
+    lab_io_report();
+#endif
 #endif
 #endif
 #else

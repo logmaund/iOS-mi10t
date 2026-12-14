@@ -2,6 +2,39 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Launch queue and process I/O policy
+
+The paired `--sb-io` test extends the relocated `_SBSystemAppMain` prefix from 105 to 126 instructions. Both paths reach the same checkpoint before SQLite configuration. Branches skip different parts of the prefix. This is still a client in the project interpreter. It does not launch the SpringBoard UI.
+
+* The [cache reader](io_model.py) checks 11 code ranges from build 24A446, resolves direct calls, authenticated import stubs and two global block descriptors, and locates the original once token. The guest checks the source ranges in its read-only mappings. ARM64e keeps frame authentication. The baseline build substitutes ordinary returns and no-ops for paired frame instructions.
+* The single-user cases skip the queue. Both multi-user cases ask for queue 25 with zero flags. The [queue adapter](libkernel/libs/launch_queue.h) maps only this request to the project's parallel queue. It uses compiled blocks, dispatch and fresh guest pthreads. It does not reproduce system QoS scheduling. The main thread waits for each worker to publish its Mach port before joining it at the checkpoint. The test verifies retirement, stack reclamation and queue ownership.
+* The two callbacks run linked copies of the launch block entry and `_SBPrepareLaunchSentinelIfNecessary`. The first takes the slow path through dispatch once and the second observes the completed token. The inner callback runs the first four instructions with a matching return sequence. Its call to `_BYSetupAssistantPrepareLaunchSentinel` lands on a local counter. Setup Assistant itself never runs.
+* Both paths use the linked libsystem_kernel wrappers for `setiopolicy_np(9, 0, 1)` and policy readback. The [syscall adapter](libkernel/libs/io_lab.c) passes the request to guest XNU. The process lacks permission to enable writes under low-space conditions. Each request returned `EPERM`. The original error path assembled an 18-byte log payload. A local sink checked the format, errno and message. Policy readbacks matched the initial value. The test neither fills a disk nor changes the system image.
+
+### Paired results
+
+Each row counts startup passes across two builds. Each boot ran three clients with four user-mode fixtures each. Profiles shared the same kernel and RAM disk within each pair.
+
+| Build | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across 16 QEMU boots, 48 clients checked 192 denied policy requests, 96 worker callbacks and 48 calls to the Setup Assistant boundary. Both builds matched on interpreters, RAM disks, catalogs and runtime records. Host checks rejected 1,124 altered words and 3,084 altered transcripts per build.
+
+From the fork root with the [paired inputs](../../../../paired-qemu.md), run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-io
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-io
+```
+
+The paired runner includes this workload in `--startup`. Private results stay under `storage-lab/pac-kernel/apple-sb-io`. The host resolves the next main-thread call to `_sqlite3_config` at instruction offset 128. The two calls after it set the default page-cache size and shared-cache mode through AppSupport. The test stops before all three calls.
+
 ## Startup signpost and user mode
 
 The paired `--sb-users` test runs the second logging call and the first user-mode decision in `_SBSystemAppMain` from build 24A446. The relocated prefix contains 105 instructions. The original conditional branch at index 97 jumps to index 114 on the single-user path. The multi-user path runs an extra trace through index 104. Two project checkpoints record which path ran and return to the harness. The original SpringBoard process and UI have yet to launch.
@@ -44,7 +77,7 @@ suite=devices/bolt/xnu/ios27/layout
 "$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-users
 ```
 
-The paired runner includes this test in `--startup`. Private outputs stay under `storage-lab/pac-kernel/apple-sb-users`. On the single-user path the host resolves the next call to `_setiopolicy_np`. The multi-user path first calls `_dispatch_get_global_queue` and `_dispatch_async`. These continuations have only been resolved statically.
+The paired runner includes this test in `--startup`. Private outputs stay under `storage-lab/pac-kernel/apple-sb-users`. On the single-user path the host resolves the next call to `_setiopolicy_np`. The multi-user path first calls `_dispatch_get_global_queue` and `_dispatch_async`. The [next workload](#launch-queue-and-process-io-policy) exercises those continuations.
 
 ## UI thread priority in guest XNU
 
