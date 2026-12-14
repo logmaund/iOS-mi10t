@@ -7,7 +7,13 @@ static void **weak_slot;
 static unsigned refs,loads,releases,nil_reads,deallocations,updates,errors;
 static int final_value;
 static long final_id;
-static unsigned mutex,batches[2];
+static unsigned mutex;
+#ifdef CLEANUP_TEST
+#include "cleanup_rounds.h"
+static void during_dealloc(void);
+#else
+static unsigned batches[2];
+#endif
 
 static void lock_shared(void) {
     unsigned free=0;
@@ -30,7 +36,11 @@ void *class_createInstance(ClassRecord *cls,unsigned long extra) {
 }
 void *objc_storeWeak(void **slot,void *object) {
     lock_shared();
+#ifdef CLEANUP_TEST
+    if((weak_slot && (weak_slot!=slot || *slot)) || !object || object!=live) errors++;
+#else
     if(weak_slot || !object || object!=live) errors++;
+#endif
     else { weak_slot=slot; *slot=object; }
     unlock_shared();
     return object;
@@ -49,6 +59,9 @@ void note_dealloc(void *ptr,int value) {
     final_id=syscall6(self_id,0,0,0,0,0,0);
     final_value=value;
     deallocations++;
+#ifdef CLEANUP_TEST
+    during_dealloc();
+#endif
 }
 void objc_release(void *object) {
     if(!object) return;
@@ -98,6 +111,9 @@ static int send_instance_super(const Super *s,const char *cmd,int arg) {
     return invoke(lookup(child->parent,cmd),s->receiver,cmd,arg);
 }
 
+#ifdef CLEANUP_TEST
+#include "cleanup_runtime.h"
+#else
 // Neither participant can run more than one 64-update batch ahead.
 int sync_batch(unsigned role,unsigned batch) {
     publish(&batches[role],batch);
@@ -136,3 +152,4 @@ int collect_worker(int result) {
     return result;
 }
 static int run_objects(void) { return exercise_threads(child); }
+#endif

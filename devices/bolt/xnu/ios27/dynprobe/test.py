@@ -9,6 +9,9 @@ from build import digest, kernel
 from experiment import boot, package, CPUS
 
 def scenarios(suite):
+    if suite=='cleanup':
+        import class_probe
+        return class_probe.cleanup_scenarios()
     if suite=='tls':
         import class_probe
         return class_probe.tls_scenarios()
@@ -37,6 +40,7 @@ def scenarios(suite):
 
 
 def paths(work,suite):
+    if suite=='cleanup': return work/'cleanup/full','cleanup212-'
     if suite=='tls': return work/'tls/full','tls212-'
     if suite=='threads': return work/'threads/full','threads212-'
     if suite=='pools': return work/'pools/full','pools212-'
@@ -59,8 +63,15 @@ def check(text,label,suite=None):
     need(len(signed)==1 and int(signed[0][0],16)>0 and int(signed[0][1],16)==0,'Kernel pointer checks')
     rows=[re.sub(r'^fork: child \d+ ','fork: child ',line) for line in text.splitlines()
           if line.startswith(('ARCH ','DYN ','fork: '))]
+    if suite=='cleanup' and label=='race':
+        counts=[re.fullmatch(r'DYN unordered promoted ([0-9]{3}) nil ([0-9]{3})',row) for row in rows]
+        indices=[i for i,match in enumerate(counts) if match]
+        need(len(indices)==1,'Expected one pair of weak load counts')
+        index=indices[0]
+        need(sum(map(int,counts[index].groups()))==128,'Unbalanced weak loads')
+        rows[index]='DYN 128 unordered weak loads and final releases'
     expected=['ARCH probe','DYN format 12 verified',*steps]
-    if suite not in ('startup','objc','objects','pools','threads','tls') and code in (57,61):
+    if suite not in ('startup','objc','objects','pools','threads','tls','cleanup') and code in (57,61):
         expected.append('DYN resolved original' if label=='base' else 'DYN resolved reordered')
         expected.append('DYN 10 binds 202 rebases read-only')
     expected.extend([f'fork: child ran it and exited with {code}','ARCH finished'])
@@ -76,7 +87,8 @@ def run(lab,labels,suite):
     need(all(label in cases for label in labels),'Unknown test case')
     need(digest(work/'xnu'/kernel)==digest(work/'matrix/bolt.macho'),'Expected tested ARM64e kernel')
     compile_fixture(lab,out,via_relay=suite=='relay',initializers=suite=='startup',classes=suite=='objc',
-                    objects=suite=='objects',pools=suite=='pools',threads=suite=='threads',tls=suite=='tls')
+                    objects=suite=='objects',pools=suite=='pools',threads=suite=='threads',tls=suite=='tls',
+                    cleanup=suite=='cleanup')
     def stage(bindir,call):
         shutil.copy2(out/'app',bindir/'probe')
     providers=sorted({name for files,_,_ in cases.values() for name in files.values()})
@@ -111,7 +123,7 @@ if __name__=='__main__':
     os.umask(0o077)
     parser=argparse.ArgumentParser()
     modes=parser.add_mutually_exclusive_group()
-    for mode in ('relay','startup','objc','objects','pools','threads','tls'):
+    for mode in ('relay','startup','objc','objects','pools','threads','tls','cleanup'):
         modes.add_argument('--'+mode,action='store_const',dest='suite',const=mode)
     parser.add_argument('lab',type=Path)
     parser.add_argument('cases',nargs='*')

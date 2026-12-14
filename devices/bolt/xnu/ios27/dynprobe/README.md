@@ -154,6 +154,25 @@ All five cases returned the expected exit code 57 and reached the shell on both 
 
 The resolver supports this one descriptor and these two threads. Cleanup is explicit on ordinary returns. The test does not cover thread cancellation, exceptions, automatic TLS destructors, dynamic library unloading or simultaneous multicore execution. Only project classes and runtime functions execute in this test. The iOS inputs remain read-only on the Mac.
 
+## Thread exit, TLS destructors and the last strong reference
+
+The [C++ client](exit_storage.cpp) accesses two function-local `thread_local` objects twice on each thread. Clang emits two object descriptors, two initialization guards and calls to `_tlv_atexit`. The [fixture runtime](cleanup_runtime.h) accepts two registrations per thread. It checks [reverse destruction order](https://eel.is/c++draft/basic.start.term), the thread ID and a per-thread value, then clears the entire block including the callback pointers.
+
+The [worker entry](worker.h) handles cleanup when its function returns, including an early return. The inner destructor drops a pending strong reference. Once both callbacks finish, the worker publishes its result and asks XNU to reclaim the 80 KiB stack allocation during termination. The main thread checks that the same read/write permission request that succeeded before creation now returns `ENOMEM` on each of the five pages. The main thread's callbacks run at the fixture boundary before the result goes back to the interpreter.
+
+The [ARC client](cleanup_client.m) reads one shared weak slot while the worker releases its owner. The [shared runtime](thread_runtime.h) serializes [weak promotion](https://clang.llvm.org/docs/AutomaticReferenceCounting.html) and the final reference transition under one lock. It clears the slot before invoking `dealloc` outside the lock. Each round checks the instance value, final thread ID, one destruction, a subsequent nil read, and exact reference counts before reusing the slot.
+
+| Case | Rounds per boot | Required outcome |
+| --- | ---: | --- |
+| promote | 128 | The reader keeps the object callable after the worker releases it, then destroys it |
+| release | 128 | The worker pauses inside dealloc until the reader sees nil |
+| race | 128 | The last arrival at the barrier alternates. Either operation may win once both are ready |
+| early | 1 | The worker returns early, its TLS destructor releases the object, and the reader sees nil during dealloc |
+
+All four cases returned 57 and reached the XNU shell on both QEMU max and Cortex-A710. Two more boots of the unchanged race image per CPU brought the total to 12. Across six unordered runs, one weak load acquired the object and 767 returned nil. The forced cases exercised each outcome 256 times, plus two early returns. The checker rejected 288 altered reports and ten changes to copies of the TLS descriptors or template. Logs and hashes are in `storage-lab/pac-kernel/cleanup/full` in the private lab.
+
+The worker uses a fixed stack and two TLS registrations for one project library. The main thread returns to the interpreter. The fixture does not handle arbitrary thread counts, cancellation, exceptions or destructor registration during teardown. The guest reports one processor, so these runs exercise interleaved threads. Neither a phone nor Apple's iOS user libraries participate.
+
 ## Reproduce on the development Mac
 
 Use the [ARM64e kernel build and matrix reference](../pac-kernel/README.md), the existing [iOS inspection inputs](../userspace/README.md), and the local Apple and LLVM toolchains. From this directory run the commands below. The test starts the pair of QEMU models concurrently per case. The existing guest root builder emits Mac SDK warnings while cross-compiling.
@@ -178,6 +197,8 @@ py="$lab/.venv/bin/python"
 "$py" -B controls.py --threads "$lab"
 "$py" -Bu test.py --tls "$lab"
 "$py" -B controls.py --tls "$lab"
+"$py" -Bu test.py --cleanup "$lab"
+"$py" -B controls.py --cleanup "$lab"
 ```
 
 The private output directory is storage-lab/pac-kernel/dynprobe/full. It contains summary.log, eight serial logs, the generated layout and the fixture images. [controls.py](controls.py) checks the files in each of the four packaged disks, verifies each original report and rejects 84 altered reports. Rebuilding the prior static test with the shared RAM disk helper reproduced its original SHA-256.

@@ -4,21 +4,23 @@ from profiles import compare, decode, imports, macho, need
 from audit import cut, string, u32
 
 LIB='/usr/lib/libObjProbe.dylib'
+CLEANUP_BUILDS=[('Promote',2,0),('Release',2,1),('Race',2,2),('Early',2,3)]
 TLS_BUILDS=[('Main',2,0),('Worker',2,1),('Race',2,2),('Foreign',2,3),('Early',2,4)]
 THREAD_BUILDS=[('Worker',2,0),('Main',2,1),('Race',2,2),('Short',2,3)]
 POOL_BUILDS=[('Base',2,0),('Changed',4,0),('Held',2,3),('Early',2,4)]
 OBJECT_BUILDS=[('Base',2,0),('Changed',4,0),('Declined',2,1),('Held',2,2)]
 BUILDS=[('Base',2,0),('Changed',4,0),('BadLoad',2,1)]
 
-VARIANTS={'objc':BUILDS,'objects':OBJECT_BUILDS,'pools':POOL_BUILDS,'threads':THREAD_BUILDS,'tls':TLS_BUILDS}
+VARIANTS={'objc':BUILDS,'objects':OBJECT_BUILDS,'pools':POOL_BUILDS,'threads':THREAD_BUILDS,'tls':TLS_BUILDS,'cleanup':CLEANUP_BUILDS}
 
 
 def compile_flags(suite):
     need(suite in VARIANTS,'Unknown class suite')
     flags=[] if suite=='objc' else ['-DOBJECT_TEST']
     if suite=='pools': flags.append('-DPOOL_TEST')
-    if suite in ('threads','tls'): flags.append('-DTHREAD_TEST')
+    if suite in ('threads','tls','cleanup'): flags.append('-DTHREAD_TEST')
     if suite=='tls': flags.append('-DTLS_TEST')
+    if suite=='cleanup': flags.append('-DCLEANUP_TEST')
     return flags
 
 
@@ -37,8 +39,10 @@ def check_inventory(lab):
 
 def inspect(path,tools,system,suite):
     objects=suite!='objc'
-    tls=suite=='tls'
-    destructor=suite in ('pools','threads','tls')
+    cleanup=suite=='cleanup'
+    tls=suite in ('tls','cleanup')
+    descriptors={0x100a0+24*i:off for i,off in enumerate((0,16,8,17) if cleanup else (0,))} if tls else {}
+    destructor=suite in ('pools','threads','tls','cleanup')
     data=path.read_bytes()
     meta=macho(data)
     need(meta['kind']==6 and meta['id']==LIB and meta['dependencies']==[system] and
@@ -62,25 +66,32 @@ def inspect(path,tools,system,suite):
                 kind=0x13 if name==b'__thread_vars' else 0x11
                 need(u32(row,64)&0xff==kind and u32(row,48)==start and start+n<=fileoff+length,
                      'Darwin TLS section type or file extent')
+            if cleanup and name==b'__thread_bss':
+                need((u32(row,64)&0xff)==0x12,'TLS zero fill')
             sections[name]=(start,n)
     need(sections[b'__objc_classlist']==(32768,16) and sections[b'__objc_nlclslist']==(32784,16)
          and sections[b'__objc_classrefs']==(81920,16) and sections[b'__objc_superrefs']==(81936,16 if objects else 8)
          and sections[b'__objc_data']==(65536,160),'Class section layout')
     text,size=sections[b'__text']
     need(text==16384 and size<=16384,'Code extent')
-    need(len(compare(path))==(16 if tls else 15 if objects else 13),'Authenticated metadata')
+    need(len(compare(path))==(15+len(descriptors) if objects else 13),'Authenticated metadata')
     auth=decode(data)
     symbols=subprocess.check_output([tools/'llvm-nm','-n',path],text=True)
     entry=int(re.search(r'^([0-9a-f]+) t _run_probe$',symbols,re.M)[1],16)
     need(text<=entry<=text+size-4 and entry%4==0,'Class test entry')
     if tls:
-        need(sections[b'__thread_vars']==(0x100a0,24) and sections[b'__thread_data']==(0x100b8,112),
+        template=struct.pack('<4I',1,0,2,0) if cleanup else struct.pack('<I',0x504f4f4c)+bytes(108)
+        start=0x100a0+24*len(descriptors)
+        need(sections[b'__thread_vars']==(0x100a0,start-0x100a0) and
+             sections[b'__thread_data']==(start,len(template)) and
+             (not cleanup or sections[b'__thread_bss']==(start+16,2)),
              'Darwin TLV descriptor and template')
-        need(cut(data,0x100a8,16)==bytes(16) and
-             cut(data,0x100b8,112)==struct.pack('<I',0x504f4f4c)+bytes(108),'TLS initial values')
+        need(all(cut(data,site+8,16)==struct.pack('<QQ',0,offset) for site,offset in descriptors.items())
+             and cut(data,start,len(template))==template,'TLS initial values')
         resolver=int(re.search(r'^([0-9a-f]+) t __tlv_bootstrap$',symbols,re.M)[1],16)
         need(text<=resolver<=text+size-4 and not resolver%4,'TLS resolver')
-        need(auth.get(0x100a0)==(('rebase','IA',0,0),resolver,False),'TLS resolver reference')
+        need(all(auth.get(site)==(('rebase','IA',0,0),resolver,False) for site in descriptors),
+             'TLS resolver reference')
     listing=subprocess.check_output(['/usr/bin/dyld_info','-fixups','-objc',path],text=True)
     records={}
     common,length=sections[b'__common']
@@ -92,7 +103,7 @@ def inspect(path,tools,system,suite):
         if kind=='auth-rebase':
             (_,key,ad,tag),expected,weak=auth.pop(site)
             need(not weak and target==expected,'Metadata target')
-            if tls and site==0x100a0:
+            if site in descriptors:
                 need((key,ad,tag,target)==('IA',0,0,resolver),'TLS resolver policy')
             else:
                 need(key=='DA' and ad==1 and tag in (0xc310,0x6ae1,0xb5ab,0x61f8),'Metadata policy')
@@ -100,7 +111,7 @@ def inspect(path,tools,system,suite):
             need(raw>>62==0 and raw&((1<<51)-1)==target,'Plain rebase')
         need(16384<=target<common+length,'Fixture target')
         records[site]=(target,tag,raw)
-    need(len(records)==(43 if tls else 42 if destructor else 41 if objects else 31) and not auth,'Fixup count')
+    need(len(records)==(42+len(descriptors) if destructor else 41 if objects else 31) and not auth,'Fixup count')
 
     def ref(site): return records[site][0]
     def relative(site): return site+struct.unpack_from('<i',data,site)[0]
@@ -136,7 +147,15 @@ def inspect(path,tools,system,suite):
             need(f'0x{imp:08X}  {kind}[{name} {selector}]' in listing,'Method disagreement')
     disassembly=subprocess.check_output([tools/'llvm-objdump','-d',path],text=True)
     calls_expected=[('_objc_msgSend',3),('_objc_msgSendSuper2',2 if objects else 1)]
-    if tls:
+    if cleanup:
+        for name in ('outer','inner'):
+            body=disassembly.split(f'<__ZL12{name}_recordv>:',1)[1].split('\n\n',1)[0]
+            need(body.count('blraaz')==4 and '<__tlv_atexit>' in body,'Thread-local guard and registration')
+        calls_expected.extend([('_class_createInstance',1),('_participate',1),('_touch_records',2),
+                               ('__tlv_atexit',2),('_on_exit_record',1),('_finish_thread',2),
+                               ('_queue_final',1),('_check_round',1),('_announce',7),
+                               ('_objc_storeWeak',1),('_objc_loadWeakRetained',2),('_objc_storeStrong',5)])
+    elif tls:
         accessor=disassembly.split('<_current_pools>:',1)[1].split('\n\n',1)[0]
         need('blraaz' in accessor,'Expected authenticated TLV call')
         calls_expected.extend([('_class_createInstance',2),('_participate',2),('_pool_stage',2),
@@ -165,17 +184,21 @@ def link(lab,out,here,cc,ld,call,system,suite):
     flags=['-fvisibility=hidden','-I',lab/'hakios/tools/qemu-init',*compile_flags(suite)]
     arc=[]
     if suite!='objc':
-        unit={'objects':'lifetime.m','pools':'pools.m','threads':'thread_client.m','tls':'tls_client.m'}[suite]
+        unit={'objects':'lifetime.m','pools':'pools.m','threads':'thread_client.m','tls':'tls_client.m','cleanup':'cleanup_client.m'}[suite]
         options=[] if suite=='objects' else ['-fno-exceptions','-fno-objc-exceptions']
         cc(here/unit,'lifetime.o',*flags,'-O0','-fobjc-arc',*options)
         arc=['lifetime.o']
         if suite=='tls':
             cc(here/'tls_storage.c','tls_storage.o',*flags)
             arc.append('tls_storage.o')
+        if suite=='cleanup':
+            cc(here/'exit_storage.cpp','exit_storage.o',*flags,'-std=c++17','-fno-rtti','-fno-exceptions')
+            arc.append('exit_storage.o')
         reloc=subprocess.check_output([lab/'bin/llvm-objdump','-r',out/'lifetime.o'],text=True)
         refs={'objects':[('_objc_retain',1),('_objc_msgSend',7)],
               'pools':[('_objc_release',10),('_objc_msgSend',8)],
               'threads':[('_objc_release',2),('_objc_msgSend',2)],
+              'cleanup':[('_objc_release',1),('_objc_msgSend',2)],
               'tls':[('_objc_release',7),('_objc_msgSend',6)]}[suite]
         for symbol,count in refs:
             need(len(re.findall('ARM64_RELOC_GOT_LOAD_PAGE21 +'+symbol+'$',reloc,re.M))==count,
@@ -196,7 +219,7 @@ def link(lab,out,here,cc,ld,call,system,suite):
     need(len(set(builds))==len(builds),'Identical class fixtures')
     entry,records=layout
     lines=[f'#define CLASS_ENTRY {entry}u','static const ClassBuild class_builds[]={']
-    if suite=='tls':
+    if suite in ('tls','cleanup'):
         lines.insert(0,f'#define TLS_ENTRY {records[0x100a0][0]}u')
     lines.extend(f'    {{{size}u,{crc}u}},' for size,crc in builds)
     lines+=['};','static const ClassSlot class_slots[]={']
@@ -282,3 +305,19 @@ def tls_scenarios():
             'race':case('Race','unordered pool drains'),
             'foreign':case('Foreign','both foreign pool tokens rejected'),
             'early':case('Early','worker returned early main pools intact')}
+
+
+def cleanup_scenarios():
+    start=['DYN resolved original','DYN 46 cleanup rebases','DYN two classes registered',
+           'DYN Root +load','DYN Child +load','DYN override super and inheritance',
+           'DYN four C++ TLS destructors in reverse order on owning threads',
+           'DYN worker deferred release and two cleared TLS blocks',
+           'DYN worker stack reclaimed five pages']
+    end=['DYN one destruction per object and balanced references','DYN 10 binds 202 rebases read-only']
+    def case(name,event):
+        return ({'libProbe.dylib':'libProbe2.dylib','libObjProbe.dylib':'Obj'+name+'.dylib'},
+                57,start+['DYN '+event]+end)
+    return {'promote':case('Promote','128 promotions survived owner release'),
+            'release':case('Release','128 nil loads inside dealloc'),
+            'race':case('Race','128 unordered weak loads and final releases'),
+            'early':case('Early','early return released last owner and reader saw nil')}

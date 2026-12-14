@@ -28,9 +28,13 @@ static int exercise_objc(Byte *app) {
     if(syscall6(PROTECT,addr+2*PAGE,4*PAGE,3,0,0,0)) return 135;
     for(unsigned i=0;i<sizeof(class_slots)/sizeof(*class_slots);i++) {
         const ClassSlot *slot=class_slots+i;
-#ifdef TLS_TEST
-        if(slot->site==0x100a0) {
-            // The sole TLV descriptor belongs to the compiled project accessor.
+#if defined(TLS_TEST) || defined(CLEANUP_TEST)
+        if(slot->site==0x100a0
+#ifdef CLEANUP_TEST
+           || slot->site==0x100b8 || slot->site==0x100d0 || slot->site==0x100e8
+#endif
+        ) {
+            // Only the compiler-generated descriptors in this fixture.
             if(slot->target!=TLS_ENTRY || slot->tag) return 131;
             typedef void *(*Resolver)(const unsigned char *);
             *(Resolver *)(base+slot->site)=(Resolver)ptrauth_sign_unauthenticated(
@@ -49,7 +53,9 @@ static int exercise_objc(Byte *app) {
     }
     if(syscall6(PROTECT,addr+2*PAGE,3*PAGE,1,0,0,0) ||
        syscall6(PROTECT,addr+PAGE,PAGE,5,0,0,0)) return 135;
-#ifdef TLS_TEST
+#ifdef CLEANUP_TEST
+    REPORT("DYN 46 cleanup rebases");
+#elif defined(TLS_TEST)
     REPORT("DYN 43 TLS rebases");
 #elif defined(THREAD_TEST)
     REPORT("DYN 42 thread rebases");
