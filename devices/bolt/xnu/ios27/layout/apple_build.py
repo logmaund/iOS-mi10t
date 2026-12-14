@@ -143,7 +143,7 @@ def cache_reference(cache,audit):
     return dict(images=queue,metadata=meta,provider=kernel,exports=names)
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -211,6 +211,9 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
                 subprocess.run(['/usr/bin/clang',*common,*flags,'-c',here/'libs'/unit,'-o',obj],
                                cwd=out,check=True)
                 objects.append(obj)
+        if runloop:
+            if not mainqueue: raise ValueError('Event loop needs the main queue')
+            opts.append('-DAPPLE_RUNLOOP')
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
@@ -218,6 +221,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
             obj=unit.stem+'.o'
             flags=['-DLAB_MALLOC'] if unit.name=='arena.c' else []
             if blocks and unit==pthread: flags.append('-fblocks')
+            if runloop and unit==pthread: flags.extend(('-Xclang','-fsmall-block-descriptors'))
             # Apple Clang supports the allocator's four-argument __ptrauth.
             subprocess.run(['/usr/bin/clang',*opts,'-Werror','-I',here/'libs','-I',staged,
                             *flags,'-c',unit,'-o',obj],cwd=out,check=True)
@@ -233,7 +237,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -296,6 +300,13 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
             if imports!=expected|registers:
                 raise ValueError(('Unexpected ARC interface',imports^(expected|registers)))
             required.update(imports|{'_submit_events','_objc_retain'})
+        if runloop:
+            required.add('_run_event_loop')
+            table=subprocess.check_output([lab/'bin/llvm-nm','-g','--format=posix',out/'lifecycle.o'],
+                                          text=True)
+            entries={tuple(row.split()[:2]) for row in table.splitlines() if row}
+            if not {('_run_event_loop','T'),('__NSConcreteStackBlock','U')}<=entries:
+                raise ValueError('Missing event loop or stack block in lifecycle object')
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():

@@ -26,7 +26,8 @@ def main():
                    ('layout','test_layout.py'))
     for folder,runner in selected:
         suite=ios/folder
-        modes=((),('--reuse',),('--libkernel',),('--callbacks',),('--libraries',),('--threads',),('--sync',),('--dispatch',),('--blocks',),('--mainqueue',)) if folder=='layout' else ((),)
+        modes=((),('--reuse',),('--libkernel',),('--callbacks',),('--libraries',),
+               ('--threads',),('--sync',),('--dispatch',),('--blocks',),('--mainqueue',),('--runloop',)) if folder=='layout' else ((),)
         for flags in modes:
             if not args.verify_only:
                 subprocess.run([sys.executable,'-Bu',suite/runner,lab,*flags],cwd=suite,check=True)

@@ -118,6 +118,9 @@ static void dispose_semaphore(dispatch_semaphore_t s) {
 #include "blocks_lab.h"
 #ifdef APPLE_MAINQUEUE
 #include "main_lab.h"
+#ifdef APPLE_RUNLOOP
+#include "runloop.h"
+#endif
 #endif
 #endif
 void run_dispatch(void) {
@@ -180,6 +183,9 @@ void run_dispatch(void) {
     run_blocks();
 #ifdef APPLE_MAINQUEUE
     run_main_queue();
+#ifdef APPLE_RUNLOOP
+    run_event_loop();
+#endif
 #endif
     lock();
 #endif

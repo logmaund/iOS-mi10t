@@ -27,6 +27,8 @@ The client, register helpers, lifecycle and closure objects, linked interpreter,
 
 [The main queue](main_lab.h) uses the existing source-built Apple dispatch and Blocks functions, a project FIFO consumer and bounded XNU condition waits. These single-vCPU tests deliberately order the releases. They cover a controlled event loop with two wake cycles. They do not exercise multicore races, arbitrary Objective-C signatures, Apple's prebuilt Objective-C runtime, Core Foundation event sources, UIKit, SpringBoard or phone hardware. The iOS cache remains read-only.
 
+The [event loop test](runloop.md) adds XNU timers, Mach port readiness and worker signals.
+
 ## Reproduction
 
 Use the [paired lab](../../../../../../paired-qemu.md) with the [Blocks dependencies](blocks.md#reproduction). From the local fork root run

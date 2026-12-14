@@ -22,6 +22,22 @@ void finish_pump(void) {
     CHECK(pthread_self()==initial && main_running && !pump_done);
     pump_done=1;
 }
+// Called with the scheduler lock held. Client work may submit new items.
+static void run_main_block(dispatch_queue_t q) {
+    CHECK(pthread_self()==initial && !main_running);
+    CHECK(!os_mpsc_looks_empty(os_mpsc(q,items)) && !q->active);
+    dispatch_continuation_t dc=os_mpsc_get_head(os_mpsc(q,items));
+    os_mpsc_pop_head(os_mpsc(q,items),dc,do_next);
+    CHECK(dc->dc_flags==(DC_FLAG_CONSUME|DC_FLAG_ALLOCATED|DC_FLAG_BLOCK));
+    q->active=1;
+    unlock();
+    main_running=1;
+    _dispatch_client_callout(dc->dc_ctxt,dc->dc_func);
+    main_running=0;
+    mfm_free(dc);
+    lock();
+    q->active=0;
+}
 static void pump_events(dispatch_queue_t q,Counter *peer) {
     CHECK(pthread_self()==initial && !main_running);
     lock();
@@ -42,18 +58,7 @@ static void pump_events(dispatch_queue_t q,Counter *peer) {
             publish(&pump_waiting,2);
             while(os_mpsc_looks_empty(os_mpsc(q,items))) wait_for(&changed);
         }
-        CHECK(!os_mpsc_looks_empty(os_mpsc(q,items)) && !q->active);
-        dispatch_continuation_t dc=os_mpsc_get_head(os_mpsc(q,items));
-        os_mpsc_pop_head(os_mpsc(q,items),dc,do_next);
-        CHECK(dc->dc_flags==(DC_FLAG_CONSUME|DC_FLAG_ALLOCATED|DC_FLAG_BLOCK));
-        q->active=1;
-        unlock();
-        main_running=1;
-        _dispatch_client_callout(dc->dc_ctxt,dc->dc_func);
-        main_running=0;
-        mfm_free(dc);
-        lock();
-        q->active=0;
+        run_main_block(q);
     }
     while(retired<38) wait_for(&changed);
     CHECK(retired==38 && pump_waiting==2);

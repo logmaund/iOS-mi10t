@@ -103,6 +103,10 @@ int layout_begin(void) {
 #ifdef APPLE_MAINQUEUE
     say("LIBKERNEL ARC 1 live weak load, 2 zeroed captures, 2 final releases\n");
     say("LIBKERNEL main queue 2 wakeups, 4 FIFO callbacks, 2 direct and 1 inherited calls, 2 nil sends\n");
+#ifdef APPLE_RUNLOOP
+    say("LIBKERNEL kqueue 2 one-shot timers, 1 cancellation, 2 Mach messages across disable and rearm\n");
+    say("LIBKERNEL run loop 1 worker signal, 5 events, 6 main blocks disposed, sources drained\n");
+#endif
 #endif
 #endif
 #endif
