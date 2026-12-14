@@ -29,7 +29,14 @@ static Counter *observed;
 
 #ifdef LAB_DEFAULTS
 #ifdef LAB_USERS
+#ifdef LAB_LANGUAGE
+enum { passes=4, handoffs=5, expected_objects=16 };
+extern int lab_language_begin(unsigned),lab_language_result(unsigned);
+extern int lab_language_drained(void),lab_language_finish(void);
+extern void lab_language_report(void);
+#else
 enum { passes=4, handoffs=5, expected_objects=6 };
+#endif
 extern int lab_user_begin(unsigned),lab_user_result(unsigned,unsigned,unsigned);
 extern int lab_user_drained(void),lab_user_finish(void);
 extern void lab_user_report(void);
@@ -92,6 +99,9 @@ int lab_pool_checkpoint(void *pool,uintptr_t guard,int argc,const char **argv
 #ifdef LAB_SQLITE
     extern int lab_sql_result(unsigned);
     REQUIRE(lab_sql_result(stops));
+#ifdef LAB_LANGUAGE
+    REQUIRE(lab_language_result(stops));
+#endif
 #endif
 #endif
     REQUIRE(lab_user_result(stops,branch,multi));
@@ -115,6 +125,9 @@ int lab_pool_checkpoint(void *pool,uintptr_t guard,int argc,const char **argv
     REQUIRE(lab_defaults_drained());
 #ifdef LAB_USERS
     REQUIRE(lab_user_drained());
+#ifdef LAB_LANGUAGE
+    REQUIRE(lab_language_drained());
+#endif
 #endif
 #endif
     REQUIRE(lab_retain_count(observed)==2);
@@ -169,6 +182,9 @@ int lab_entry_test(void) {
 #ifdef LAB_SQLITE
         extern int lab_sql_begin(unsigned);
         REQUIRE(lab_sql_begin(i));
+#ifdef LAB_LANGUAGE
+        REQUIRE(lab_language_begin(i));
+#endif
 #endif
 #endif
 #endif
@@ -185,6 +201,9 @@ int lab_entry_test(void) {
     REQUIRE(lab_defaults_finish());
 #ifdef LAB_USERS
     REQUIRE(lab_user_finish());
+#ifdef LAB_LANGUAGE
+    REQUIRE(lab_language_finish());
+#endif
 #endif
 #endif
     objc_release(lab_log_value);
@@ -195,7 +214,9 @@ int lab_entry_test(void) {
 }
 void lab_entry_report(void) {
 #ifdef LAB_DEFAULTS
-#ifdef LAB_SQLITE
+#ifdef LAB_LANGUAGE
+    say("LIBKERNEL SB defaults 152 instructions, ");
+#elif defined(LAB_SQLITE)
     say("LIBKERNEL SB defaults 133 instructions, ");
 #elif defined(LAB_IO)
     say("LIBKERNEL SB defaults 126 instructions, ");
@@ -223,6 +244,9 @@ void lab_entry_report(void) {
 #ifdef LAB_SQLITE
     extern void lab_sql_summary(void);
     lab_sql_summary();
+#ifdef LAB_LANGUAGE
+    lab_language_report();
+#endif
 #endif
 #endif
 #endif

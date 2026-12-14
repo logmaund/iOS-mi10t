@@ -100,6 +100,14 @@ DATA={12:('_lab_guard_cell',8,8),25:('_lab_image_header',0,None),
 LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 
 
+# Some language routines reuse one ADRP across multiple byte loads or stores.
+# Each tuple identifies a word relative to that ADRP, its instruction and opcode.
+BYTE_REFS={
+    'center_flags':[(i,'ldrb w8',0x39400008) for i in (1,3,6)],
+    'busy':[(1,'ldrb w8',0x39400008),(35,'strb w8',0x39000008)],
+}
+
+
 def assembly(values,parts=None):
     info,launcher,main,helper,header=values
     def emit(words,calls,data):
@@ -113,6 +121,13 @@ def assembly(values,parts=None):
                 lines[i]=('bl ' if words[i]>>31 else 'b ')+target
         for i,(symbol,reg,load) in data.items():
             lines[i]=f'adrp x{reg}, {symbol}@PAGE'
+            if load in BYTE_REFS:
+                for delta,op,_ in BYTE_REFS[load]:
+                    lines[i+delta]=f'{op}, [x{reg}, {symbol}@PAGEOFF]'
+                continue
+            if load=='store_arg64':
+                lines[i+1]=f'str x0, [x{reg}, {symbol}@PAGEOFF]'
+                continue
             if load in ('read_byte','write_byte','mark_byte'):
                 pos=i+2 if load=='mark_byte' else i+1
                 op={'read_byte':'ldrb w0','write_byte':'strb w0','mark_byte':'strb w9'}[load]
@@ -128,9 +143,10 @@ def assembly(values,parts=None):
             if load=='flags':
                 lines[i+1]=f'ldr d0, [x{reg}, {symbol}@PAGEOFF]'
                 continue
-            if load=='replace':
+            if load in ('replace','replace9'):
+                dest=9 if load=='replace9' else 1
                 lines[i+2]=f'str x0, [x{reg}, {symbol}@PAGEOFF]'
-                load=1
+                load=dest
             lines[i+1]=(f'add x{reg}, x{reg}, {symbol}@PAGEOFF' if load is None else
                         f'ldr x{load}, [x{reg}, {symbol}@PAGEOFF]')
         return '\n'.join(lines)
@@ -149,6 +165,11 @@ def assembly(values,parts=None):
         if '_lab_setup_entry' in parts:
             for kind in ('queue','io'):
                 extra+=f'.globl _lab_{kind}_release\n_lab_{kind}_release:\nmov x0, x19\nb _lab_{kind}_drop\n'
+        if '_lab_language_invoke' in parts:
+            extra+='.globl _lab_release_x9\n_lab_release_x9:\nmov x0, x9\nb _objc_release\n'
+            for flag,suffix in enumerate(('same','changed')):
+                symbol='_lab_languages_'+suffix
+                extra+=f'.globl {symbol}\n{symbol}:\nmov x0, x19\nmov w1, #{flag}\nb _lab_lang_decision\n'
         extra+='.globl _lab_release_x1\n_lab_release_x1:\nmov x0, x1\nb _objc_release\n'
     landing=''
     if parts and '_lab_setup_entry' in parts:
@@ -243,6 +264,8 @@ def verify_binary(lab,binary,values,parts=None):
     def check(name,words,calls,refs):
         a=symbols[name]
         raw=section(name,4*len(words))
+        byte_words={i+d for i,(_,_,load) in refs.items() if load in BYTE_REFS
+                    for d,_,_ in BYTE_REFS[load]}
         def validate(actual):
             for i,word in enumerate(actual):
                 pc=a+i*4
@@ -256,6 +279,12 @@ def verify_binary(lab,binary,values,parts=None):
                     sym,reg,load=refs[i]
                     op=actual[i+1]
                     need((word&0x9f00001f)==(0x90000000|reg),'Page register')
+                    if load in BYTE_REFS:
+                        for delta,_,base in BYTE_REFS[load]:
+                            op=actual[i+delta]
+                            need(op&~(4095<<10)==base|reg<<5 and
+                                 page(pc,word)+(op>>10&4095)==symbols[sym],'Language flag reference')
+                        continue
                     if load in ('read_byte','write_byte','mark_byte'):
                         if load=='mark_byte':
                             need(op==words[i+1],'Ephemeral flag value')
@@ -265,14 +294,15 @@ def verify_binary(lab,binary,values,parts=None):
                     elif load=='store_arg': base=0xb9000000|reg<<5
                     elif load=='offset': base=0xb9800000|reg<<5|reg
                     elif load=='flags': base=0xfd400000|reg<<5
-                    elif load=='replace':
-                        base=0xf9400001|reg<<5
+                    elif load=='store_arg64': base=0xf9000000|reg<<5
+                    elif load in ('replace','replace9'):
+                        base=0xf9400000|reg<<5|(9 if load=='replace9' else 1)
                         need(actual[i+2]==(0xf9000000|reg<<5|(op&0x3ffc00)),'Replacement store')
                     else: base=(0x91000000|reg<<5|reg) if load is None else (0xf9400000|reg<<5|load)
                     need(op&~(4095<<10)==base,'Data reference')
                     scale=1 if load in (None,'read_byte','write_byte','mark_byte') else 4 if load in ('offset','read_word','store_arg') else 8
                     need(page(pc,word)+(op>>10&4095)*scale==symbols[sym],'Data binding')
-                elif i-1 not in refs and not (i-2 in refs and refs[i-2][2] in ('replace','mark_byte')):
+                elif i not in byte_words and i-1 not in refs and not (i-2 in refs and refs[i-2][2] in ('replace','replace9','mark_byte')):
                     need(word==words[i],'Changed startup instruction')
         actual=list(struct.unpack('<%dI'%len(words),raw))
         validate(actual)
@@ -284,6 +314,9 @@ def verify_binary(lab,binary,values,parts=None):
             raise AssertionError((name,i,'Altered instruction accepted'))
     if parts:
         for label,spec in parts.items(): check(label,*spec)
+        if '_lab_language_invoke' in parts:
+            from language_model import NAME
+            need(section('_lab_lang_name',len(NAME)+1)==NAME.encode()+b'\0','Language notification literal')
         if '_sqlite3_config' in parts:
             from sqlite_model import LITERALS
             need(symbols['_lab_sql_cases']==symbols['_sqlite3_config']+313*4,'SQLite case table position')
@@ -436,5 +469,8 @@ def next_messages(lab,work,report):
         result['following_calls']=sequence[1:]
     if 'sqlite' in report:
         from sqlite_model import continuation
+        continuation(cache,entry,result)
+    if 'language' in report:
+        from language_model import continuation
         continuation(cache,entry,result)
     return result

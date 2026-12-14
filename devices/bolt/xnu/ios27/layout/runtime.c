@@ -67,6 +67,15 @@ static int defaults_setup(void) {
     }
     MUST(lab_user_setup(fields));
 #endif
+#ifdef LAB_LANGUAGE
+    extern int lab_language_setup(void);
+    for(W i=0;i<sizeof(language_ranges)/sizeof(language_ranges[0]);i++) {
+        const Q *row=language_ranges[i];
+        const U *bytes=view_at(row[0],row[1]);
+        MUST(bytes && mix(FNV_SEED,bytes,row[1])==row[2]);
+    }
+    MUST(lab_language_setup());
+#endif
 #ifdef LAB_SQLITE
     for(W i=0;i<sizeof(sqlite_ranges)/sizeof(sqlite_ranges[0]);i++) {
         const Q *row=sqlite_ranges[i];

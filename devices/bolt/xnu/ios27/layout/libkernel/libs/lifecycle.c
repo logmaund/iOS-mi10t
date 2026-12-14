@@ -286,5 +286,8 @@ void run_threads(void) {
 #include "dispatch_lab.h"
 #ifdef LAB_IO
 #include "launch_queue.h"
+#ifdef LAB_LANGUAGE
+#include "language_queue.h"
+#endif
 #endif
 #endif

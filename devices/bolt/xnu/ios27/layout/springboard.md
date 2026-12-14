@@ -2,6 +2,42 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Language notification and preferred languages
+
+The paired `--sb-language` workload reaches instruction offset 152 of `_SBSystemAppMain`. Each pass registers for `com.apple.language.changed`, asks `NSLocale` for the preferred languages and replaces the saved list. The harness posts a matching notification inside the guest and drains the main queue. It stops at the comparison decision. There is no change to the Mac or phone language.
+
+### What runs
+
+* The [reader](language_model.py) checks 11 code ranges in build 24A446. It resolves the CoreFoundation and Foundation methods from the NSLocale metaclass lists, the notification name, the original callback block, the main queue and the saved language slot. The guest checks the mapped bytes before running the linked copies. ARM64e retains the frame and callback signing instructions. ARM64 substitutes ordinary returns and no-ops for the paired authentication instructions.
+* The CoreFoundation getter runs the atomic initialization flag and once paths. The project provides local center storage and a process-local observer registry. The linked registration wrapper chooses the wildcard object and null-observer substitutions and passes the resulting flags to the registry. System-wide notification transport, process-fork handling and arbitrary observer options remain outside this workload.
+* The [message dispatcher](libkernel/libs/cache_dispatch.c) binds `+[NSLocale preferredLanguages]` and the Foundation category method `+[NSLocale _preferredLanguages]` by owner, selector, source image and type encoding. The private method uses a project once adapter and the first six instructions of the initializer. The Swift language source and array bridge use [controlled pairs of language identifiers](libkernel/libs/language_lab.c) and owned proxy objects. These fixtures do not load user preferences or implement general Swift arrays.
+* A matching post calls the relocated SpringBoard callback. The [queue adapter](libkernel/libs/language_queue.h) enqueues its work using the project's existing dispatch main lane. The guest verifies that the callback has returned before the comparison runs. Unrelated posts and posts after removal must leave the queue empty.
+* Two passes outside setup skip the lock coordinator. Two passes in simulated setup reach a nil lock coordinator. The callback re-reads the list and branches on the result of a local ordered comparison. Two lists match, one changes the second language, and one reverses the order. On the changed path the original code sets its in-progress flag. Both outcomes return through a test checkpoint before system actions. The harness verifies list ownership with weak references across replacements, pool drains and teardown.
+
+### Paired results
+
+Each row counts startup passes over two independent builds with three clients per boot. The two profiles used the same kernel and RAM disk within each pair.
+
+| Build | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across 16 boots, 48 clients processed 192 matching notifications, ignored 384 posts with a different name or a removed observer and released 384 list objects. Both builds matched on interpreters, RAM disks, runtime records and catalogs. Host controls rejected 11 changed source ranges, 2,800 altered linked words including trap slots, and 3,204 altered transcripts per build.
+
+From the fork root with the [paired inputs](../../../../paired-qemu.md), run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-language
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-language
+```
+
+The paired runner includes this workload in `--startup`. Private results stay under `storage-lab/pac-kernel/apple-sb-language`. The next main-thread sends resolve to `localDefaults` and `bootDefaults`. Separate cache inspection shows that the boot defaults getter uses a once block to allocate a 48-byte `SBBootDefaults` instance and stores it at offset 32 in the local defaults object. This test stops before those sends and does not render SpringBoard.
+
 ## SQLite configuration and AppSupport defaults
 
 The paired `--sb-sqlite` test reaches instruction offset 133 of `_SBSystemAppMain`. The earlier single-user and multi-user paths now converge on the same three calls. The project interpreter runs linked copies of the startup paths from iOS build 24A446. No database is opened. Each client has private writable settings, and the mapped cache stays read-only.
@@ -38,7 +74,7 @@ suite=devices/bolt/xnu/ios27/layout
 "$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-sqlite
 ```
 
-The paired runner includes this workload in `--startup`. Private results stay under `storage-lab/pac-kernel/apple-sb-sqlite`. The next calls obtain the Darwin notification center and add an observer for `com.apple.language.changed`. The host verified their bindings and the callback address. Notification delivery and the SpringBoard UI remain outside this test.
+The paired runner includes this workload in `--startup`. Private results stay under `storage-lab/pac-kernel/apple-sb-sqlite`. The next calls obtain the Darwin notification center and add an observer for `com.apple.language.changed`. The host verified their bindings and the callback address. The [next workload](#language-notification-and-preferred-languages) covers local delivery.
 
 ## Launch queue and process I/O policy
 

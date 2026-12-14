@@ -180,4 +180,7 @@ def plan(lab,report,arch):
     if 'sqlite' in report:
         from sqlite_model import extend
         extend(lab,report,arch,parts)
+    if 'language' in report:
+        from language_model import extend
+        extend(lab,report,arch,parts)
     return parts

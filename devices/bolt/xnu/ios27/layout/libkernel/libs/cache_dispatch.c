@@ -19,7 +19,7 @@ ClassRecord *lab_proxy_class(const char *name) {
     return proxy(lab_table_key(name));
 }
 
-enum Binding { None, Self, Class, Superclass, Kind, Subclass, Responds, Instances, IsObject, IsView, NotView };
+enum Binding { None, Self, Class, Superclass, Kind, Subclass, Responds, Instances, IsObject, IsView, NotView, Languages, PrivateLanguages };
 #define OBJC_IMAGE "/usr/lib/libobjc.A.dylib"
 #define UI_IMAGE "/System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore"
 #define CF_IMAGE "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
@@ -29,6 +29,13 @@ static enum Binding binding(const LabMethod *m) {
         if(!strcmp(m->owner,"UIView")) return IsView;
         if(!strcmp(m->owner,"NSObject")) return NotView;
     }
+#ifdef LAB_LANGUAGE
+    if((m->key&1) && !strcmp(m->owner,"NSLocale") && !strcmp(m->types,"@16@0:8")) {
+        if(!strcmp(m->source,CF_IMAGE) && !strcmp(m->selector,"preferredLanguages")) return Languages;
+        if(!strcmp(m->source,"/System/Library/Frameworks/Foundation.framework/Foundation") &&
+           !strcmp(m->selector,"_preferredLanguages")) return PrivateLanguages;
+    }
+#endif
     if(strcmp(m->owner,"NSObject")) return None;
     if(!strcmp(m->source,CF_IMAGE) && !(m->key&1) &&
        !strcmp(m->selector,"isNSObject__") && !strcmp(m->types,"B16@0:8")) return IsObject;
@@ -84,6 +91,17 @@ int lab_proxy_send(void *obj,ClassRecord *start,const char *cmd,uintptr_t arg,ui
     case IsObject:
     case IsView: *out=1; break;
     case NotView: break;
+    case Languages:
+    case PrivateLanguages:
+#ifdef LAB_LANGUAGE
+        {
+            extern uintptr_t lab_locale_method(void *,const char *,int);
+            *out=lab_locale_method(obj,cmd,binding(&m)==PrivateLanguages);
+            break;
+        }
+#else
+        return LAB_METADATA;
+#endif
     case None:
 #ifdef LAB_INSTANCES
         return lab_instance_send(obj,actual,&m,arg,out);
