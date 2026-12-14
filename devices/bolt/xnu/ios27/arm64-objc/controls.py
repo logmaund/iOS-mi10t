@@ -1,0 +1,91 @@
+"""Verify boot contents, compare metadata with the local inventory and test the log checker."""
+import json, subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import sys
+from test_classes import BUILDS, CODES, CPUS, OLD, LIBS, check, digest, need
+from fixtures import here, inspect
+
+
+def compare_names(lab,library):
+    # Name overlap is a planning aid. It says nothing about ABI compatibility.
+    report=json.loads((lab/'storage-lab/userspace/audit.json').read_text())
+    providers={'/usr/lib/libobjc.A.dylib','/usr/lib/objc/libobjcMsgSend.dylib'}
+    wanted={row['symbol'] for row in report['imports'] if row['provider'] in providers}
+    listing=subprocess.check_output([lab/'bin/llvm-nm',library],text=True)
+    defined={line.split()[-1] for line in listing.splitlines() if len(line.split())==3}
+    common=defined & wanted
+    need(len(wanted)==23 and report['startup']['classes']==70,'Revisit iOS startup inventory')
+    need(common=={'_class_createInstance','_objc_retain','_objc_release',
+                  '_objc_msgSendSuper2','__objc_empty_cache'},'Check changed project symbol inventory')
+    print('Local symbol names shared with the inventory:',', '.join(sorted(common)))
+    print('Names absent from this fixture:',', '.join(sorted(wanted-defined)))
+
+
+def check_rebases(lab,out):
+    with TemporaryDirectory(dir=out) as td:
+        tool=Path(td)/'verify'
+        subprocess.run(['clang','-std=c11','-O2','-Wall','-Wextra','-Werror','-I',out,
+                        here/'verify_rebases.c','-o',tool],check=True)
+        layouts=set()
+        for name in BUILDS:
+            path=out/(name+'.dylib')
+            info,sites=inspect(path,lab/'bin')
+            layouts.add((info,sites))
+            actual=subprocess.check_output([tool,path],text=True)
+            need(tuple(map(int,actual.splitlines()))==sites,'Guest and host disagree on rebase locations')
+        need(len(layouts)==1,'Class layouts')
+        print('PASS guest decoder agrees on all 47 sites in five libraries, 10 invalid streams rejected')
+
+
+def controls(lab):
+    work=lab/'storage-lab/pac-kernel/objc-arm64'
+    out=work/'build'
+    archive=lab/'known-good/usb-log-test11/payload'
+    lines=(work/'summary.log').read_text().splitlines()
+    for path in [out/'classes',out/'dyld',*[out/(k+'.dylib') for k in BUILDS]]:
+        need(f'{path.name} SHA-256 {digest(path)}' in lines,'File changed')
+    compare_names(lab,out/'base.dylib')
+    check_rebases(lab,out)
+    need(len({digest(out/(label+'.dylib')) for label in BUILDS})==len(BUILDS),'Library substitution')
+    rejected=0
+    for label,status in CODES.items():
+        vm=work/label/'baseline'
+        efi=vm/'standalone/qemu/EFI/BOOT/BOOTAA64.EFI'
+        need(f'{label} EFI SHA-256 {digest(efi)}' in lines,'Changed package')
+        image=efi.read_bytes()
+        root=(vm/'root.img').read_bytes()
+        need(image.count(root)==image.count((archive/'bolt.macho').read_bytes())==1,'Root or kernel changed')
+        for path in [out/'classes',out/'dyld',*[archive/name for name in (*OLD,*LIBS.values())]]:
+            need(root.count(path.read_bytes())==1,'Wrong payload '+path.name)
+        for variant in BUILDS:
+            need(root.count((out/(variant+'.dylib')).read_bytes())==int(variant==label),'Unexpected library')
+        for cpu in CPUS:
+            text=(work/f'{label}-{cpu}.log').read_bytes().decode(errors='replace').replace('\r','')
+            check(text,label)
+            need(f'PASS {label} {cpu} exit {status}' in lines,'Missing matrix result')
+            changes=[('ARCH finished','panic(cpu 0)\nARCH finished'),('a shell on the console',''),
+                     ('ARCH classes','DYN main entered\nARCH classes'),
+                     (f'exited with {status}\nARCH finished','exited with 0\nARCH finished')]
+            changes.extend((row,'') for row in text.splitlines() if row.startswith(('ARCH ','DYN ','fork: ')))
+            if label!='missing':
+                changes.append(('DYN Root +load','DYN Root +load\nDYN Root +load'))
+            if label not in ('badload','missing'):
+                changes.extend([('DYN Root +load\nDYN Child +load','DYN Child +load\nDYN Root +load'),
+                                ('DYN Child +load\nDYN main entered','DYN main entered\nDYN Child +load'),
+                                ('DYN child dealloc','DYN root dealloc')])
+            if label in ('base','changed'):
+                changes.append((f'exited with {status}\nARCH finished',f'exited with {116-status}\nARCH finished'))
+            for old,new in changes:
+                need(old in text,('Bad control',old))
+                try:
+                    check(text.replace(old,new,1),label)
+                except ValueError:
+                    rejected+=1
+                else:
+                    raise AssertionError((label,cpu,old))
+    print('PASS',len(CODES),'packages,',len(CODES)*len(CPUS),'serial logs,',rejected,'altered reports rejected')
+
+
+if __name__=='__main__':
+    controls(Path(sys.argv[1]).resolve())

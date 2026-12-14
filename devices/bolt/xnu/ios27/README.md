@@ -1,6 +1,6 @@
 # Reading the iOS 27.0.1 system volumes under Darwin
 
-On December 13, 2026, a separate ARM64 QEMU build of XNU read all three APFS volumes from **one emulated USB data drive** in one boot. The Razer stays on [USB Test 10](../usb-log/test10.md). The phone's 64 MiB boot_b partition holds the small Darwin experiment. The 14,990,442,496-byte GPT image stays on the Mac.
+On December 13, 2026, a separate ARM64 QEMU build of XNU read all three APFS volumes from **one emulated USB data drive** in one boot. The Razer currently runs [USB Test 11](../usb-log/test11.md). The phone's 64 MiB boot_b partition holds the small Darwin experiment. The 14,990,442,496-byte GPT image stays on the Mac.
 
 This proves file access in the emulator. The virtual machine boots a separate EFI application and uses the project's small RAM root and init. Apple executables are opened as data only. The image is a data disk with no EFI loader. It is unsuitable for flashing to either phone.
 
@@ -59,3 +59,5 @@ The private inventory is in ios-inputs/24A446/inspection/inventory.json under th
 The /dev/ufs_ names come from the firmware client. The experiment does not exercise a physical UFS controller. The next hardware questions are whether the Razer firmware can run the service on a separate core and whether it exposes stable read-only USB partition handles. An ordinary writable flash drive would fail the strict read-only check. The adapter has only been exercised under emulation. The previous physical USB tests saw firmware exceptions during hotplug. No external drive was prepared for this experiment.
 
 The [userspace compatibility test](userspace/README.md) found providers for all 705 launchd imports in QEMU. Runtime support remains open. The inventory found arm64e executables with chained fixups and ten library dependencies for launchd. Test 10's small linker and C runtime have only run the project's own programs. Apple startup, shared cache loading, graphics and input still require independent validation. The Mi 10T needs its own firmware and board tests.
+
+The [ARM64 Objective-C startup experiment](arm64-objc/README.md) runs a project library and the three archived dynamic C clients together in QEMU on the Test 11 kernel. It leaves the installed Razer build unchanged.

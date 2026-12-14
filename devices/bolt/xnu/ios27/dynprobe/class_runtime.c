@@ -3,19 +3,27 @@
 #include "init.h"
 #include <ptrauth.h>
 
+// The ARM64 and ARM64e fixtures are compiled separately for their own ABI.
+#if defined(__arm64e__)
+#define CLASS_FIELD(tag) __ptrauth(2,1,tag)
+#elif defined(BOLT_CLASS_LIBRARY)
+#define CLASS_FIELD(tag)
+#else
+#error Expected the ARM64e fixture or the ARM64 class library
+#endif
 typedef struct ClassRecord ClassRecord;
 typedef struct { int32_t name,types,imp; } RelativeMethod;
 typedef struct { uint32_t flags,count; RelativeMethod entries[]; } Methods;
 typedef struct {
     uint64_t prefix[3];
     const char *name;
-    const Methods * __ptrauth(2,1,0xc310) methods;
+    const Methods * CLASS_FIELD(0xc310) methods;
 } ReadOnly;
 struct ClassRecord {
-    ClassRecord * __ptrauth(2,1,0x6ae1) isa;
-    ClassRecord * __ptrauth(2,1,0xb5ab) parent;
+    ClassRecord * CLASS_FIELD(0x6ae1) isa;
+    ClassRecord * CLASS_FIELD(0xb5ab) parent;
     uint64_t unused[2];
-    const ReadOnly * __ptrauth(2,1,0x61f8) ro;
+    const ReadOnly * CLASS_FIELD(0x61f8) ro;
 };
 typedef struct { ClassRecord *receiver,*current; } Super;
 typedef int (*Message)(ClassRecord *,const char *,int);
@@ -110,7 +118,11 @@ static int load_once(ClassRecord *cls) {
     return 1;
 }
 
+#ifdef BOLT_CLASS_LIBRARY
+static int register_classes(ClassRecord *const *classes,ClassRecord *const *nonlazy) {
+#else
 int run_probe(ClassRecord *const *classes,ClassRecord *const *nonlazy) {
+#endif
     root=classes[0];
     child=classes[1];
     if(root!=nonlazy[0] || child!=nonlazy[1] || root->parent || child->parent!=root ||
@@ -120,6 +132,21 @@ int run_probe(ClassRecord *const *classes,ClassRecord *const *nonlazy) {
     // Ask for the child first, then revisit both. Each must run exactly once.
     if(!load_once(nonlazy[1]) || !load_once(nonlazy[0]) || !load_once(nonlazy[1]) ||
        sequence!=12 || loaded!=3) return 133;
+#ifdef BOLT_CLASS_LIBRARY
+    return 0;
+}
+
+// The static linker supplies these section boundaries. The constructor sees
+// the relocated lists before main calls the library's only exported function.
+extern ClassRecord *const registered[] __asm("section$start$__DATA_CONST$__objc_classlist");
+extern ClassRecord *const nonlazy_classes[] __asm("section$start$__DATA_CONST$__objc_nlclslist");
+__attribute__((constructor)) static void class_init(void) {
+    int error=register_classes(registered,nonlazy_classes);
+    if(error) syscall6(SYS_exit,error,0,0,0,0,0);
+}
+__attribute__((visibility("default"))) int run_probe(void) {
+    if(loaded!=3 || sequence!=12) return 133;
+#endif
     int result=exercise_classes();
     if(sends!=3 || super_calls!=1 || inherited!=1 || (result!=5 && result!=7)) return 134;
     STEP("override super and inheritance");

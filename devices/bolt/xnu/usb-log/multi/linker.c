@@ -14,7 +14,11 @@ typedef struct {
     Cmd c;
     uint32_t rebase,rebases,bind,binds,weak,weaks,lazy,lazies,exports,export_size;
 } Info;
+#ifdef BOLT_CLASS_LIBRARY
+enum { APP, BOLT, STAGE, CLASSES, COUNT };
+#else
 enum { APP, BOLT, STAGE, COUNT };
+#endif
 enum { PAGE=16384, SYS_PROTECT=74, SYS_MAP=197, SYS_SEEK=199 };
 typedef struct {
     byte *base;
@@ -26,6 +30,9 @@ static Image images[COUNT];
 __asm__(".globl _start\n_start:\n\tmov x1, sp\n\tand sp, x1, #-16\n\tldr x0, [x1]\n\tb _link_test\n");
 
 static const char *path(unsigned id) {
+#ifdef BOLT_CLASS_LIBRARY
+    if(id==CLASSES) return "/usr/lib/libClasses.dylib";
+#endif
     return id==BOLT ? "/usr/lib/libBolt.dylib" : "/usr/lib/libStage.dylib";
 }
 static int match(const byte *p,const byte *end,const char *s) {
@@ -145,11 +152,18 @@ static int bind_data(unsigned id) {
     return 1;
 }
 
+#ifdef BOLT_CLASS_LIBRARY
+#include "class_image.h"
+#endif
+
 static int load(unsigned id) {
     Image *im=&images[id];
     if(im->state==2) return 0;
     if(im->state) return 110; // dependency cycle
     im->state=1;
+#ifdef BOLT_CLASS_LIBRARY
+    if(id==CLASSES) return load_classes(im);
+#endif
     if(id!=APP) {
         long fd=syscall6(SYS_open,(long)path(id),0,0,0,0,0);
         if(fd<0) return 111;
@@ -173,6 +187,9 @@ static int load(unsigned id) {
 }
 __attribute__((noreturn)) void link_test(byte *base) {
     int result=parse(APP,base,4*PAGE)?load(APP):109;
+#ifdef BOLT_CLASS_LIBRARY
+    if(!result && images[CLASSES].state==2) initialize_classes(&images[CLASSES]);
+#endif
     if(!result) result=((int (*)(void))(base+images[APP].entry))();
     syscall6(SYS_exit,result,0,0,0,0,0);
     __builtin_unreachable();

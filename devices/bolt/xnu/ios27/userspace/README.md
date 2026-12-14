@@ -1,6 +1,6 @@
 # Darwin userspace compatibility for iOS 27.0.1
 
-The local CPU-only resolver found providers for all 705 imports declared by launchd in iPhone13,1 build 24A446. The Mac and a program running under the emulated XNU kernel agreed on every lookup as measured by an ordered checksum. The Razer remains on Test 10. The guest still uses the project's own static init.
+The local CPU-only resolver found providers for all 705 imports declared by launchd in iPhone13,1 build 24A446. The Mac and a program running under the emulated XNU kernel agreed on every lookup as measured by an ordered checksum. The Razer now runs [Test 11](../../usb-log/test11.md). The guest still uses the project's own static init.
 
 The test reads Apple binaries as data. It never maps them for execution, applies fixups, starts the Apple dynamic linker or launches services. A matching symbol name alone gives no assurance that its library can run on the target.
 
