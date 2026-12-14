@@ -2,31 +2,7 @@
 #include "init.h"
 #include <ptrauth.h>
 
-// The ARM64 and ARM64e fixtures are compiled separately for their own ABI.
-#if defined(__arm64e__)
-#define CLASS_FIELD(tag) __ptrauth(2,1,tag)
-#elif defined(BOLT_CLASS_LIBRARY)
-#define CLASS_FIELD(tag)
-#else
-#error Expected the ARM64e fixture or the ARM64 class library
-#endif
-typedef struct ClassRecord ClassRecord;
-typedef struct { int32_t name,types,imp; } RelativeMethod;
-typedef struct { uint32_t flags,count; RelativeMethod entries[]; } Methods;
-typedef struct {
-    uint64_t prefix[3];
-    const char *name;
-    const Methods * CLASS_FIELD(0xc310) methods;
-} ReadOnly;
-struct ClassRecord {
-    ClassRecord * CLASS_FIELD(0x6ae1) isa;
-    ClassRecord * CLASS_FIELD(0xb5ab) parent;
-    uint64_t cache_address,cache_state;
-    const ReadOnly * CLASS_FIELD(0x61f8) ro;
-};
-typedef struct { ClassRecord *receiver,*current; } Super;
-typedef int (*Message)(ClassRecord *,const char *,int);
-typedef void (*Load)(ClassRecord *,const char *);
+#include "class_lookup.h"
 unsigned long _objc_empty_cache[2];
 static ClassRecord *root,*child;
 static unsigned sequence,sends,super_calls,inherited;
@@ -49,30 +25,6 @@ void note_load(unsigned step) {
     else STEP("Child invalid state");
 }
 
-static int class_same(const char *a,const char *b) {
-    while(*a && *a==*b) { ++a; ++b; }
-    return *a==*b;
-}
-static const void *relative(const int32_t *field) {
-    return (const char *)field+*field;
-}
-static const char *selector(const RelativeMethod *m) {
-    return *(const char *const *)relative(&m->name);
-}
-static const RelativeMethod *lookup(ClassRecord *meta,const char *cmd) {
-    const Methods *methods=meta->ro->methods;
-#ifdef BOLT_CLASS_LIBRARY
-    enum { max_methods=4 };
-#else
-    enum { max_methods=3 };
-#endif
-    if(!methods || methods->flags!=0x8000000c || methods->count>max_methods) return 0;
-    for(unsigned i=0;i<methods->count;i++) {
-        const RelativeMethod *m=methods->entries+i;
-        if(class_same(selector(m),cmd)) return m;
-    }
-    return 0;
-}
 static int invoke(const RelativeMethod *m,ClassRecord *receiver,const char *cmd,int arg) {
     if(!m || selector(m)!=cmd || !(class_same(cmd,"probe:") || class_same(cmd,"bias:"))) return -100;
     Message fn=(Message)ptrauth_sign_unauthenticated(relative(&m->imp),ptrauth_key_function_pointer,0);

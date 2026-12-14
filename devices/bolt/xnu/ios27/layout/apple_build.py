@@ -143,7 +143,7 @@ def cache_reference(cache,audit):
     return dict(images=queue,metadata=meta,provider=kernel,exports=names)
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -200,6 +200,17 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
                 obj=unit.stem+'.o'
                 subprocess.run(['/usr/bin/clang',*common,*flags,'-c',unit,'-o',obj],cwd=out,check=True)
                 objects.append(obj)
+        if mainqueue:
+            if not blocks: raise ValueError('Main queue suite needs Blocks')
+            opts.append('-DAPPLE_MAINQUEUE')
+            for unit,flags in [
+                ('main_client.m',['-fobjc-arc','-fno-objc-exceptions','-fno-exceptions',
+                                  '-Xclang','-fsmall-block-descriptors']),
+                ('main_helpers.S',[])]:
+                obj=Path(unit).stem+'.o'
+                subprocess.run(['/usr/bin/clang',*common,*flags,'-c',here/'libs'/unit,'-o',obj],
+                               cwd=out,check=True)
+                objects.append(obj)
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
@@ -222,7 +233,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -273,6 +284,18 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
             required.update(('__Block_copy','__Block_release','__Block_use_RR2','__Block_object_assign',
                              '__Block_object_dispose','_dispatch_async','_dispatch_once','_dispatch_once_f',
                              '_lab_submit','_lab_race','_objc_msgSend$add:'))
+        if mainqueue:
+            members.extend(('main_client.o','main_helpers.o'))
+            imports=set(subprocess.check_output([lab/'bin/llvm-nm','-u',out/'main_client.o'],
+                                                text=True).split())
+            expected={'__NSConcreteStackBlock','_dispatch_async','_objc_initWeak','_objc_copyWeak',
+                      '_objc_destroyWeak','_objc_loadWeakRetained','_objc_msgSend$transform:',
+                      '_objc_msgSend$adjust:','_objc_release','_record_event','_wait_for_pump','_finish_pump'}
+            registers={f'_objc_release_x{r}' for r in (8,19,20,21,22)}
+            registers.update(f'_objc_retain_x{r}' for r in (8,19,24))
+            if imports!=expected|registers:
+                raise ValueError(('Unexpected ARC interface',imports^(expected|registers)))
+            required.update(imports|{'_submit_events','_objc_retain'})
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():

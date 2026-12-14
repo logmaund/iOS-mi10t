@@ -116,6 +116,9 @@ static void dispose_semaphore(dispatch_semaphore_t s) {
 
 #ifdef APPLE_BLOCKS
 #include "blocks_lab.h"
+#ifdef APPLE_MAINQUEUE
+#include "main_lab.h"
+#endif
 #endif
 void run_dispatch(void) {
     for(unsigned i=0;i<2;i++) {
@@ -175,6 +178,9 @@ void run_dispatch(void) {
 #ifdef APPLE_BLOCKS
     unlock();
     run_blocks();
+#ifdef APPLE_MAINQUEUE
+    run_main_queue();
+#endif
     lock();
 #endif
     for(unsigned i=0;i<2;i++) {

@@ -24,8 +24,15 @@ void receiver_release(const void *p) {
         receiver=NULL;
     }
 }
+#ifdef APPLE_MAINQUEUE
+static unsigned main_running;
+#endif
 void block_disposed(const void *p) {
+#ifdef APPLE_MAINQUEUE
+    CHECK(p && (pthread_self()!=initial || main_running));
+#else
     CHECK(p && pthread_self()!=initial);
+#endif
     __atomic_add_fetch(&disposed,1,__ATOMIC_RELAXED);
 }
 void lab_gate(void) {

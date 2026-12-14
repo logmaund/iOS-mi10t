@@ -100,6 +100,10 @@ int layout_begin(void) {
 #ifdef APPLE_BLOCKS
     say("LIBKERNEL blocks 2 deferred add: callbacks, shared counter 41 42, receiver finalized once\n");
     say("LIBKERNEL dispatch_once 2 contenders, 1 initializer, 2 observers, 4 heap blocks disposed\n");
+#ifdef APPLE_MAINQUEUE
+    say("LIBKERNEL ARC 1 live weak load, 2 zeroed captures, 2 final releases\n");
+    say("LIBKERNEL main queue 2 wakeups, 4 FIFO callbacks, 2 direct and 1 inherited calls, 2 nil sends\n");
+#endif
 #endif
 #endif
 #endif

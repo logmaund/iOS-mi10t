@@ -28,6 +28,8 @@ All 192 submitted heap blocks were disposed. The linked interpreters, Blocks cli
 
 This is a single-vCPU test with manual reference counting and one project implementation of the compiler's `add:` stub. General Objective-C method lookup for these callbacks, weak and ARC captures, multicore behavior, the main queue and the application run loop remain untested. The iOS 27 cache is mapped read-only. The guest runs source-built components and a project client. SpringBoard and phone hardware are outside this test.
 
+The [main queue test](mainqueue.md) adds ARC, weak captures, method lookup and main-thread delivery.
+
 ## Reproduction
 
 Use the [paired lab](../../../../../../paired-qemu.md) and the [dispatch prerequisites](dispatch.md#reproduction). Put the pinned libclosure checkout in `$lab/xnu-12377-hakios-deps/libclosure`. From the local fork root run
