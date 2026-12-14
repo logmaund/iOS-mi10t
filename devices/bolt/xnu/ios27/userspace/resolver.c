@@ -14,7 +14,9 @@ static void say_number(uint64_t x) { printf("%llu",(unsigned long long)x); }
 #else
 #include "init.h"
 #define SYSTEM "/mnt/"
+#ifndef CACHE_ROOT
 #define CACHE_ROOT "/cache/"
+#endif
 #endif
 #define CACHE CACHE_ROOT "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e"
 typedef uint8_t U;

@@ -7,7 +7,9 @@ src=here.parents[1]
 kernel=Path('BUILD/obj/mach.development.bcm2837')
 
 def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    # Stream large read-only APFS inputs alongside the small EFI images.
+    with path.open('rb') as file:
+        return hashlib.file_digest(file,'sha256').hexdigest()
 
 def need(ok,msg):
     if not ok:

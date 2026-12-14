@@ -105,7 +105,7 @@ def targets(cpus):
                  for cpu in cpus for phone in PHONES)
 
 
-def run_profiles(lab,efi,work,label,cpus,validate,*,disk=None):
+def run_profiles(lab,efi,work,label,cpus,validate,*,disk=None,seconds=42):
     from concurrent.futures import ThreadPoolExecutor
     from experiment import boot
     before=digest(efi)
@@ -124,7 +124,7 @@ def run_profiles(lab,efi,work,label,cpus,validate,*,disk=None):
         phone,cpu=target
         image,sha=images[phone]
         log=work/f'{label}-{phone.name}-{cpu}.log'
-        text=boot(lab,image,cpu,log,memory=phone.memory,disk=disk)
+        text=boot(lab,image,cpu,log,memory=phone.memory,disk=disk,seconds=seconds)
         memory=check_profile(text,phone)
         outcome=validate(text)
         need(digest(image)==sha,'Changed profile EFI')

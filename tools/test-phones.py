@@ -15,14 +15,14 @@ def main():
     parser.add_argument('--lab',type=Path,default=Path.home()/'.local/share/bolt-xnu')
     parser.add_argument('--verify-only',action='store_true',help='Recheck existing paired logs without booting')
     parser.add_argument('--startup',action='store_true',
-                        help='Also compare both profiles with the local iOS 24A446 launch catalog')
+                        help='Also compare both profiles with the local iOS 24A446 catalog and cache')
     args=parser.parse_args()
     lab=args.lab.resolve()
     os.umask(0o077)
     subprocess.run([sys.executable,'-B',root/'tools/check.py','both','--fresh'],cwd=root,check=True)
     selected=suites
     if args.startup:
-        selected+=(('compat','test_compat.py'),('config','test_config.py'))
+        selected+=(('compat','test_compat.py'),('config','test_config.py'),('cache','test_cache.py'))
     for folder,runner in selected:
         suite=ios/folder
         if not args.verify_only:
