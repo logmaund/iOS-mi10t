@@ -20,7 +20,7 @@ The [connection](xpc_connection.h) resolves only the registered scale name. Acti
 
 [Objects](xpc_values.h) use single-writer collections and reference-counted values. The [wire format](../../value_wire.h) allows six levels, 32 nodes, eight children per container, 16-byte keys and 100 bytes per encoded tree. The guest validates the entire tree before constructing objects. A [host test](../../value_controls.c) independently checks the parser, including every shortened prefix of a valid message and the exact byte limit. Larger byte buffers use the previous separate memory-entry protocol.
 
-The project supports one named service, zero connection flags, owner-thread submissions and a serial request queue. Each async submission captures the encoded tree immediately. Cancellation drains accepted work and reports a project dictionary event. This workload does not implement Apple's XPC wire format, arbitrary launchd services, listener endpoints or automatic reconnection. It runs project clients and a project service on XNU.
+The project supports one named service, zero connection flags, owner-thread submissions and a serial request queue. Each async submission captures the encoded tree immediately. Cancellation drains accepted work and reports a project dictionary event. The [endpoint workload](xpc_endpoints.md) adds anonymous listeners and named service recovery. Both workloads use a project wire format and a private directory. It runs project clients and a project service on XNU.
 
 ## iOS 27 comparison
 

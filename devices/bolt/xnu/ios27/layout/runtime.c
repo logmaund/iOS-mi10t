@@ -139,6 +139,11 @@ int layout_begin(void) {
     say("LIBKERNEL XPC values nested UTF-8, signed, unsigned, double and bool preserved\n");
     say("LIBKERNEL XPC values 5 requests rejected, sync -42, async -42 then 78\n");
     say("LIBKERNEL XPC connection 1 barrier, 1 cancellation and 1 finalizer after replies\n");
+#ifdef LAB_ENDPOINTS
+    say("LIBKERNEL XPC endpoints 2 peers, local round trip, remote callback, stale endpoint rejected\n");
+    say("LIBKERNEL XPC endpoints 16 UUID bytes and signed nanosecond dates preserved\n");
+    say("LIBKERNEL XPC endpoints 1 interrupted call, new provider PID, no replay, next call succeeded\n");
+#endif
 #endif
 #endif
 #endif

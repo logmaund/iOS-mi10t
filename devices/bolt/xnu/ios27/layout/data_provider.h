@@ -4,6 +4,9 @@
 #ifdef LAB_VALUES
 #define XV_PROVIDER
 #include "value_wire.h"
+#ifdef LAB_ENDPOINTS
+#include "endpoint_wire.h"
+#endif
 #endif
 
 static int read_offer(const Envelope *offer,uint64_t *sum,Slice *small) {
@@ -62,7 +65,17 @@ static int accept_data_or_dict(Port server,Envelope *in) {
         if(h.local!=server || !h.remote || h.voucher || (h.bits&31)!=ONCE ||
            !decode_dict(&p,in)) return 0;
 #ifdef LAB_VALUES
+#ifdef LAB_ENDPOINTS
+        if(h.id==xe_invite) {
+            if(!xe_callback(in,h.remote)) return 0;
+            continue;
+        }
+#endif
         if(h.id==xv_request && !in->port) {
+#ifdef LAB_ENDPOINTS
+            // Only the extra provider exits with a reply still outstanding.
+            if(xe_generation && ++xe_requests==2 && xe_generation==3) finish(0);
+#endif
             if(!xv_serve(in,h.remote)) return 0;
             continue;
         }

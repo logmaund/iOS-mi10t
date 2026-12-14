@@ -37,6 +37,10 @@ XPC_VALUE_CALLS={'_xpc_'+suffix for suffix in (
     'connection_get_context','connection_get_pid','connection_set_context',
     'connection_set_event_handler','connection_set_finalizer_f','connection_send_barrier',
     'connection_send_message_with_reply','connection_send_message_with_reply_sync')}
+XPC_ENDPOINT_CALLS={'_xpc_'+suffix for suffix in (
+    'date_create','date_get_value','uuid_create','uuid_get_bytes','endpoint_create',
+    'connection_create','connection_create_from_endpoint','connection_set_target_queue',
+    'connection_send_message')}
 QUEUE_TYPES={'__dispatch_source_type_mach_recv','__dispatch_source_type_timer'}
 TARGETS={'libxpc':(XPC,20,328,2),'CoreFoundation':(CF,5,885,0)}
 need=audit.need
@@ -141,6 +145,9 @@ def compare(lab,work,report,matrix):
                     missing=XPC_VALUE_CALLS-(cf & symbols & calls)
                     missing|=local-(symbols & calls)
                     need(not missing,('Missing XPC value imports, definitions or calls',name,sorted(missing)))
+                if report.get('endpoints'):
+                    missing=XPC_ENDPOINT_CALLS-(cf & symbols & calls)
+                    need(not missing,('Missing XPC endpoint imports, definitions or calls',name,sorted(missing)))
         detail=report['interpreter_names'][name]={}
         for key,image in report['frameworks'].items():
             matches=[]

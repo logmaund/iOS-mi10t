@@ -6,6 +6,11 @@ typedef struct {
     dispatch_queue_t queue;
     Port service;
     unsigned pid,serial,rejected;
+#ifdef LAB_ENDPOINTS
+    unsigned role,generation,manager,received;
+    Port inbox,directory;
+    LabThread *configurator;
+#endif
     bool active,canceled;
     XVHandler handler;
     void *context;
@@ -13,28 +18,42 @@ typedef struct {
 } XVConnection;
 static RpcClient *xv_registry;
 static XVConnection *xv_state(xpc_connection_t x) {
-    CHECK(x && x->kind==XV_CONN && pthread_self()==initial);
+    CHECK(x && x->kind==XV_CONN);
+#ifdef LAB_ENDPOINTS
+    CHECK(pthread_self()==initial || ((XVConnection *)x->connection)->configurator==pthread_self());
+#else
+    CHECK(pthread_self()==initial);
+#endif
     return x->connection;
 }
 static void xv_close(xpc_object_t x) {
     XVConnection *c=x->connection;
     CHECK(c->canceled && !c->service && !c->handler);
     if(c->finalizer && c->context) c->finalizer(c->context);
-    dispatch_release(c->queue);
+#ifdef LAB_ENDPOINTS
+    CHECK(!c->inbox && !c->directory);
+#endif
+    if(c->queue) dispatch_release(c->queue);
     mfm_free(c);
+}
+static xpc_connection_t xv_connection_new(dispatch_queue_t q) {
+    xpc_connection_t x=xv_new(XV_CONN);
+    XVConnection *c=mfm_alloc(sizeof(*c));
+    CHECK(c);
+    *c=(XVConnection){.queue=q};
+    if(q) dispatch_retain(q);
+    x->connection=c;
+    return x;
 }
 XV_API xpc_connection_t xpc_connection_create_mach_service(const char *name,
         dispatch_queue_t q,uint64_t flags) {
     if(!xv_registry || !name || chars(name)!=sizeof(SCALE_NAME)-1 ||
        !equal_bytes(name,SCALE_NAME,sizeof(SCALE_NAME)) || flags || !mq_serial(q)) return NULL;
-    xpc_connection_t x=xv_new(XV_CONN);
-    XVConnection *c=mfm_alloc(sizeof(*c));
-    CHECK(c);
-    *c=(XVConnection){.queue=q};
-    dispatch_retain(q);
-    x->connection=c;
-    return x;
+    return xv_connection_new(q);
 }
+#ifdef LAB_ENDPOINTS
+#include "xpc_endpoints.h"
+#endif
 XV_API void xpc_connection_set_event_handler(xpc_connection_t x,XVHandler handler) {
     XVConnection *c=xv_state(x);
     CHECK(handler && !c->handler && !c->active && !c->canceled);
@@ -58,6 +77,13 @@ XV_API int xpc_connection_get_pid(xpc_connection_t x) {
 XV_API void xpc_connection_activate(xpc_connection_t x) {
     XVConnection *c=xv_state(x);
     if(c->active || c->canceled) return;
+#ifdef LAB_ENDPOINTS
+    if(c->role) {
+        CHECK(c->handler && c->queue);
+        xe_activate(c);
+        return;
+    }
+#endif
     CHECK(c->handler && xv_registry && xv_registry->service);
     c->service=xv_registry->service;
     CHECK(!trap8(MOD_REFS,self_task(),c->service,0,1,0,0,0,0));
@@ -82,6 +108,13 @@ static xpc_object_t xv_exchange(XVConnection *c,const XVWire *wire) {
     CHECK(!drop_receive(reply));
     if(rc) return NULL;
     Header h=p.buf.h;
+#ifdef LAB_ENDPOINTS
+    if(h.id==rpc_abandoned && h.size==sizeof(Header) && h.local==reply &&
+       !h.remote && !h.voucher && !(h.bits&COMPLEX) && c->role==xe_named) {
+        xe_interrupted(c);
+        return NULL;
+    }
+#endif
     Envelope e;
     uint64_t pid;
     CHECK(h.id==RESPONSE_ID && h.local==reply && !h.remote && !h.voucher &&
@@ -146,6 +179,11 @@ XV_API void xpc_connection_cancel(xpc_connection_t x) {
     dispatch_async(c->queue,^{
         if(c->service) CHECK(!drop_send(c->service));
         c->service=0;
+#ifdef LAB_ENDPOINTS
+        if(c->inbox) CHECK(!drop_receive(c->inbox));
+        if(c->directory) CHECK(!drop_send(c->directory));
+        c->inbox=c->directory=0;
+#endif
         if(c->handler) {
             xpc_object_t event=xpc_dictionary_create(NULL,NULL,0);
             xpc_dictionary_set_bool(event,"canceled",true);

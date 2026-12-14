@@ -12,7 +12,12 @@ struct XDObject {
     unsigned refs,count,kind;
     dispatch_data_t data;
 #ifdef LAB_VALUES
+#ifdef LAB_ENDPOINTS
+    union { uint8_t uuid[16]; Port endpoint; uint64_t bits; int64_t signed_value;
+            double real; char *text; void *connection; };
+#else
     union { uint64_t bits; int64_t signed_value; double real; char *text; void *connection; };
+#endif
 #endif
     XDSlot slots[];
 };
@@ -32,6 +37,9 @@ XD_API void xpc_release(xpc_object_t x) {
     if(n!=1) return;
 #ifdef LAB_VALUES
     if(x->kind==XV_CONN) xv_close(x);
+#ifdef LAB_ENDPOINTS
+    else if(x->kind==XV_ENDPOINT) CHECK(!drop_send(x->endpoint));
+#endif
     else if(x->kind==XV_STRING) mfm_free(x->text);
     else
 #endif

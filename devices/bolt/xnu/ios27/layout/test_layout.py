@@ -14,7 +14,7 @@ import apple_build
 import frameworks as fw
 
 
-def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False):
+def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False):
     disk,report=inventory(lab,work)
     folder=lab/'storage-lab/userspace'
     cache=audit.Cache(folder/'inspect',json.loads((folder/'ipsw.json').read_text()))
@@ -36,6 +36,7 @@ def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False
         if mainqueue: report['mainqueue']=True
         if runloop: report['runloop']=True
         if rpc: report['rpc']=True
+        if endpoints: report['endpoints']=True
         if values: report['values']=True
         if xpc_data: report['xpc_data']=True
         if buffers: report['buffers']=True
@@ -58,6 +59,7 @@ def header(report,reuse=False):
             ('#define APPLE_BLOCKS 1\n' if 'blocks' in report else '')+
             ('#define APPLE_MAINQUEUE 1\n' if 'mainqueue' in report else '')+
             ('#define APPLE_RUNLOOP 1\n' if 'runloop' in report else '')+
+            ('#define LAB_ENDPOINTS 1\n' if 'endpoints' in report else '')+
             ('#define LAB_VALUES 1\n' if 'values' in report else '')+
             ('#define LAB_XPC_DATA 1\n' if 'xpc_data' in report else '')+
             ('#define LAB_DATA 1\n' if 'buffers' in report else '')+
@@ -87,7 +89,7 @@ def stage(lab,work,name,report,reuse=False):
     out=work/'build'
     out.mkdir(exist_ok=True,parents=True)
     (out/'launch.h').write_text(header(report,reuse))
-    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc','channel','queues','scheduling','buffers','xpc_data','values')}
+    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc','channel','queues','scheduling','buffers','xpc_data','values','endpoints')}
     libs=apple_build.build(lab,out,name,**features) if 'libkernel' in report else []
     if name=='baseline': arm64(lab,out,layout=True,startup_libs=libs)
     else: arm64e(lab,out,initializers=True,layout=True,startup_libs=libs)
@@ -102,6 +104,7 @@ def stage(lab,work,name,report,reuse=False):
                 flags=['-DLAB_RPC'] if features['rpc'] else []
                 if features['xpc_data'] and binary=='rpc_scale': flags.append('-DLAB_XPC_DATA')
                 if features['values'] and binary=='rpc_scale': flags.append('-DLAB_VALUES')
+                if features['endpoints']: flags.append('-DLAB_ENDPOINTS')
                 call(lab/'bin/clang','-target','arm64-apple-ios16.5','-ffreestanding','-O2','-fno-builtin',
                      '-fno-stack-protector','-Wall','-Wextra','-Werror','-I',lab/'hakios/tools/qemu-init',
                      *flags,'-c',here/(binary+'.c'),'-o',binary+'.o')
@@ -185,6 +188,10 @@ def transcript(name,report,reuse=False):
         prepared+=['LIBKERNEL XPC values nested UTF-8, signed, unsigned, double and bool preserved',
                    'LIBKERNEL XPC values 5 requests rejected, sync -42, async -42 then 78',
                    'LIBKERNEL XPC connection 1 barrier, 1 cancellation and 1 finalizer after replies']
+    if 'endpoints' in report:
+        prepared+=['LIBKERNEL XPC endpoints 2 peers, local round trip, remote callback, stale endpoint rejected',
+                   'LIBKERNEL XPC endpoints 16 UUID bytes and signed nanosecond dates preserved',
+                   'LIBKERNEL XPC endpoints 1 interrupted call, new provider PID, no replay, next call succeeded']
     prepared+=[*dyn[:pos],'LAYOUT dependency edges '+edges]
     if reuse:
         ready=[report['rows'][1].replace('private','shared'),*report['rows'][2:-2],*prepared]
@@ -198,7 +205,8 @@ def transcript(name,report,reuse=False):
                 *completed,'REUSE first exited 57, resuming second',*completed,
                 'REUSE second exited 57, restarting alone',*ready,*completed,
                 'REUSE fresh exec matched after teardown and exited 57',
-                *(['REUSE three service pairs reaped and directory closed'] if 'rpc' in report else []),
+                *(['REUSE 12 providers reaped and directory closed'] if 'endpoints' in report else
+                  ['REUSE three service pairs reaped and directory closed'] if 'rpc' in report else []),
                 'fork: child ran it and exited with 0','ARCH finished']
     return ['ARCH linked',*report['rows'][:-2],*prepared,
             'LAYOUT child inherited and released, parent intact',*dyn[pos:],
@@ -220,6 +228,7 @@ def check(text,name,report,reuse=False):
     if 'libraries' in report: mode+='Apple early malloc and pthread TSD, '
     if 'threads' in report: mode+='Apple pthread create/exit/join, '
     if 'sync' in report: mode+='Apple zone dispatch, mutex and condition variables, '
+    if 'endpoints' in report: mode+='XPC endpoints and named reconnection, '
     if 'values' in report: mode+='XPC values and service connections, '
     if 'xpc_data' in report: mode+='XPC data round trips, '
     if 'buffers' in report: mode+='dispatch data, Mach mapping and async reads, '
@@ -235,8 +244,8 @@ def check(text,name,report,reuse=False):
     return mode+('ARM64 classes' if name=='baseline' else 'ARM64e constructors')
 
 
-def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False):
-    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values)
+def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False):
+    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints)
     tree=work.parent/'xnu'
     if not (work/'xnu').exists(): (work/'xnu').symlink_to(tree)
     need((work/'xnu').resolve()==tree.resolve(),'Experimental kernel tree')
@@ -263,7 +272,7 @@ MODES={'':'layout','--reuse':'reuse','--libkernel':'apple-init','--callbacks':'a
        '--runloop':'apple-runloop','--rpc':'apple-rpc','--frameworks':'apple-frameworks',
        '--channel':'apple-mach-channel','--queues':'apple-mach-queues',
        '--scheduling':'apple-scheduling','--data':'apple-data','--xpc-data':'apple-xpc-data',
-       '--xpc-values':'apple-xpc-values'}
+       '--xpc-values':'apple-xpc-values','--xpc-endpoints':'apple-xpc-endpoints'}
 
 
 def options(argv):

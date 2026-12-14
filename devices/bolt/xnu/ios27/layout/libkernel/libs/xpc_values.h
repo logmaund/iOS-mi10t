@@ -12,7 +12,7 @@ static xpc_object_t xv_new(unsigned kind) {
     return x;
 }
 static bool xv_visit(xpc_object_t parent,xpc_object_t x,unsigned depth,unsigned *budget) {
-    if(parent==x || x->kind==XV_CONN || depth>xv_depth || !*budget) return false;
+    if(parent==x || x->kind==XV_CONN || x->kind==XV_ENDPOINT || depth>xv_depth || !*budget) return false;
     --*budget;
     for(unsigned i=0;i<x->count;i++)
         if(!xv_visit(parent,x->slots[i].value,depth+1,budget)) return false;
@@ -51,6 +51,24 @@ XV_SET(uint64,uint64_t)
 XV_SET(bool,bool)
 #undef XV_SET
 
+#ifdef LAB_ENDPOINTS
+XV_API xpc_object_t xpc_date_create(int64_t nanoseconds) {
+    xpc_object_t x=xv_new(XV_DATE);
+    x->signed_value=nanoseconds;
+    return x;
+}
+XV_API int64_t xpc_date_get_value(xpc_object_t x) {
+    return x && x->kind==XV_DATE?x->signed_value:0;
+}
+XV_API xpc_object_t xpc_uuid_create(const uint8_t bytes[16]) {
+    xpc_object_t x=xv_new(XV_UUID);
+    dict_copy(x->uuid,bytes,16);
+    return x;
+}
+XV_API const uint8_t *xpc_uuid_get_bytes(xpc_object_t x) {
+    return x && x->kind==XV_UUID?x->uuid:NULL;
+}
+#endif
 static xpc_object_t xv_text(const uint8_t *s,unsigned n) {
     if(n>xv_bytes || !xv_utf8(s,n)) return NULL;
     xpc_object_t x=xv_new(XV_STRING);
@@ -153,6 +171,10 @@ static bool xv_encode(XVWire *w,xpc_object_t x,unsigned depth,unsigned *nodes) {
             const void *p=x->kind==XV_STRING?x->text:xpc_data_get_bytes_ptr(x);
             return !n || (p && xv_write(w,p,n));
         }
+#ifdef LAB_ENDPOINTS
+        case XV_DATE: return xv_write(w,&x->signed_value,8);
+        case XV_UUID: return xv_write(w,x->uuid,16);
+#endif
         case XV_BOOL: return xv_byte(w,x->bits);
         case XV_INT: case XV_UINT: case XV_DOUBLE: return xv_write(w,&x->bits,8);
         default: return false;
@@ -177,6 +199,9 @@ static xpc_object_t xv_unpack(const XVTree *t,const uint8_t *p,unsigned i) {
         return x;
     }
     p+=v->start;
+#ifdef LAB_ENDPOINTS
+    if(v->kind==XV_UUID) return xpc_uuid_create(p);
+#endif
     if(v->kind==XV_STRING) return xv_text(p,v->count);
     if(v->kind==XV_DATA) return xpc_data_create(p,v->count);
     if(v->kind==XV_BOOL) return xpc_bool_create(*p);

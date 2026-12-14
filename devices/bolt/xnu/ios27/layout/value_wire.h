@@ -3,7 +3,7 @@
 // Scalars use a tag followed by a fixed width or a one-byte length.
 #pragma once
 #include "../xpc/channel.h"
-enum { XV_DICT=1,XV_ARRAY,XV_STRING,XV_INT,XV_UINT,XV_DOUBLE,XV_BOOL,XV_DATA,XV_CONN };
+enum { XV_DICT=1,XV_ARRAY,XV_STRING,XV_INT,XV_UINT,XV_DOUBLE,XV_BOOL,XV_DATA,XV_CONN,XV_DATE,XV_UUID,XV_ENDPOINT };
 enum { xv_request=6400,xv_bytes=100,xv_nodes=32,xv_depth=6 };
 typedef struct { uint8_t bytes[xv_bytes]; unsigned len; } XVWire;
 typedef struct { char key[17]; uint8_t kind,count,start,next; } XVNode;
@@ -50,6 +50,10 @@ static int xv_parse(XVTree *t,Slice s,unsigned depth,int keyed) {
         }
     } else {
         switch(v->kind) {
+#ifdef LAB_ENDPOINTS
+            case XV_DATE: v->count=8; break;
+            case XV_UUID: v->count=16; break;
+#endif
             case XV_BOOL: v->count=1; break;
             case XV_INT: case XV_UINT: case XV_DOUBLE: v->count=8; break;
             case XV_STRING: case XV_DATA:

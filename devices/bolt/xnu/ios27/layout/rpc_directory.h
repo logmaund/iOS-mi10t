@@ -1,5 +1,10 @@
 // The supervisor owns a private directory. Each client gets one initial
-// provider and one replacement, both started on lookup and reaped here.
+// provider and replacements, each started on lookup and reaped here.
+#ifdef LAB_ENDPOINTS
+enum { provider_count=4 };
+#else
+enum { provider_count=2 };
+#endif
 #include "../mach/protocol.h"
 static Port directory;
 
@@ -12,7 +17,7 @@ static void open_directory(void) {
 static void serve_lookups(uint32_t client) {
     const char expected[24]=SCALE_NAME;
     uint32_t previous=0;
-    for(unsigned generation=1;generation<=2;generation++) {
+    for(unsigned generation=1;generation<=provider_count;generation++) {
         Request lookup,publish;
         if(receive_request(directory,&lookup) || lookup.id!=LOOKUP || lookup.right ||
            lookup.body.pid!=client || !same_name(lookup.body.name,expected) ||
@@ -21,7 +26,14 @@ static void serve_lookups(uint32_t client) {
         long pid=syscall_fork(&child);
         if(pid<0) finish(122);
         if(child) {
-            const char *args[]={"/bin/rpc_scale",generation==1?"delay":NULL,NULL},*env[]={NULL};
+            const char *args[]={"/bin/rpc_scale",NULL,NULL,NULL},*env[]={NULL};
+            if(generation==1) args[1]="delay";
+#ifdef LAB_ENDPOINTS
+            if(generation>=3) {
+                args[1]="connection";
+                args[2]=generation==3?"interrupt":"replacement";
+            }
+#endif
             syscall6(EXECVE,(long)args[0],(long)args,(long)env,0,0,0);
             finish(123);
         }

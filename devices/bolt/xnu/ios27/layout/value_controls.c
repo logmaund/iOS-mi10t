@@ -15,6 +15,15 @@ int main(void) {
     REQUIRE(xv_validate(&tree,(Slice){good,sizeof(good)}));
     REQUIRE(tree.used==7 && tree.items[1].next==5 && tree.items[5].next==7);
     for(unsigned n=0;n<sizeof(good);n++) REQUIRE(!xv_validate(&tree,(Slice){good,n}));
+#ifdef LAB_ENDPOINTS
+    const uint8_t timed[]={XV_DICT,2,1,'t',XV_DATE,0,0,0,0,0,0,0,128,
+        1,'u',XV_UUID,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,255};
+    REQUIRE(xv_validate(&tree,(Slice){timed,sizeof(timed)}));
+    REQUIRE(tree.items[1].count==8 && tree.items[2].count==16);
+    for(unsigned n=0;n<sizeof(timed);n++) REQUIRE(!xv_validate(&tree,(Slice){timed,n}));
+    INVALID(XV_DICT,1,1,'t',XV_DATE,0,1,2,3,4,5,6);
+    INVALID(XV_DICT,1,1,'x',XV_ENDPOINT,1,2,3,4);
+#endif
     INVALID(XV_DICT,0,0);
     INVALID(XV_ARRAY,0);
     INVALID(XV_DICT,1,0,XV_BOOL,1);

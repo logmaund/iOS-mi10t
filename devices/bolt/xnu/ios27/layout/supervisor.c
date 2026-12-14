@@ -101,7 +101,11 @@ __attribute__((noreturn)) void supervise(void) {
     LOG("fresh exec matched after teardown and exited 57");
 #ifdef LAB_RPC
     if(drop_receive(directory)) finish(127);
+#ifdef LAB_ENDPOINTS
+    LOG("12 providers reaped and directory closed");
+#else
     LOG("three service pairs reaped and directory closed");
+#endif
 #endif
     finish(0);
 }

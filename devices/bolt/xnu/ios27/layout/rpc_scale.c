@@ -39,6 +39,16 @@ static void first_generation(void) {
 
 __attribute__((noreturn)) void probe(uint64_t *stack) {
     if(stack[0]==2) first_generation();
+#ifdef LAB_ENDPOINTS
+    if(stack[0]==3) {
+        const char *role=(const char *)stack[3];
+        xe_generation=role[0]=='i'?3:4;
+        int rc=serve_dictionary();
+        // The interrupted call must never be sent to the new provider.
+        if(xe_generation!=4 || xe_requests!=1) finish(115);
+        finish(rc);
+    }
+#endif
     if(stack[0]!=1) finish(114);
     finish(serve_dictionary());
 }

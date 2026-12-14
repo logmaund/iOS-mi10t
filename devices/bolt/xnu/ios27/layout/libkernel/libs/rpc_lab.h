@@ -20,6 +20,9 @@ typedef struct {
 void run_xpc_data(RpcClient *);
 #ifdef LAB_VALUES
 void run_xpc_values(RpcClient *);
+#ifdef LAB_ENDPOINTS
+void run_xpc_endpoints(RpcClient *);
+#endif
 #endif
 #endif
 static void rpc_lookup(RpcClient *c) {
@@ -187,6 +190,11 @@ void run_rpc_loop(void) {
     CHECK(events==9 && disposed==25+extra_blocks && c->timed_out==1 && c->late==1 && c->retries==1);
     loop_empty(loop);
     loop_change(loop,loop->inbox,EVFILT_MACHPORT,EV_DELETE,0,0);
-    CHECK(!drop_receive(loop->inbox) && !drop_send(c->service) && !drop_send(c->directory));
+    CHECK(!drop_receive(loop->inbox) && !drop_send(c->service));
+#ifdef LAB_ENDPOINTS
+    c->service=0;
+    run_xpc_endpoints(c);
+#endif
+    CHECK(!drop_send(c->directory));
     CHECK(!syscall6(SYS_close,loop->fd,0,0,0,0,0));
 }
