@@ -36,6 +36,10 @@ static int matches(const Byte *p,const Byte *end,const char *s) {
     return 0;
 }
 
+#ifdef STARTUP_TEST
+#include "startup.h"
+#endif
+
 #ifdef RELAY_TEST
 #include "relay.h"
 #endif
@@ -115,6 +119,10 @@ static int run_test(Byte *app) {
     const int *imported_data=(Data)(lib+bias);
     const int *local_data=(Data)(app+LOCAL_BIAS_OFFSET);
 #include "assign.inc"
+#ifdef STARTUP_TEST
+    int startup_error=initialize(app);
+    if(startup_error) return startup_error;
+#endif
     if(syscall6(PROTECT,(long)slots,PAGE,1,0,0,0)) return BAD_DATA;
     const volatile uint64_t *words=(const volatile uint64_t *)slots;
     if(words[0]==words[1] && words[3]==words[4] && words[4]==words[5]) return NO_DIVERSITY;

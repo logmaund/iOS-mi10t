@@ -8,8 +8,11 @@ from run import build_root
 from build import digest, kernel
 from experiment import boot, package, CPUS
 
-def scenarios(via_relay):
-    if via_relay:
+def scenarios(suite):
+    if suite=='startup':
+        import startup
+        return startup.scenarios()
+    if suite=='relay':
         import relay
         return relay.scenarios()
     return {'base':({'libProbe.dylib':'libProbe2.dylib'},57,[]),
@@ -18,12 +21,13 @@ def scenarios(via_relay):
             'wrong':({'libProbe.dylib':'libProbe6.dylib'},114,[])}
 
 
-def paths(work,via_relay):
-    return (work/'relay/full','relay212-') if via_relay else (work/'dynprobe/full','dyn212-')
+def paths(work,suite):
+    if suite=='startup': return work/'startup/full','startup212-'
+    return (work/'relay/full','relay212-') if suite else (work/'dynprobe/full','dyn212-')
 
 
-def check(text,label,via_relay=False):
-    _,code,steps=scenarios(via_relay)[label]
+def check(text,label,suite=None):
+    _,code,steps=scenarios(suite)[label]
     text=text.replace('\r','')
     need('Darwin Kernel Version 12377.121.6:' in text and text.count('a shell on the console')==1
          and text.index('a shell on the console')>text.find('ARCH finished'),'Missing guest shell')
@@ -36,7 +40,7 @@ def check(text,label,via_relay=False):
     rows=[re.sub(r'^fork: child \d+ ','fork: child ',line) for line in text.splitlines()
           if line.startswith(('ARCH ','DYN ','fork: '))]
     expected=['ARCH probe','DYN format 12 verified',*steps]
-    if code in (57,61):
+    if suite!='startup' and code in (57,61):
         expected.append('DYN resolved original' if label=='base' else 'DYN resolved reordered')
         expected.append('DYN 10 binds 202 rebases read-only')
     expected.extend([f'fork: child ran it and exited with {code}','ARCH finished'])
@@ -44,14 +48,14 @@ def check(text,label,via_relay=False):
     return code
 
 
-def run(lab,labels,via_relay):
+def run(lab,labels,suite):
     work=lab/'storage-lab/pac-kernel'
-    out,prefix=paths(work,via_relay)
-    cases=scenarios(via_relay)
+    out,prefix=paths(work,suite)
+    cases=scenarios(suite)
     labels=labels or list(cases)
     need(all(label in cases for label in labels),'Unknown test case')
     need(digest(work/'xnu'/kernel)==digest(work/'matrix/bolt.macho'),'Expected tested ARM64e kernel')
-    compile_fixture(lab,out,via_relay=via_relay)
+    compile_fixture(lab,out,via_relay=suite=='relay',initializers=suite=='startup')
     def stage(bindir,call):
         shutil.copy2(out/'app',bindir/'probe')
     providers=sorted({name for files,_,_ in cases.values() for name in files.values()})
@@ -72,7 +76,7 @@ def run(lab,labels,via_relay):
         def exercise(cpu):
             need(digest(efi)==before,'EFI changed')
             log=out/(label+'-'+cpu+'.log')
-            observed=check(boot(lab,efi,cpu,log),label,via_relay)
+            observed=check(boot(lab,efi,cpu,log),label,suite)
             return f'PASS {label} {cpu} exit {observed}'
         with ThreadPoolExecutor(max_workers=2) as pool:
             for result in pool.map(exercise,CPUS):
@@ -85,8 +89,10 @@ def run(lab,labels,via_relay):
 if __name__=='__main__':
     os.umask(0o077)
     parser=argparse.ArgumentParser()
-    parser.add_argument('--relay',action='store_true')
+    modes=parser.add_mutually_exclusive_group()
+    for mode in ('relay','startup'):
+        modes.add_argument('--'+mode,action='store_const',dest='suite',const=mode)
     parser.add_argument('lab',type=Path)
     parser.add_argument('cases',nargs='*')
     args=parser.parse_args()
-    run(args.lab.resolve(),args.cases,args.relay)
+    run(args.lab.resolve(),args.cases,args.suite)

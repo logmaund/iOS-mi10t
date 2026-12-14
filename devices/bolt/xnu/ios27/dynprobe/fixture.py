@@ -21,7 +21,7 @@ SYSTEM=('/usr/lib/libSystem.B.dylib','load')
 PROBE='/usr/lib/libProbe.dylib'
 
 
-def plan(tools,out,profiles,dependency):
+def plan(tools,out,profiles,dependency,roots):
     def symbols(path):
         text=subprocess.check_output([tools/'llvm-nm','-n',path],text=True)
         return {name:int(value,16) for value,name in re.findall(r'^([0-9a-fA-F]+) [TtSs] (_\w+)$',text,re.M)}
@@ -29,7 +29,7 @@ def plan(tools,out,profiles,dependency):
     data=app.read_bytes()
     info=macho(data)
     need(info['kind']==2 and info['entry']=='LC_MAIN' and info['interpreter']=='/usr/lib/dyld','Executable')
-    need(info['dependencies']==[SYSTEM,(dependency,'load')],'Application dependencies')
+    need(info['dependencies']==[SYSTEM,(dependency,'load')]+[(name,'load') for name in roots],'Application dependencies')
     need(info['fixups']==(49152,112),'App chain layout')
     need(sorted(imports(data,info))==[(dependency,'_bolt_bias',False),(dependency,'_bolt_value',False)],'Imports')
     need(compare(app)==basic+profiles,'Required authenticated slots')
@@ -47,6 +47,10 @@ def plan(tools,out,profiles,dependency):
     values=dict(APP_SIZE=len(data),APP_CRC=zlib.crc32(data),TABLE_OFFSET=table-base,
                 ENTRY_OFFSET=syms['_main']-base,ADJUST_OFFSET=local-base,
                 LOCAL_BIAS_OFFSET=syms['_local_bias']-base)
+    if roots:
+        receipt=syms['_receipt']-base
+        need(table-base+212*8<=receipt<=49152-4 and receipt%4==0,'Receipt layout')
+        values['RECEIPT_OFFSET']=receipt
     for bias in (2,4):
         path=out/f'libProbe{bias}.dylib'
         raw=path.read_bytes()
@@ -75,7 +79,8 @@ def plan(tools,out,profiles,dependency):
     (out/'plan.h').write_text(header)
 
 
-def build(lab,out,*,via_relay=False):
+def build(lab,out,*,via_relay=False,initializers=False):
+    need(not (via_relay and initializers),"Separate test suites")
     out.mkdir(parents=True,exist_ok=True)
     tools=lab/'bin'
     def call(*args):
@@ -97,14 +102,20 @@ def build(lab,out,*,via_relay=False):
              ('rebase','IA'):'local',('rebase','DA'):'local_data'}
     (out/'assign.inc').write_text(''.join(
         f'slots->slot{i}={sources[p[:2]]};\n' for i,p in enumerate(profiles)))
-    cc(here/'app.c','app.o','-I',out)
     target,dependency,flags=['libProbe2.dylib'],PROBE,[]
+    roots=[]
+    if initializers:
+        import startup
+        flags=['-DSTARTUP_TEST']
+        roots=startup.ROOTS
+        target+=startup.link(lab,out,here,cc,ld,call,SYSTEM)
+    cc(here/'app.c','app.o','-I',out,*flags)
     if via_relay:
         import relay
         target=relay.link(out,here,cc,ld,call,SYSTEM,PROBE)
         dependency,flags=relay.RELAY,['-DRELAY_TEST']
     call(*ld,'-L.','-lSystem','app.o',*target,'-o','app')
-    plan(tools,out,profiles,dependency)
+    plan(tools,out,profiles,dependency,roots)
     cc(here/'loader.c','loader.o','-I',out,'-I',lab/'hakios/tools/qemu-init',*flags)
     call(*ld,'-dylinker','-e','_start','loader.o','-o','dyld')
     loader=(out/'dyld').read_bytes()

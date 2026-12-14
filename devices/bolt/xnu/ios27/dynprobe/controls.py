@@ -5,10 +5,10 @@ from test import CPUS, scenarios, paths, check, digest, kernel, need
 from profiles import compare
 
 
-def controls(lab,via_relay):
+def controls(lab,suite):
     work=lab/'storage-lab/pac-kernel'
-    out,prefix=paths(work,via_relay)
-    cases=scenarios(via_relay)
+    out,prefix=paths(work,suite)
+    cases=scenarios(suite)
     summary=(out/'summary.log').read_text().splitlines()
     profiles=compare(out/'app')
     need(len(profiles)==212 and len(set(profiles[7:]))==205,'Profile count')
@@ -16,6 +16,13 @@ def controls(lab,via_relay):
     providers=sorted({name for files,_,_ in cases.values() for name in files.values()})
     for name in ['app','dyld',*providers]:
         need(f'{name} SHA-256 {digest(out/name)}' in summary,'Fixture changed')
+    if suite=='startup':
+        from fixture import SYSTEM
+        from startup import inspect, ALPHA, BETA
+        for name,identity,dep in [('Alpha',ALPHA,None),('Beta',BETA,None),
+                                  ('AlphaEdge',ALPHA,BETA),('BetaEdge',BETA,ALPHA),
+                                  ('BadBeta',BETA,None)]:
+            inspect(out/('lib'+name+'.dylib'),identity,dep,SYSTEM)
     rejected=0
     for label,(libraries,status,steps) in cases.items():
         package=work/(prefix+label)
@@ -28,23 +35,36 @@ def controls(lab,via_relay):
             copies=int(name in ('app','dyld') or name in libraries.values())
             need(root.count((out/name).read_bytes())==copies,'Unexpected file on '+label+': '+name)
         for cpu in CPUS:
-            text=(out/(label+'-'+cpu+'.log')).read_text(errors='replace')
-            need(check(text,label,via_relay)==status and f'PASS {label} {cpu} exit {status}' in summary,label)
+            # The serial console can emit CR CR LF. Normalize before multiline swaps.
+            text=(out/(label+'-'+cpu+'.log')).read_bytes().decode(errors='replace').replace('\r','')
+            need(check(text,label,suite)==status and f'PASS {label} {cpu} exit {status}' in summary,label)
             changes=[('ARCH finished',''),('a shell on the console',''),('DYN format 12 verified',''),
                      ('ARCH probe','panic(cpu 0)\nARCH probe'),('ARCH probe','a64emu: unexpected\nARCH probe'),
                      ('ROUNDTRIP-OK','ROUNDTRIP-FAIL'),('mismatches 0','mismatches 1'),
                      (' 0 skipped',' 1 skipped'),(f'exited with {status}','exited with 92')]
-            if label in ('base','changed'):
+            if status<100:
                 changes.extend([('DYN resolved','DYN unexpected'),('DYN 10 binds','DYN 9 binds')])
             else:
                 changes.append(('ARCH finished','DYN 10 binds 202 rebases read-only\nARCH finished'))
             changes.extend((step,'') for step in steps)
-            if via_relay and status>=100:
+            if suite=='relay' and status>=100:
                 changes.append(('ARCH finished','DYN resolved original\nARCH finished'))
+            if suite=='startup':
+                changes.append(('ARCH finished','DYN Alpha first\nARCH finished'))
+                if status<100:
+                    changes.extend([('DYN Beta first','DYN Alpha first'),
+                                    ('DYN Alpha second','DYN Alpha second\nDYN Alpha second'),
+                                    ('DYN initialized once','DYN cycle deferred')])
+                    alpha='DYN Alpha first\nDYN Alpha second'
+                    beta='DYN Beta first\nDYN Beta second'
+                    ordered=[alpha,beta] if label=='reverse' else [beta,alpha]
+                    changes.append(('\n'.join(ordered),'\n'.join(reversed(ordered))))
+                    changes.append((alpha,'DYN Alpha second\nDYN Alpha first'))
+                    changes.append((f'exited with {status}','exited with 58' if status==57 else 'exited with 57'))
             for old,new in changes:
-                need(old in text,'Unexpected control source')
+                need(old in text,('Missing control source',label,cpu,old))
                 try:
-                    check(text.replace(old,new,1),label,via_relay)
+                    check(text.replace(old,new,1),label,suite)
                 except ValueError:
                     rejected+=1
                 else:
@@ -54,7 +74,9 @@ def controls(lab,via_relay):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
-    parser.add_argument('--relay',action='store_true')
+    modes=parser.add_mutually_exclusive_group()
+    for mode in ('relay','startup'):
+        modes.add_argument('--'+mode,action='store_const',dest='suite',const=mode)
     parser.add_argument('lab',type=Path)
     args=parser.parse_args()
-    controls(args.lab.resolve(),args.relay)
+    controls(args.lab.resolve(),args.suite)

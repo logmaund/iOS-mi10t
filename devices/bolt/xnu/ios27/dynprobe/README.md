@@ -35,9 +35,30 @@ The [shared-cache inspection](../userspace/README.md#paths-from-launchd-to-provi
 
 The three failure codes are expected early stops before binding. Every guest returned to its shell. The separate cache reader and this executable test use different XNU builds.
 
+## Library initialization under XNU
+
+The startup suite runs four project-owned C constructors in two additional ARM64e libraries. The [read-only cache study](../userspace/README.md#shared-cache-mappings-and-startup-metadata) found a two-library cycle and 14 initializer offsets in the iOS startup dependencies. The new test uses the same offset format and models that kind of cycle with a small graph. Apple libraries remain outside the executable test.
+
+[constructors.c](constructors.c) provides two ordered functions per library. Each writes its own console marker and changes a private state word. [startup.py](startup.py) checks the linker's [initializer offset sections](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h), compares their order with dyld_info and checks each target against its library's code section. These checks use Apple's [initializer validation](https://github.com/apple-oss-distributions/dyld/blob/main/common/MachOAnalyzer.cpp) as a reference.
+
+[The guest](startup.h) verifies both library builds before the first call. It reads each peer dependency from the Mach-O load commands. Each mapping starts read-only. Only the code page becomes executable, and a separate private page holds writable state. The guest follows the two direct dependencies in their checked order, skips links to an active image and revisits both roots after completion. It checks each constructor's result and stores the two completed values in order on the app's binding page before making it read-only.
+
+[The app](app.c) validates the combined value after its existing 212 field checks. Beta then Alpha gives 3412 and exit 57. Alpha then Beta gives 1234 and exit 58. The same executable, interpreter and libProbe are used in all cases. The table gives guest exit codes. The final three rows are expected early stops.
+
+| Project library configuration | Execution observed | QEMU max | Cortex-A710 |
+| --- | --- | ---: | ---: |
+| Alpha depends on Beta | Beta then Alpha | 57 | 57 |
+| Alpha and Beta depend on each other | One back edge, Beta then Alpha | 57 | 57 |
+| Beta depends on Alpha | Alpha then Beta | 58 | 58 |
+| Missing Beta | No constructors | 124 | 124 |
+| Alpha build in Beta's place | No constructors | 125 | 125 |
+| Beta's second constructor stores the wrong value | Both Beta steps, no Alpha or app entry | 128 | 128 |
+
+The project loader uses a fixed build plan, handles one peer per library and exports no system services to the fixtures. The state values and app handoff are specific to this test. The experiment leaves real dyld startup order, shared-cache execution, Objective-C registration and hardware compatibility open.
+
 ## Reproduce on the development Mac
 
-Use the [ARM64e kernel build and matrix reference](../pac-kernel/README.md), the existing [iOS inspection inputs](../userspace/README.md), and the local Apple and LLVM toolchains. From this directory run the two commands below. The test starts the pair of QEMU models concurrently per case. The existing guest root builder emits Mac SDK warnings while cross-compiling.
+Use the [ARM64e kernel build and matrix reference](../pac-kernel/README.md), the existing [iOS inspection inputs](../userspace/README.md), and the local Apple and LLVM toolchains. From this directory run the commands below. The test starts the pair of QEMU models concurrently per case. The existing guest root builder emits Mac SDK warnings while cross-compiling.
 
 ```sh
 umask 077
@@ -47,8 +68,12 @@ py="$lab/.venv/bin/python"
 "$py" -B controls.py "$lab"
 "$py" -Bu test.py --relay "$lab"
 "$py" -B controls.py --relay "$lab"
+"$py" -Bu test.py --startup "$lab"
+"$py" -B controls.py --startup "$lab"
 ```
 
 The private output directory is storage-lab/pac-kernel/dynprobe/full. It contains summary.log, eight serial logs, the generated layout and the fixture images. [controls.py](controls.py) checks the files in each of the four packaged disks, verifies each original report and rejects 84 altered reports. Rebuilding the prior static test with the shared RAM disk helper reproduced its original SHA-256.
 
 The relay suite saves its separate summary and ten serial logs in storage-lab/pac-kernel/relay/full. The five packaged images passed verification and 122 altered reports were rejected.
+
+The startup suite saves its six packages and twelve serial reports under storage-lab/pac-kernel, with summary.log under startup/full. All twelve guests returned to the project shell. The checker rejected 228 altered reports, including swapped steps, duplicate calls and incorrect exit codes. A separate rebuild reproduced the app, interpreter and five constructor libraries byte for byte.
