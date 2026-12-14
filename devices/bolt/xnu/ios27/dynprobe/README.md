@@ -134,7 +134,25 @@ The [thread runtime](thread_runtime.h) uses the project's XNU bsdthread interfac
 
 Each complete run required 1,024 updates, 1,026 successful weak-to-strong loads including both initial local owners, and 1,027 releases including the original allocation. The negative case required exactly 1,023 updates. All eight guests returned to the shell and the checker rejected 254 changed reports. Repeating the unordered case twice per CPU model gave four more successful boots with the same EFI file. The logs are in storage-lab/pac-kernel/threads/full in the private lab.
 
-XNU reported one processor in each guest. This test exercises interleaving on one processor with two threads and a fixed class layout. It leaves simultaneous multicore execution, concurrent autorelease pools, and weak reads during the final release unverified. No iOS library ran and neither phone was connected to the test.
+XNU reported one processor in each guest. This test exercises interleaving on one processor with two threads and a fixed class layout. It leaves simultaneous multicore execution and weak reads during the final release unverified. The next suite tests overlapping pools with thread-private objects. No iOS library ran and neither phone was connected to the test.
+
+## Concurrent autorelease pools and thread-local storage
+
+Both XNU threads run the same [ARC client](tls_client.m). Each holds two nested autorelease pools open until the other reaches the same point. Each pool owns a pending release for a different object. After clearing its strong locals, the client calls methods through weak variables and checks that each becomes nil when its pool drains.
+
+Clang emits a [C11 thread-local variable](tls_storage.c) with one 24-byte [Mach-O descriptor](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h) and a 112-byte initial template. The host checks the section types, bytes, resolver reference and compiled accessor. On first access the [test resolver](tls_runtime.h) copies the template into one of two blocks selected by XNU thread ID. The test checks distinct addresses, per-thread values, the owner of every destruction and the order of all four deallocations. After both threads finish using their pools, the main thread reads back every byte of both cleared blocks.
+
+| Case | Required outcome |
+| --- | --- |
+| main | Main drains its inner pool first and its outer pool last |
+| worker | Worker drains its inner pool first and its outer pool last |
+| race | Either thread can drain first at each level |
+| foreign | Both threads reject the other thread's inner token before either can drain |
+| early | Worker returns inside both scopes and drains both before main calls its objects again |
+
+All five cases returned the expected exit code 57 and reached the shell on both QEMU max and Cortex-A710. An additional boot of the unchanged race image passed on each model. The checker rejected 310 edited reports and four separate changes to the descriptor or template in copies of the project library. The logs and summary are in `storage-lab/pac-kernel/tls/full` in the private lab.
+
+The resolver supports this one descriptor and these two threads. Cleanup is explicit on ordinary returns. The test does not cover thread cancellation, exceptions, automatic TLS destructors, dynamic library unloading or simultaneous multicore execution. Only project classes and runtime functions execute in this test. The iOS inputs remain read-only on the Mac.
 
 ## Reproduce on the development Mac
 
@@ -158,6 +176,8 @@ py="$lab/.venv/bin/python"
 "$py" -B controls.py --pools "$lab"
 "$py" -Bu test.py --threads "$lab"
 "$py" -B controls.py --threads "$lab"
+"$py" -Bu test.py --tls "$lab"
+"$py" -B controls.py --tls "$lab"
 ```
 
 The private output directory is storage-lab/pac-kernel/dynprobe/full. It contains summary.log, eight serial logs, the generated layout and the fixture images. [controls.py](controls.py) checks the files in each of the four packaged disks, verifies each original report and rejects 84 altered reports. Rebuilding the prior static test with the shared RAM disk helper reproduced its original SHA-256.

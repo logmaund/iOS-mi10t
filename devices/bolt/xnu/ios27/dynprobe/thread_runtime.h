@@ -1,17 +1,13 @@
 // Two participants and one shared child in a private XNU process. Use the
 // same custom-stack bsdthread ABI as the project's qemu-init threads test.
-extern int test_mode(void);
-extern int participate(unsigned role);
-extern int exercise_threads(ClassRecord *cls);
-enum { create_call=360,terminate_call=361,register_call=366,self_id=372,
-       wait_call=515,wake_call=516,compare_wait=1,custom_stack=0x01000000 };
+#include "thread_sync.h"
 typedef struct { ClassRecord *isa; int value; } SharedChild;
 static SharedChild *live;
 static void **weak_slot;
 static unsigned refs,loads,releases,nil_reads,deallocations,updates,errors;
-static int final_value,worker_result;
-static long main_id,worker_id,final_id;
-static unsigned mutex,phase[2],batches[2],done;
+static int final_value;
+static long final_id;
+static unsigned mutex,batches[2];
 
 static void lock_shared(void) {
     unsigned free=0;
@@ -23,19 +19,6 @@ static void unlock_shared(void) {
     if(__atomic_exchange_n(&mutex,0,__ATOMIC_RELEASE)==2)
         syscall6(wake_call,compare_wait,(long)&mutex,0,0,0,0);
 }
-static void publish(unsigned *word,unsigned value) {
-    __atomic_store_n(word,value,__ATOMIC_RELEASE);
-    syscall6(wake_call,compare_wait,(long)word,0,0,0,0);
-}
-static int await_phase(unsigned *word,unsigned goal) {
-    for(unsigned tries=0;tries<2000;tries++) {
-        unsigned observed=__atomic_load_n(word,__ATOMIC_ACQUIRE);
-        if(observed>=goal) return 1;
-        syscall6(wait_call,compare_wait,(long)word,observed,5000,0,0);
-    }
-    return 0;
-}
-
 void *class_createInstance(ClassRecord *cls,unsigned long extra) {
     if(cls!=child || extra || live) return 0;
     long address=syscall6(197,0,16384,3,0x1002,-1,0);
@@ -131,28 +114,8 @@ int sync_phase(unsigned role,unsigned next) {
     return 1;
 }
 
-// This fixed entry receives a thread port in x1. It never returns or calls
-// a function supplied through a syscall argument. The stack is process-owned.
-__attribute__((used,noreturn)) void worker_entry(long memory,long port) {
-    (void)memory;
-    worker_id=syscall6(self_id,0,0,0,0,0,0);
-    worker_result=participate(1);
-    publish(&done,1);
-    syscall6(terminate_call,0,0,port,0,0,0);
-    syscall6(SYS_exit,181,0,0,0,0,0);
-    __builtin_unreachable();
-}
-int launch_worker(void) {
-    // Use the compiler's ARM64e function-pointer representation at registration.
-    void (*entry)(long,long)=worker_entry;
-    main_id=syscall6(self_id,0,0,0,0,0,0);
-    if(syscall6(register_call,(long)entry,0,0,0,0,0)<0) { STEP("thread registration failed"); return 0; }
-    long stack=syscall6(197,0,81920,3,0x1002,-1,0);
-    if(stack<=0 || syscall6(create_call,(long)entry,0,stack+65536,stack+65536,custom_stack,0)<0) {
-        STEP("thread creation failed"); return 0;
-    }
-    return await_phase(&phase[1],1);
-}
+#include "worker.h"
+
 int collect_worker(int result) {
     if(!await_phase(&done,1) || worker_id<=0 || main_id<=0 || worker_id==main_id) return 179;
     if(worker_result!=result || phase[0]!=4 || phase[1]!=4) return 180;

@@ -28,6 +28,16 @@ static int exercise_objc(Byte *app) {
     if(syscall6(PROTECT,addr+2*PAGE,4*PAGE,3,0,0,0)) return 135;
     for(unsigned i=0;i<sizeof(class_slots)/sizeof(*class_slots);i++) {
         const ClassSlot *slot=class_slots+i;
+#ifdef TLS_TEST
+        if(slot->site==0x100a0) {
+            // The sole TLV descriptor belongs to the compiled project accessor.
+            if(slot->target!=TLS_ENTRY || slot->tag) return 131;
+            typedef void *(*Resolver)(const unsigned char *);
+            *(Resolver *)(base+slot->site)=(Resolver)ptrauth_sign_unauthenticated(
+                base+TLS_ENTRY,ptrauth_key_function_pointer,0);
+            continue;
+        }
+#endif
         switch(slot->tag) {
             case 0: *(void **)(base+slot->site)=base+slot->target; break;
             REBASE_FIELD(0x6ae1)
@@ -39,7 +49,9 @@ static int exercise_objc(Byte *app) {
     }
     if(syscall6(PROTECT,addr+2*PAGE,3*PAGE,1,0,0,0) ||
        syscall6(PROTECT,addr+PAGE,PAGE,5,0,0,0)) return 135;
-#ifdef THREAD_TEST
+#ifdef TLS_TEST
+    REPORT("DYN 43 TLS rebases");
+#elif defined(THREAD_TEST)
     REPORT("DYN 42 thread rebases");
 #elif defined(POOL_TEST)
     REPORT("DYN 42 pool rebases");

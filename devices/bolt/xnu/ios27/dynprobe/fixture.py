@@ -79,8 +79,8 @@ def plan(tools,out,profiles,dependency,roots):
     (out/'plan.h').write_text(header)
 
 
-def build(lab,out,*,via_relay=False,initializers=False,classes=False,objects=False,pools=False,threads=False):
-    need(sum((via_relay,initializers,classes,objects,pools,threads))<=1,"Separate test suites")
+def build(lab,out,*,via_relay=False,initializers=False,classes=False,objects=False,pools=False,threads=False,tls=False):
+    need(sum((via_relay,initializers,classes,objects,pools,threads,tls))<=1,"Separate test suites")
     out.mkdir(parents=True,exist_ok=True)
     tools=lab/'bin'
     def call(*args):
@@ -104,10 +104,10 @@ def build(lab,out,*,via_relay=False,initializers=False,classes=False,objects=Fal
         f'slots->slot{i}={sources[p[:2]]};\n' for i,p in enumerate(profiles)))
     target,dependency,flags=['libProbe2.dylib'],PROBE,[]
     roots=[]
-    if classes or objects or pools or threads:
+    if classes or objects or pools or threads or tls:
         import class_probe
         suite=next(name for name,active in [('objc',classes),('objects',objects),
-                                             ('pools',pools),('threads',threads)] if active)
+                                             ('pools',pools),('threads',threads),('tls',tls)] if active)
         flags=['-DCLASS_TEST',*class_probe.compile_flags(suite)]
         roots=[class_probe.LIB]
         target+=class_probe.link(lab,out,here,cc,ld,call,SYSTEM,suite)

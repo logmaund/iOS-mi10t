@@ -23,7 +23,7 @@ def controls(lab,suite):
                                   ('AlphaEdge',ALPHA,BETA),('BetaEdge',BETA,ALPHA),
                                   ('BadBeta',BETA,None)]:
             inspect(out/('lib'+name+'.dylib'),identity,dep,SYSTEM)
-    if suite in ('objc','objects','pools','threads'):
+    if suite in ('objc','objects','pools','threads','tls'):
         from fixture import SYSTEM
         from class_probe import inspect, VARIANTS, check_inventory
         check_inventory(lab)
@@ -31,6 +31,24 @@ def controls(lab,suite):
         layouts=[inspect(out/('Obj'+name+'.dylib'),lab/'bin',SYSTEM,suite)
                  for name,_,_ in builds]
         need(layouts.count(layouts[0])==len(layouts),'Changed class layout')
+    if suite=='tls':
+        # Change only private copies of our own fixture. A failure elsewhere
+        # (e.g. running a host tool) must not count as a rejected template.
+        from tempfile import TemporaryDirectory
+        original=(out/'ObjMain.dylib').read_bytes()
+        with TemporaryDirectory(dir=out) as directory:
+            test_file=Path(directory)/'altered.dylib'
+            for offset in (0x100a8,0x100b0,0x100b8,0x100b8+111):
+                changed=bytearray(original)
+                changed[offset]^=1
+                test_file.write_bytes(changed)
+                try:
+                    inspect(test_file,lab/'bin',SYSTEM,suite)
+                except ValueError as error:
+                    if str(error)!='TLS initial values': raise
+                else:
+                    raise AssertionError(('Accepted changed TLS initial values',offset))
+        print('PASS changed TLS key, offset, magic and trailing byte rejected')
     rejected=0
     for label,(libraries,status,steps) in cases.items():
         package=work/(prefix+label)
@@ -69,7 +87,7 @@ def controls(lab,suite):
                     changes.append(('\n'.join(ordered),'\n'.join(reversed(ordered))))
                     changes.append((alpha,'DYN Alpha second\nDYN Alpha first'))
                     changes.append((f'exited with {status}','exited with 58' if status==57 else 'exited with 57'))
-            if suite in ('objc','objects','pools','threads'):
+            if suite in ('objc','objects','pools','threads','tls'):
                 changes.append(('ARCH finished','DYN Child +load\nARCH finished'))
                 if status<100:
                     changes.extend([('DYN Root +load\nDYN Child +load','DYN Child +load\nDYN Root +load'),
@@ -107,6 +125,12 @@ def controls(lab,suite):
                     changes.append((steps[8],'DYN '+wrong))
                 else:
                     changes.append(('short count rejected','1024 updates 1026 promotions 1027 releases'))
+            if suite=='tls':
+                wrong='worker inner first main outer first' if label=='race' else 'unordered pool drains'
+                changes.extend([('two distinct TLS blocks','one TLS block'),
+                                ('four deallocs','three deallocs'),('two TLS cleanups','one TLS cleanup'),
+                                (steps[7],'DYN '+wrong),(steps[8],steps[8]+'\n'+steps[8]),
+                                (steps[7]+'\n'+steps[8],steps[8]+'\n'+steps[7])])
             for old,new in changes:
                 need(old in text,('Missing control source',label,cpu,old))
                 try:
@@ -121,7 +145,7 @@ def controls(lab,suite):
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     modes=parser.add_mutually_exclusive_group()
-    for mode in ('relay','startup','objc','objects','pools','threads'):
+    for mode in ('relay','startup','objc','objects','pools','threads','tls'):
         modes.add_argument('--'+mode,action='store_const',dest='suite',const=mode)
     parser.add_argument('lab',type=Path)
     args=parser.parse_args()

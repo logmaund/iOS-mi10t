@@ -64,7 +64,9 @@ static int invoke(const RelativeMethod *m,ClassRecord *receiver,const char *cmd,
     return fn(receiver,cmd,arg);
 }
 
-#ifdef THREAD_TEST
+#ifdef TLS_TEST
+#include "tls_runtime.h"
+#elif defined(THREAD_TEST)
 #include "thread_runtime.h"
 #elif defined(OBJECT_TEST)
 #include "object_runtime.h"
