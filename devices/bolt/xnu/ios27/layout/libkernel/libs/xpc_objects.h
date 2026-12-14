@@ -2,7 +2,12 @@
 // Process-local type identities. The private wire carries tags, never
 // descriptor addresses or a dictionary's reply context.
 typedef const struct XOType { unsigned kind; } *xpc_type_t;
-#define XO_TYPES(X) \
+#ifdef LAB_TRANSFER
+#define XT_TYPES(X) X(error,XV_ERROR) X(fd,XV_FD)
+#else
+#define XT_TYPES(X)
+#endif
+#define XO_TYPES(X) XT_TYPES(X) \
     X(dictionary,XV_DICT) X(array,XV_ARRAY) X(string,XV_STRING) \
     X(int64,XV_INT) X(uint64,XV_UINT) X(double,XV_DOUBLE) X(bool,XV_BOOL) \
     X(data,XV_DATA) X(connection,XV_CONN) X(date,XV_DATE) X(uuid,XV_UUID) \
@@ -21,6 +26,10 @@ XV_API __attribute__((optnone)) xpc_type_t xpc_get_type(xpc_object_t x) {
     return NULL;
 }
 #undef XO_TYPES
+#undef XT_TYPES
+#ifdef LAB_TRANSFER
+#include "xpc_transfer.h"
+#endif
 
 // Copy the graph itself, independent of the smaller message byte limit.
 // In particular a copy of a received dictionary cannot consume its reply.
@@ -48,6 +57,9 @@ static xpc_object_t xo_copy(xpc_object_t x,unsigned depth) {
         case XV_UUID: return xpc_uuid_create(x->uuid);
         case XV_NULL: return xpc_null_create();
         case XV_DATA: return xpc_data_create(xpc_data_get_bytes_ptr(x),xpc_data_get_length(x));
+#ifdef LAB_TRANSFER
+        case XV_FD: case XV_ERROR:
+#endif
         case XV_ENDPOINT: return xpc_retain(x);
         default: return NULL;
     }
@@ -89,7 +101,7 @@ XV_API bool xpc_equal(xpc_object_t x,xpc_object_t y) { return xo_equal(x,y,1); }
 static XOContext *xo_context(xpc_connection_t peer,Port right,unsigned serial,bool outgoing) {
     XOContext *route=mfm_alloc(sizeof(*route));
     CHECK(route);
-    *route=(XOContext){xpc_retain(peer),right,serial,outgoing};
+    *route=(XOContext){.peer=xpc_retain(peer),.right=right,.serial=serial,.outgoing=outgoing};
     return route;
 }
 XV_API xpc_connection_t xpc_dictionary_get_remote_connection(xpc_object_t x) {
@@ -98,6 +110,12 @@ XV_API xpc_connection_t xpc_dictionary_get_remote_connection(xpc_object_t x) {
 XV_API xpc_object_t xpc_dictionary_create_reply(xpc_object_t original) {
     xpc_connection_t peer=xpc_dictionary_get_remote_connection(original);
     if(!peer || original->route->outgoing) return NULL;
+#ifdef LAB_TRANSFER
+    uintptr_t owner=__atomic_load_n(&original->route->owner,__ATOMIC_ACQUIRE);
+    if((owner && owner!=(uintptr_t)pthread_self()) ||
+       !__atomic_compare_exchange_n(&original->route->owner,&owner,2,false,
+                                    __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return NULL;
+#endif
     Port right=__atomic_exchange_n(&original->route->right,0,__ATOMIC_ACQ_REL);
     if(!right) return NULL;
     xpc_object_t reply=xpc_dictionary_create(NULL,NULL,0);
@@ -114,6 +132,10 @@ static bool xo_send_reply(xpc_connection_t peer,xpc_object_t response) {
     XVWire w;
     Dict d;
     reset_dict(&d);
+#ifdef LAB_TRANSFER
+    xpc_object_t file=xpc_dictionary_get_value(response,"file");
+    if(file && file->kind==XV_FD) return xt_send_file(r,response,file);
+#endif
     if(!xv_pack(&w,response) || !put_data(&d,"tree",w.bytes,w.len)) return false;
     Port right=__atomic_exchange_n(&r->right,0,__ATOMIC_ACQ_REL);
     if(!right) return false;

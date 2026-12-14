@@ -83,11 +83,15 @@ static void xe_activate(XVConnection *c) {
 static void xe_interrupted(XVConnection *c) {
     CHECK(!drop_send(c->service));
     c->service=0;
+#ifdef LAB_TRANSFER
+    c->handler(XT_INTERRUPTED);
+#else
     xpc_object_t event=xpc_dictionary_create(NULL,NULL,0);
     xpc_dictionary_set_bool(event,"interrupted",true);
     xpc_dictionary_set_uint64(event,"pid",c->pid);
     c->handler(event);
     xpc_release(event);
+#endif
     // The earlier request may have run. Resolve once for subsequent work
     // without replaying it or reporting a successful reply.
     if(!xe_lookup(c)) c->pid=0;
@@ -134,7 +138,27 @@ static void xe_pump(xpc_connection_t x) {
         if(c->role==xe_listener) {
             CHECK(h.id==xe_open && (h.bits&31)==ONCE);
             xe_incoming_peer(c,&e,h.remote);
+#ifdef LAB_TRANSFER
+        } else if(h.id==xt_request || h.id==xt_shutdown) {
+            CHECK(c->role==xe_incoming && !c->draining && e.serial==++c->received);
+            if(h.id==xt_shutdown) {
+                CHECK(!h.remote && !e.port && !e.dict.count);
+                c->draining=true;
+                c->handler(XT_IMMINENT);
+            } else {
+                CHECK(h.remote && (h.bits&31)==ONCE && e.port && e.dict.count==1 &&
+                      is_text(&e.dict,"key","file"));
+                xpc_object_t request=xpc_dictionary_create(NULL,NULL,0);
+                xv_put(request,"file",xt_file(e.port));
+                request->route=xo_context(x,h.remote,e.serial,false);
+                c->handler(request);
+                xpc_release(request);
+            }
+#endif
         } else {
+#ifdef LAB_TRANSFER
+            CHECK(!c->draining);
+#endif
             Slice s;
             XVTree tree;
 #ifdef LAB_OBJECTS

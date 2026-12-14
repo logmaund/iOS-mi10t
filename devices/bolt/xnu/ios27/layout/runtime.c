@@ -147,6 +147,11 @@ int layout_begin(void) {
     say("LIBKERNEL XPC objects 13 types, deep copy, ordered arrays and key-based equality\n");
     say("LIBKERNEL XPC objects explicit null preserved, replies 2 then 1, third abandoned\n");
     say("LIBKERNEL XPC objects copied and mismatched routes rejected, one reply per request\n");
+#ifdef LAB_TRANSFER
+    say("LIBKERNEL XPC transfer typed interruption, reconnect and terminal invalidation\n");
+    say("LIBKERNEL XPC transfer fileport round trip, two duplicates and shared offset 8\n");
+    say("LIBKERNEL XPC transfer deferred one-shot reply and peer shutdown notice\n");
+#endif
 #endif
 #endif
 #endif

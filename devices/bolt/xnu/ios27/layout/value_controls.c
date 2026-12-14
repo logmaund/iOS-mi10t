@@ -30,6 +30,11 @@ int main(void) {
     REQUIRE(tree.used==4 && tree.items[2].count==0 && tree.items[3].kind==XV_NULL);
     INVALID(XV_DICT,1,1,'v',XV_NULL,0);
     INVALID(XV_DICT,1,1,'v',XV_ARRAY,2,XV_NULL);
+#ifdef LAB_TRANSFER
+    INVALID(XV_DICT,1,1,'v',XV_FD);
+    INVALID(XV_DICT,1,1,'v',XV_FD,3,0,0,0);
+    INVALID(XV_DICT,1,1,'v',XV_ERROR);
+#endif
 #endif
     INVALID(XV_DICT,0,0);
     INVALID(XV_ARRAY,0);

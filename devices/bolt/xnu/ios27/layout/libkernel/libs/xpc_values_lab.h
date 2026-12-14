@@ -1,5 +1,12 @@
 // Valid job with a nested heterogeneous argument list. The remote process
 // doubles its signed input and preserves the remaining typed fields.
+static bool xv_canceled(xpc_object_t event) {
+#ifdef LAB_TRANSFER
+    return event==XT_INVALID && xpc_get_type(event)==&_xpc_type_error;
+#else
+    return xpc_dictionary_get_bool(event,"canceled");
+#endif
+}
 typedef struct { unsigned callbacks,barriers,cancels,finalized,visited; } XVTrial;
 static xpc_object_t xv_job(int64_t n) {
     xpc_object_t d=xpc_dictionary_create(NULL,NULL,0);
@@ -84,7 +91,7 @@ void run_xpc_values(RpcClient *rpc) {
     CHECK(xpc_connection_get_context(x)==t);
     xpc_connection_set_finalizer_f(x,xv_final);
     xpc_connection_set_event_handler(x,^(xpc_object_t event){
-        CHECK(xpc_dictionary_get_bool(event,"canceled") && t->barriers==1 && !t->cancels);
+        CHECK(xv_canceled(event) && t->barriers==1 && !t->cancels);
         t->cancels++;
     });
     xpc_object_t request=xv_job(-21);

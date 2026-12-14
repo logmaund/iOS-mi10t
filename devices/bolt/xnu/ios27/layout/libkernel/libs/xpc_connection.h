@@ -11,6 +11,9 @@ typedef struct {
     Port inbox,directory;
     LabThread *configurator;
 #endif
+#ifdef LAB_TRANSFER
+    bool draining;
+#endif
     bool active,canceled;
     XVHandler handler;
     void *context;
@@ -115,7 +118,11 @@ static xpc_object_t xv_exchange(XVConnection *c,const XVWire *wire) {
     if(h.id==rpc_abandoned && h.size==sizeof(Header) && h.local==reply &&
        !h.remote && !h.voucher && !(h.bits&COMPLEX) && c->role==xe_named) {
         xe_interrupted(c);
+#ifdef LAB_TRANSFER
+        return XT_INTERRUPTED;
+#else
         return NULL;
+#endif
     }
 #endif
     Envelope e;
@@ -143,6 +150,9 @@ XV_API xpc_object_t xpc_connection_send_message_with_reply_sync(xpc_connection_t
         xpc_object_t request) {
     XVConnection *c=xv_state(x);
     XVCall call;
+#ifdef LAB_TRANSFER
+    if(c->canceled || (c->active && !c->service)) return XT_INVALID;
+#endif
     if(!c->active || c->canceled || !xv_pack(&call.wire,request)) return NULL;
     call.c=c;
     dispatch_sync_f(c->queue,&call,xv_sync_call);
@@ -188,10 +198,14 @@ XV_API void xpc_connection_cancel(xpc_connection_t x) {
         c->inbox=c->directory=0;
 #endif
         if(c->handler) {
+#ifdef LAB_TRANSFER
+            c->handler(XT_INVALID);
+#else
             xpc_object_t event=xpc_dictionary_create(NULL,NULL,0);
             xpc_dictionary_set_bool(event,"canceled",true);
             c->handler(event);
             xpc_release(event);
+#endif
             Block_release(c->handler);
             c->handler=NULL;
         }

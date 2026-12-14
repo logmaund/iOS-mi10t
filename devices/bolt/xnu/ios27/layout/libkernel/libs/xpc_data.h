@@ -14,6 +14,10 @@ typedef struct {
     Port right;
     unsigned serial;
     bool outgoing;
+#ifdef LAB_TRANSFER
+    // 0 available, 1 reserved for the queue, 2 consumed, otherwise worker identity.
+    uintptr_t owner;
+#endif
 } XOContext;
 #define XO_INIT(x) ((x)->route=NULL)
 #else
@@ -41,11 +45,17 @@ static void xv_close(xpc_object_t);
 static bool xv_insertable(xpc_object_t,xpc_object_t);
 #endif
 XD_API xpc_object_t xpc_retain(xpc_object_t x) {
+#ifdef LAB_TRANSFER
+    if(x->kind==XV_ERROR) return x;
+#endif
     unsigned n=__atomic_fetch_add(&x->refs,1,__ATOMIC_RELAXED);
     CHECK(n && n!=UINT32_MAX);
     return x;
 }
 XD_API void xpc_release(xpc_object_t x) {
+#ifdef LAB_TRANSFER
+    if(x->kind==XV_ERROR) return;
+#endif
     unsigned n=__atomic_fetch_sub(&x->refs,1,__ATOMIC_ACQ_REL);
     CHECK(n);
     if(n!=1) return;
@@ -59,6 +69,9 @@ XD_API void xpc_release(xpc_object_t x) {
 #ifdef LAB_VALUES
     if(x->kind==XV_CONN) xv_close(x);
 #ifdef LAB_ENDPOINTS
+#ifdef LAB_TRANSFER
+    else if(x->kind==XV_FD) CHECK(!drop_send(x->endpoint));
+#endif
     else if(x->kind==XV_ENDPOINT) CHECK(!drop_send(x->endpoint));
 #endif
     else if(x->kind==XV_STRING) mfm_free(x->text);

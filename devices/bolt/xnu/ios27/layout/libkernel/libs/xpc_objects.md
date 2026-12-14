@@ -30,7 +30,7 @@ For the private 24A446 inputs, the two project interpreters each match 145 of 88
 | Peer identity and entitlements | `_xpc_connection_copy_bundle_id`, `_xpc_connection_get_audit_token`, `_xpc_connection_get_egid`, `_xpc_connection_get_euid`, `_xpc_copy_entitlement_for_self`, `_xpc_copy_entitlement_for_token` |
 | User sessions | `_xpc_connection_set_target_user_session_uid`, `_xpc_user_sessions_enabled`, `_xpc_user_sessions_get_foreground_uid`, `_xpc_user_sessions_get_session_uid` |
 
-The next test can reuse the provider exit in the endpoint workload to check that a client receives an interruption, reconnects and distinguishes that event from permanent cancellation. The three-inbox test can then check whether handing off a reply still allows exactly one answer.
+The [follow-up workload](xpc_transfer.md) checks connection errors, cross-process descriptor transfer and one-shot reply handoff to a worker queue.
 
 ## Paired results
 

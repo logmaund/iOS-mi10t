@@ -8,6 +8,9 @@
 #include "endpoint_wire.h"
 #ifdef LAB_OBJECTS
 #include "object_provider.h"
+#ifdef LAB_TRANSFER
+#include "transfer_provider.h"
+#endif
 #endif
 #endif
 #endif
@@ -70,6 +73,12 @@ static int accept_data_or_dict(Port server,Envelope *in) {
 #ifdef LAB_VALUES
 #ifdef LAB_ENDPOINTS
 #ifdef LAB_OBJECTS
+#ifdef LAB_TRANSFER
+        if(h.id==xt_invite) {
+            if(!xt_callback(in,h.remote)) return 0;
+            continue;
+        }
+#endif
         if(h.id==xo_invite) {
             if(!xo_callback(in,h.remote)) return 0;
             continue;

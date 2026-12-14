@@ -59,12 +59,12 @@ static void xe_listener_trial(XETrial *t,xpc_connection_t named,dispatch_queue_t
     CHECK(inbound && inbound!=q);
     xpc_connection_t listener=xpc_connection_create(NULL,inbound);
     xpc_connection_set_event_handler(listener,^(xpc_object_t peer){
-        if(xpc_dictionary_get_bool(peer,"canceled")) { t->canceled++; return; }
+        if(xv_canceled(peer)) { t->canceled++; return; }
         CHECK(peer->kind==XV_CONN && t->accepted<2 && pthread_self()!=initial);
         unsigned index=t->accepted++;
         t->peers[index]=xpc_retain(peer);
         xpc_connection_set_event_handler(peer,^(xpc_object_t event){
-            if(xpc_dictionary_get_bool(event,"canceled")) { t->canceled++; return; }
+            if(xv_canceled(event)) { t->canceled++; return; }
             CHECK(t->deliveries==index);
             xe_check(event,index?INT64_MAX:-1,-7);
             t->deliveries++;
@@ -78,7 +78,7 @@ static void xe_listener_trial(XETrial *t,xpc_connection_t named,dispatch_queue_t
     CHECK(local);
     xpc_connection_set_target_queue(local,q);
     xpc_connection_set_event_handler(local,^(xpc_object_t event){
-        if(xpc_dictionary_get_bool(event,"canceled")) { t->canceled++; return; }
+        if(xv_canceled(event)) { t->canceled++; return; }
         xe_check(event,INT64_MIN,-7);
         t->returned++;
     });
@@ -116,6 +116,9 @@ static void xe_listener_trial(XETrial *t,xpc_connection_t named,dispatch_queue_t
 }
 #ifdef LAB_OBJECTS
 #include "xpc_objects_lab.h"
+#ifdef LAB_TRANSFER
+#include "xpc_transfer_lab.h"
+#endif
 #endif
 void run_xpc_endpoints(RpcClient *rpc) {
     XETrial trial={0},*t=&trial;
@@ -126,9 +129,14 @@ void run_xpc_endpoints(RpcClient *rpc) {
     xv_registry=NULL;
     CHECK(named);
     xpc_connection_set_event_handler(named,^(xpc_object_t event){
-        if(xpc_dictionary_get_bool(event,"canceled")) { t->canceled++; return; }
+        if(xv_canceled(event)) { t->canceled++; return; }
+#ifdef LAB_TRANSFER
+        CHECK(event==XT_INTERRUPTED && xpc_get_type(event)==&_xpc_type_error &&
+              event!=XT_INVALID && event!=XT_IMMINENT && !t->interrupted);
+#else
         CHECK(xpc_dictionary_get_bool(event,"interrupted") &&
               xpc_dictionary_get_uint64(event,"pid")==t->first_pid && !t->interrupted);
+#endif
         t->interrupted++;
     });
     xpc_connection_activate(named);
@@ -137,13 +145,22 @@ void run_xpc_endpoints(RpcClient *rpc) {
     xe_listener_trial(t,named,q);
 #ifdef LAB_OBJECTS
     run_xpc_objects(named,q);
+#ifdef LAB_TRANSFER
+    run_xpc_transfer(named,q);
+#endif
 #endif
 
     xpc_object_t request=xe_job(-1234567890123456789LL);
     xpc_object_t reply=xpc_connection_send_message_with_reply_sync(named,request);
     xe_check(reply,-1234567890123456789LL,-14);
     xpc_release(reply);
+#ifdef LAB_TRANSFER
+    reply=xpc_connection_send_message_with_reply_sync(named,request);
+    CHECK(reply==XT_INTERRUPTED && xpc_copy(reply)==reply);
+    xpc_release(reply);
+#else
     CHECK(!xpc_connection_send_message_with_reply_sync(named,request));
+#endif
     unsigned replacement=xpc_connection_get_pid(named);
     CHECK(t->interrupted==1 && replacement && replacement!=t->first_pid);
     xpc_release(request);
@@ -162,6 +179,12 @@ void run_xpc_endpoints(RpcClient *rpc) {
     CHECK(inbox && put_text(&stop_request,"op","stop") &&
           transact(c->service,inbox,&stop_request,&ack) && !ack.port &&
           is_bool(&ack.dict,"ok",1) && !drop_receive(inbox));
+#ifdef LAB_TRANSFER
+    xpc_connection_cancel(named);
+    request=xe_job(0);
+    CHECK(xpc_connection_send_message_with_reply_sync(named,request)==XT_INVALID);
+    xpc_release(request);
+#endif
     xe_cancel_peer(named,q);
     CHECK(t->canceled==5 && t->interrupted==1);
     dispatch_release(q);

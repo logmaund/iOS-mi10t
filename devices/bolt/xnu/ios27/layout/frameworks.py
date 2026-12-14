@@ -46,6 +46,9 @@ XPC_OBJECT_CALLS={'_xpc_'+suffix for suffix in (
 XPC_OBJECT_TYPES={'__xpc_type_'+suffix for suffix in (
     'array','bool','connection','data','date','dictionary','double','int64','null','string','uuid')}
 XPC_LOCAL_TYPES={'__xpc_type_uint64','__xpc_type_endpoint'}
+XPC_TRANSFER_CALLS={'_xpc_dictionary_'+suffix for suffix in ('set_fd','dup_fd','handoff_reply')}
+XPC_TRANSFER_GLOBALS={'__xpc_type_error','__xpc_error_connection_interrupted',
+                      '__xpc_error_connection_invalid','__xpc_error_termination_imminent'}
 QUEUE_TYPES={'__dispatch_source_type_mach_recv','__dispatch_source_type_timer'}
 TARGETS={'libxpc':(XPC,20,328,2),'CoreFoundation':(CF,5,885,0)}
 need=audit.need
@@ -110,10 +113,15 @@ def inventory(cache):
     return result
 
 
-def missing_objects(strong,symbols,calls):
+def missing_objects(strong,symbols,calls,transfer=False):
+    extra=set()
+    if transfer:
+        extra=XPC_TRANSFER_CALLS-(strong & symbols & calls)
+        extra|=XPC_TRANSFER_GLOBALS-(strong & symbols)
+        extra|={'__xpc_type_fd'}-symbols
     return ((XPC_OBJECT_CALLS-(strong & symbols & calls)) |
             (XPC_OBJECT_TYPES-(strong & symbols)) |
-            (XPC_LOCAL_TYPES-symbols))
+            (XPC_LOCAL_TYPES-symbols) | extra)
 
 
 def compare(lab,work,report,matrix,*,check_objects=None):
@@ -160,10 +168,11 @@ def compare(lab,work,report,matrix,*,check_objects=None):
                     missing=XPC_ENDPOINT_CALLS-(cf & symbols & calls)
                     need(not missing,('Missing XPC endpoint imports, definitions or calls',name,sorted(missing)))
                 if report.get('objects'):
-                    missing=missing_objects(cf,symbols,calls)
+                    transfer=report.get('transfer',False)
+                    missing=missing_objects(cf,symbols,calls,transfer)
                     need(not missing,('Missing XPC object imports, definitions or calls',name,sorted(missing)))
                     if check_objects:
-                        check_objects(name,cf,symbols,calls)
+                        check_objects(name,cf,symbols,calls,transfer)
         detail=report['interpreter_names'][name]={}
         for key,image in report['frameworks'].items():
             matches=[]

@@ -65,7 +65,7 @@ typedef struct {
     unsigned count,closed;
 } XOTrial;
 static void xo_request_event(XOTrial *t,xpc_object_t request) {
-    if(xpc_dictionary_get_bool(request,"canceled")) { t->closed++; return; }
+    if(xv_canceled(request)) { t->closed++; return; }
     unsigned i=t->count++;
     CHECK(i<3 && xpc_dictionary_get_remote_connection(request)==t->peer);
     CHECK(xpc_dictionary_get_uint64(request,"i")==i+1);
@@ -90,7 +90,7 @@ void run_xpc_objects(xpc_connection_t named,dispatch_queue_t q) {
     xpc_connection_t listener=xpc_connection_create(NULL,q);
     CHECK(xpc_get_type(listener)==&_xpc_type_connection && !xpc_copy(listener));
     xpc_connection_set_event_handler(listener,^(xpc_object_t peer){
-        if(xpc_dictionary_get_bool(peer,"canceled")) { t->closed++; return; }
+        if(xv_canceled(peer)) { t->closed++; return; }
         CHECK(!t->peer && xpc_get_type(peer)==&_xpc_type_connection);
         t->peer=xpc_retain(peer);
         xpc_connection_set_event_handler(peer,^(xpc_object_t msg){ xo_request_event(t,msg); });

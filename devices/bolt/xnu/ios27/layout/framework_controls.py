@@ -1,23 +1,29 @@
 """Small, synthetic Mach-O tables for host parser controls."""
 from struct import pack_into
 from frameworks import (undefined,need,missing_objects,XPC_OBJECT_CALLS,
-                        XPC_OBJECT_TYPES,XPC_LOCAL_TYPES)
+                        XPC_OBJECT_TYPES,XPC_LOCAL_TYPES,XPC_TRANSFER_CALLS,XPC_TRANSFER_GLOBALS)
 
 
-def check_object_symbols(name,strong,symbols,calls):
+def check_object_symbols(name,strong,symbols,calls,transfer):
     """Remove one requirement at a time from this interpreter's measured sets."""
     imports=XPC_OBJECT_CALLS | XPC_OBJECT_TYPES
+    local=XPC_LOCAL_TYPES
+    functions=XPC_OBJECT_CALLS
+    if transfer:
+        imports=imports | XPC_TRANSFER_CALLS | XPC_TRANSFER_GLOBALS
+        local=local | {'__xpc_type_fd'}
+        functions=functions | XPC_TRANSFER_CALLS
     cases=0
-    for symbol in sorted(imports | XPC_LOCAL_TYPES):
-        need(missing_objects(strong,symbols-{symbol},calls)=={symbol},('definition',name,symbol))
+    for symbol in sorted(imports | local):
+        need(missing_objects(strong,symbols-{symbol},calls,transfer)=={symbol},('definition',name,symbol))
         cases+=1
         if symbol in imports:
-            need(missing_objects(strong-{symbol},symbols,calls)=={symbol},('import',name,symbol))
+            need(missing_objects(strong-{symbol},symbols,calls,transfer)=={symbol},('import',name,symbol))
             cases+=1
-        if symbol in XPC_OBJECT_CALLS:
-            need(missing_objects(strong,symbols,calls-{symbol})=={symbol},('call',name,symbol))
+        if symbol in functions:
+            need(missing_objects(strong,symbols,calls-{symbol},transfer)=={symbol},('call',name,symbol))
             cases+=1
-    need(cases==42,'Unexpected number of XPC object controls')
+    need(cases==(60 if transfer else 42),'Unexpected number of XPC object controls')
     print(f'PASS {name} {cases} missing XPC imports, definitions or calls detected')
 
 

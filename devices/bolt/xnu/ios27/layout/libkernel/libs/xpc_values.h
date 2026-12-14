@@ -13,6 +13,9 @@ static xpc_object_t xv_new(unsigned kind) {
     return x;
 }
 static bool xv_visit(xpc_object_t parent,xpc_object_t x,unsigned depth,unsigned *budget) {
+#ifdef LAB_TRANSFER
+    if(x->kind==XV_ERROR) return false;
+#endif
     if(parent==x || x->kind==XV_CONN || x->kind==XV_ENDPOINT || depth>xv_depth || !*budget) return false;
     --*budget;
     for(unsigned i=0;i<x->count;i++)
