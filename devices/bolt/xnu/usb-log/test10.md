@@ -30,3 +30,17 @@ clang -std=c11 -idirafter "$out" -DBOLT_RUNTIME -DBOLT_MULTI -DBOLT_DYNAMIC -DBO
 Both QEMU modes passed. The Bolt loader rejected virtual hardware. The C program returned 0 for the verified target, 18 for an absent file, 22 for the wrong contents and 11 for a missing argument. The Mac rejected stale Test 09 output, a wrong page size, a wrong target and a failed program. The 11,900,928-byte image passed independent extraction and corruption checks. Its SHA-256 is `b4a53c5e2f6c9645200bd8a456f57a090925c7824aec5d0b69a0a6c605da63cc`.
 
 For an installed Test 10, start `"$py" -B capture.py --runtime` on the trusted Mac. Connect directly. Choose **UEFI Boot Menu → Darwin XNU** and tap either volume key one second into the yellow prompt. The diagnostic halts, sends POST and schedules one restart. Leave both keys alone for eight seconds at that prompt to start the regular shell.
+
+## Verified on the Razer Phone 2
+
+On December 13, 2026, Fastboot wrote boot_b, selected B and restarted. The automatic read of super was unsupported. Android A stayed marked successful and bootable. The Mac verified both PRE and a 23,457-byte POST containing 22,007 bytes of kernel and console output. The Razer identified itself as bolt and used timer INTID 19.
+
+```text
+BOLT10 exec /bin/bolt-c
+BOLT10 Darwin C OK | page 16384 | target iPhone13,1 27.0.1 24A446
+fork: child 7 ran it and exited with 0
+```
+
+The previous four programs returned 53, 71, 95 and 42. Fork, pipe, 64 Mach messages and two 50 ms timer events in 100 ms also passed. The operator saw POST sent and CPU halted. The log shows the expected quick shutdown after the checks, with no kernel panic or process crash. The NVRAM controller remains absent.
+
+The image, runtime, sources and captures are saved privately under `~/.local/share/bolt-xnu/known-good/usb-log-test10`. The verified POST has SHA-256 `d3dd4de86902ffbf540127f155ee1164877a8052283373e6165a667f0bbab79c`. Test 09 remains separately archived.

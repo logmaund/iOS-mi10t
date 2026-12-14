@@ -1,6 +1,6 @@
 # Razer USB diagnostics
 
-The current build is [Test 09 with direct and indirect library calls verified on the Razer](test09.md#verified-on-the-razer-phone-2). It builds on [Test 08 with a dynamically linked test program verified on the Razer](test08.md#verified-on-the-razer-phone-2). It also passed [all five Test 07 checks](test07.md#verified-on-the-razer-phone-2). It retains [the Razer timer correction](test06.md). It uses the [Test 05 user programs](test05.md). The commands below reproduce Test 04.
+The current build is [Test 10 with the C runtime verified on the Razer](test10.md#verified-on-the-razer-phone-2). This extends [Test 09 with direct and indirect library calls verified on the Razer](test09.md#verified-on-the-razer-phone-2). It builds on [Test 08 with a dynamically linked test program verified on the Razer](test08.md#verified-on-the-razer-phone-2). It also passed [all five Test 07 checks](test07.md#verified-on-the-razer-phone-2). It retains [the Razer timer correction](test06.md). It uses the [Test 05 user programs](test05.md). The commands below reproduce Test 04.
 
 ## Razer USB Test 04
 
