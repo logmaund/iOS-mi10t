@@ -2,6 +2,7 @@
 import json, os, sys
 from test_layout import (reference,header,need,DISK_SHA,MATRIX,
                          digest,payload,check,transcript,options,apple_build,MODES)
+import frameworks as fw
 from phone_pair import reports,targets
 from build import kernel
 from profiles import compare
@@ -10,8 +11,9 @@ from startup import inspect, ALPHA, BETA
 from fixture import SYSTEM
 
 
-def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False):
-    _,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc)
+def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False):
+    _,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks)
+    if frameworks: fw.compare(lab,work,report,MATRIX)
     lines=(work/'summary.log').read_text().splitlines()
     need(json.loads((work/'reference.json').read_text())==report,'Layout inventory')
     boots=rejected=0
@@ -68,7 +70,11 @@ def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,thre
                 else: raise AssertionError((path,term))
     need(boots==sum(len(targets(c)) for c in MATRIX.values())==sum(l.startswith('PASS ') for l in lines),
          'Layout matrix incomplete')
-    mode=list(MODES)[sum((reuse,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc))].lstrip('-') or 'layout'
+    if frameworks:
+        from framework_controls import check_tables
+        check_tables()
+        fw.write_comparison(lab,work,report,MATRIX,payload)
+    mode=list(MODES)[sum((reuse,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks))].lstrip('-') or 'layout'
     print(f'PASS {boots} {mode} boots, {rejected} altered transcripts rejected')
 
 

@@ -11,6 +11,9 @@ static void log_line(const char *s,unsigned n) {
 
 #ifdef APPLE_INIT
 #include "libkernel/cache_check.h"
+#ifdef LAB_FRAMEWORKS
+#include "frameworks.h"
+#endif
 int apple_begin(void);
 int apple_fork_check(void);
 int apple_intact(void);
@@ -63,6 +66,13 @@ int layout_begin(void) {
         release_layout();
         return 180;
     }
+#ifdef LAB_FRAMEWORKS
+    if(!framework_metadata()) {
+        say("LIBKERNEL framework audit failed line "); say_number(failure); say("\n");
+        release_layout();
+        return 180;
+    }
+#endif
     int code=apple_begin();
     if(!code) {
         say("LIBKERNEL Mach ports verified, pages 16384, repeat init stable\n");

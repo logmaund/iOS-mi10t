@@ -1,0 +1,41 @@
+"""Small, synthetic Mach-O tables for host parser controls."""
+from struct import pack_into
+from frameworks import undefined,need
+
+
+class Sample:
+    images={'client':0}
+
+    def __init__(self):
+        self.data=bytearray(216)
+        pack_into('<II',self.data,16,2,104)
+        pack_into('<6I',self.data,32,2,24,160,2,192,24)
+        pack_into('<II',self.data,56,11,80)
+        pack_into('<II',self.data,80,0,2)
+        pack_into('<IBBHQ',self.data,160,1,1,0,0x100,0)
+        pack_into('<IBBHQ',self.data,176,6,1,0,0x240,0)
+        self.data[193:204]=b'_one\0_two2\0'
+
+    def image(self,path):
+        return dict(linkedit=(160,56,160,56),dependencies=[('a','load'),('b','upward')])
+
+    def read(self,start,n):
+        assert 0<=start<=start+n<=len(self.data)
+        return bytes(self.data[start:start+n])
+
+    def route(self,dep,symbol,seen):
+        return {('a','_one'):[],('b','_two2'):[('L','lib'),('S','leaf')]}.get((dep,symbol))
+
+
+def check_tables():
+    rows=list(undefined(Sample(),'client'))
+    need([(r['weak'],r['provider']) for r in rows]==[(False,'a'),(True,'leaf')],'Sample routes')
+    changes=[(36,0),(40,159),(44,4),(52,25),(52,11),(56,2),(80,1),(84,4097),
+             (160,24),(164,15),(166,1),(167,0),(167,3),(168,1),(182,0x41),(193,65),(203,65)]
+    for index,value in changes:
+        sample=Sample()
+        pack_into('<I' if index<160 else '<B',sample.data,index,value)
+        try: list(undefined(sample,'client'))
+        except ValueError: continue
+        raise AssertionError((index,value))
+    print(f'PASS {len(changes)} malformed or unresolved import tables rejected')

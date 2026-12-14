@@ -11,9 +11,10 @@ from fixtures import build as arm64
 from fixture import build as arm64e
 from startup import scenarios
 import apple_build
+import frameworks as fw
 
 
-def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False):
+def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False):
     disk,report=inventory(lab,work)
     folder=lab/'storage-lab/userspace'
     cache=audit.Cache(folder/'inspect',json.loads((folder/'ipsw.json').read_text()))
@@ -35,6 +36,7 @@ def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False
         if mainqueue: report['mainqueue']=True
         if runloop: report['runloop']=True
         if rpc: report['rpc']=True
+        if frameworks: report['frameworks']=fw.inventory(cache)
         if callbacks: report['callbacks']=list(apple_build.WRAPPERS)
         report['system']=apple_build.cache_reference(cache,audit)
     return disk,report
@@ -50,6 +52,7 @@ def header(report,reuse=False):
             ('#define APPLE_BLOCKS 1\n' if 'blocks' in report else '')+
             ('#define APPLE_MAINQUEUE 1\n' if 'mainqueue' in report else '')+
             ('#define APPLE_RUNLOOP 1\n' if 'runloop' in report else '')+
+            ('#define LAB_FRAMEWORKS 1\n' if 'frameworks' in report else '')+
             ('#define LAB_RPC 1\n' if 'rpc' in report else '')+
             ('#define APPLE_SYNC 1\n' if 'sync' in report else '')+
             ('#define APPLE_THREADS 1\n' if 'threads' in report else '')+
@@ -114,6 +117,7 @@ def transcript(name,report,reuse=False):
         prepared+=[
             f'LIBKERNEL cache 42 images, 5 initializer offsets, 64 class slots, digest {fingerprint}',
             'LIBKERNEL libSystem reexports 5 startup symbols from libsystem_kernel',
+            *fw.transcript(report,name),
             'LIBKERNEL Mach ports verified, pages 16384, repeat init stable',
             'LIBKERNEL fork child refreshed, parent verified']
     if 'callbacks' in report:
@@ -182,6 +186,7 @@ def check(text,name,report,reuse=False):
     if 'libraries' in report: mode+='Apple early malloc and pthread TSD, '
     if 'threads' in report: mode+='Apple pthread create/exit/join, '
     if 'sync' in report: mode+='Apple zone dispatch, mutex and condition variables, '
+    if 'frameworks' in report: mode+='libxpc and CoreFoundation import audit, '
     if 'rpc' in report: mode+='asynchronous dictionary RPC and restart, '
     if 'runloop' in report: mode+='kqueue timers and Mach events, '
     if 'mainqueue' in report: mode+='ARC callbacks and main queue, '
@@ -190,9 +195,8 @@ def check(text,name,report,reuse=False):
     return mode+('ARM64 classes' if name=='baseline' else 'ARM64e constructors')
 
 
-def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False):
-    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc)
-    (work/'reference.json').write_text(json.dumps(report,indent=2)+'\n')
+def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False):
+    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks)
     tree=work.parent/'xnu'
     if not (work/'xnu').exists(): (work/'xnu').symlink_to(tree)
     need((work/'xnu').resolve()==tree.resolve(),'Experimental kernel tree')
@@ -202,6 +206,8 @@ def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads
         results.append(f'{name} root SHA-256 {digest(root)}')
         efi=package(lab,work,name,root,virtio_disk=True)
         results.append(f'{name} EFI SHA-256 {digest(efi)}')
+    if frameworks: fw.compare(lab,work,report,MATRIX)
+    (work/'reference.json').write_text(json.dumps(report,indent=2)+'\n')
     for name,cpus in MATRIX.items():
         efi=work/name/'standalone/qemu/EFI/BOOT/BOOTAA64.EFI'
         results.extend(run_profiles(lab,efi,work,name,cpus,lambda t:check(t,name,report,reuse),
@@ -214,7 +220,7 @@ def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads
 MODES={'':'layout','--reuse':'reuse','--libkernel':'apple-init','--callbacks':'apple-callbacks',
        '--libraries':'apple-libs','--threads':'apple-threads','--sync':'apple-sync',
        '--dispatch':'apple-dispatch','--blocks':'apple-blocks','--mainqueue':'apple-mainqueue',
-       '--runloop':'apple-runloop','--rpc':'apple-rpc'}
+       '--runloop':'apple-runloop','--rpc':'apple-rpc','--frameworks':'apple-frameworks'}
 
 
 def options(argv):

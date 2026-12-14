@@ -1,0 +1,140 @@
+"""Independent 24A446 import inventory and local interpreter name comparison."""
+from collections import Counter
+import struct
+import subprocess
+from inventory import audit
+
+XPC='/usr/lib/system/libxpc.dylib'
+CF='/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation'
+TARGETS={'libxpc':(XPC,20,328,2),'CoreFoundation':(CF,5,885,0)}
+need=audit.need
+
+
+def undefined(cache,path):
+    base=cache.images[path]
+    meta=cache.image(path)
+    va,_,fo,size=meta['linkedit']
+    header=cache.read(base,32)
+    n,length=struct.unpack_from('<II',header,16)
+    need(length<=1024*1024 and n<=length//8,'Header bounds')
+    data=cache.read(base+32,length)
+    commands={}
+    pos=0
+    for _ in range(n):
+        cmd,width=struct.unpack('<II',audit.cut(data,pos,8))
+        need(width>=8 and width%8==0 and width<=length-pos,'Command bounds')
+        if cmd in (2,11):
+            need(cmd not in commands and width==(24 if cmd==2 else 80),'Symbol commands')
+            commands[cmd]=data[pos:pos+width]
+        pos+=width
+    need(pos==length and len(commands)==2,'Missing tables')
+    off,total,strings,span=struct.unpack_from('<4I',commands[2],8)
+    first,count=struct.unpack_from('<II',commands[11],24)
+    need(fo<=off and off+16*total<=fo+size and fo<=strings and strings+span<=fo+size
+         and first+count<=total and 0<count<=4096,'LINKEDIT bounds')
+    data=cache.read(va+off-fo+16*first,count*16)
+    deps=meta['dependencies']
+    for index,kind,section,desc,value in struct.iter_unpack('<IBBHQ',data):
+        ordinal=desc>>8
+        need(kind==1 and not section and not value and desc&255 in (0,64)
+             and 1<=ordinal<=len(deps) and 0<index<span,'Unexpected undefined entry')
+        raw=cache.read(va+strings-fo+index,min(4096,span-index))
+        need(raw.find(b'\0')>0,'Unterminated import')
+        name=raw.split(b'\0',1)[0].decode()
+        declared,mode=deps[ordinal-1]
+        route=cache.route(declared,name,set())
+        need(route is not None,'No 24A446 provider for '+name)
+        yield dict(symbol=name,ordinal=ordinal,weak=bool(desc&64),dependency=declared,mode=mode,
+                   hops=[list(hop) for hop in route],provider=route[-1][1] if route else declared)
+
+
+def inventory(cache):
+    result={}
+    for key,(path,deps,count,weak) in TARGETS.items():
+        rows=list(undefined(cache,path))
+        need(len(cache.image(path)['dependencies'])==deps and len(rows)==count and
+             sum(r['weak'] for r in rows)==weak,'Unexpected 24A446 inventory '+key)
+        h=audit.SEED
+        for r in rows:
+            h=audit.mix(h,bytes([64 if r['weak'] else 0,r['ordinal']]))
+            for text in (r['symbol'],r['dependency'],r['mode']):
+                h=audit.mix(h,text.encode()+b'\0')
+            for step,target in r['hops']:
+                h=audit.mix(h,step.encode()+target.encode()+b'\0')
+            h=audit.mix(h,b'\0')
+        result[key]=dict(path=path,dependencies=deps,imports=rows,weak=weak,digest=h,
+                         startup=audit.startup_probe(cache,[path]))
+    need(sum(r['provider']==XPC for r in result['CoreFoundation']['imports'])==103,
+         'CoreFoundation to XPC edges')
+    return result
+
+
+def compare(lab,work,report,matrix):
+    """Use each finished dyld binary. Never compile expected answers into it."""
+    report['interpreter_names']={}
+    for name in matrix:
+        binary=work/name/'build/dyld'
+        nm=subprocess.check_output([lab/'bin/llvm-nm','-g','--defined-only',binary],text=True)
+        symbols={line.split()[-1] for line in nm.splitlines() if line.strip()}
+        need(symbols and '_dispatch_once' in symbols,'No interpreter symbols')
+        detail=report['interpreter_names'][name]={}
+        for key,image in report['frameworks'].items():
+            matches=[]
+            providers={}
+            h=audit.SEED
+            for row in image['imports']:
+                symbol=row['symbol']
+                stats=providers.setdefault(row['provider'],Counter())
+                stats['total']+=1
+                if symbol in symbols:
+                    matches.append(symbol)
+                    stats['same_name']+=1
+                    h=audit.mix(h,symbol.encode()+b'\0')
+                else:
+                    stats['missing_weak' if row['weak'] else 'missing_strong']+=1
+            detail[key]=dict(matches=matches,digest=h,providers=providers)
+
+
+def transcript(report,name):
+    if 'frameworks' not in report: return []
+    lines=[]
+    for key,image in report['frameworks'].items():
+        meta=image['startup']
+        local=report['interpreter_names'][name][key]
+        lines.extend([
+            f'LIBKERNEL {key} deps {image["dependencies"]} imports {len(image["imports"])} weak {image["weak"]} routes {image["digest"]}',
+            f'LIBKERNEL {key} offsets {meta["offsets"]} classes {meta["classes"]} categories {meta["categories"]} digest {meta["digest"]}',
+            f'LIBKERNEL {key} interpreter names {len(local["matches"])} digest {local["digest"]}'])
+    return lines
+
+
+def write_comparison(lab,work,report,matrix,payload):
+    """After verification, show fixture-only names separately from the guest measurement."""
+    import csv
+    fixtures={}
+    for case in matrix:
+        app,libraries,_=payload(case)
+        owners={}
+        for file in [app,*libraries.values()]:
+            binary=work/case/'build'/file
+            nm=subprocess.check_output([lab/'bin/llvm-nm','-g','--defined-only',binary],text=True)
+            for line in nm.splitlines():
+                if line.strip():
+                    owners.setdefault(line.split()[-1],[]).append(file)
+        fixtures[case]=owners
+    with (work/'imports.tsv').open('w',newline='') as out:
+        table=csv.writer(out,delimiter='\t',lineterminator='\n')
+        table.writerow(['image','symbol','strength','ordinal','mode','declared','hops','provider',
+                        *(f'{case} name found in' for case in matrix)])
+        for key,item in report['frameworks'].items():
+            names={case:set(report['interpreter_names'][case][key]['matches']) for case in matrix}
+            for row in item['imports']:
+                symbol=row['symbol']
+                owners=[]
+                for case in matrix:
+                    found=['dyld'] if symbol in names[case] else []
+                    found+=fixtures[case].get(symbol,[])
+                    owners.append(','.join(found) or 'absent')
+                table.writerow([key,symbol,'weak' if row['weak'] else 'strong',row['ordinal'],
+                                row['mode'],row['dependency'],''.join(x[0] for x in row['hops']),
+                                row['provider'],*owners])
