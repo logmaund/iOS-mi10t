@@ -114,6 +114,9 @@ static void xe_listener_trial(XETrial *t,xpc_connection_t named,dispatch_queue_t
     xpc_release(ep);
     dispatch_release(inbound);
 }
+#ifdef LAB_OBJECTS
+#include "xpc_objects_lab.h"
+#endif
 void run_xpc_endpoints(RpcClient *rpc) {
     XETrial trial={0},*t=&trial;
     dispatch_queue_t q=dispatch_queue_create("endpoint.service",NULL);
@@ -132,6 +135,9 @@ void run_xpc_endpoints(RpcClient *rpc) {
     t->first_pid=xpc_connection_get_pid(named);
     CHECK(t->first_pid && t->first_pid!=rpc->provider);
     xe_listener_trial(t,named,q);
+#ifdef LAB_OBJECTS
+    run_xpc_objects(named,q);
+#endif
 
     xpc_object_t request=xe_job(-1234567890123456789LL);
     xpc_object_t reply=xpc_connection_send_message_with_reply_sync(named,request);

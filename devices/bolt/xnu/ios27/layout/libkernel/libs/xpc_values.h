@@ -5,6 +5,7 @@ static xpc_object_t xv_new(unsigned kind) {
     size_t size=sizeof(struct XDObject)+(kind==XV_ARRAY?MAX_KEYS*sizeof(XDSlot):0);
     xpc_object_t x=mfm_alloc(size);
     CHECK(x);
+    XO_INIT(x);
     x->refs=1;
     x->kind=kind;
     x->count=0;
@@ -145,6 +146,9 @@ XV_API bool xpc_array_apply(xpc_object_t a,bool (^visit)(size_t,xpc_object_t)) {
     return true;
 }
 
+#ifdef LAB_OBJECTS
+XV_API xpc_object_t xpc_null_create(void) { return xv_new(XV_NULL); }
+#endif
 static bool xv_write(XVWire *w,const void *p,size_t n) {
     if(n>xv_bytes-w->len) return false;
     dict_copy(w->bytes+w->len,p,n);
@@ -175,6 +179,9 @@ static bool xv_encode(XVWire *w,xpc_object_t x,unsigned depth,unsigned *nodes) {
         case XV_DATE: return xv_write(w,&x->signed_value,8);
         case XV_UUID: return xv_write(w,x->uuid,16);
 #endif
+#ifdef LAB_OBJECTS
+        case XV_NULL: return true;
+#endif
         case XV_BOOL: return xv_byte(w,x->bits);
         case XV_INT: case XV_UINT: case XV_DOUBLE: return xv_write(w,&x->bits,8);
         default: return false;
@@ -201,6 +208,9 @@ static xpc_object_t xv_unpack(const XVTree *t,const uint8_t *p,unsigned i) {
     p+=v->start;
 #ifdef LAB_ENDPOINTS
     if(v->kind==XV_UUID) return xpc_uuid_create(p);
+#endif
+#ifdef LAB_OBJECTS
+    if(v->kind==XV_NULL) return xpc_null_create();
 #endif
     if(v->kind==XV_STRING) return xv_text(p,v->count);
     if(v->kind==XV_DATA) return xpc_data_create(p,v->count);

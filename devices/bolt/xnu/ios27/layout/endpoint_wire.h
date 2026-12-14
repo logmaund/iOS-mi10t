@@ -2,6 +2,7 @@
 // carries each inbox's send right, never its process-local port name.
 #pragma once
 #include "value_wire.h"
+enum { xo_invite=6510,xo_request=6511,xo_response=6512 };
 enum { xe_open=6500, xe_accept=6501, xe_event=6502, xe_invite=6503 };
 static int xe_connect(Port listener,Port inbox,Port *destination,unsigned *pid) {
     Port reply=allocate_port();

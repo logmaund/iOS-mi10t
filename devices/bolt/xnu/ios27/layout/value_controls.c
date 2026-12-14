@@ -24,6 +24,13 @@ int main(void) {
     INVALID(XV_DICT,1,1,'t',XV_DATE,0,1,2,3,4,5,6);
     INVALID(XV_DICT,1,1,'x',XV_ENDPOINT,1,2,3,4);
 #endif
+#ifdef LAB_OBJECTS
+    const uint8_t with_null[]={XV_DICT,1,1,'x',XV_ARRAY,2,XV_NULL,XV_NULL};
+    REQUIRE(xv_validate(&tree,(Slice){with_null,sizeof(with_null)}));
+    REQUIRE(tree.used==4 && tree.items[2].count==0 && tree.items[3].kind==XV_NULL);
+    INVALID(XV_DICT,1,1,'v',XV_NULL,0);
+    INVALID(XV_DICT,1,1,'v',XV_ARRAY,2,XV_NULL);
+#endif
     INVALID(XV_DICT,0,0);
     INVALID(XV_ARRAY,0);
     INVALID(XV_DICT,1,0,XV_BOOL,1);

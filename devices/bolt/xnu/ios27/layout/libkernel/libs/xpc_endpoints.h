@@ -137,10 +137,19 @@ static void xe_pump(xpc_connection_t x) {
         } else {
             Slice s;
             XVTree tree;
-            CHECK(h.id==xe_event && !h.remote && !e.port &&
+#ifdef LAB_OBJECTS
+            CHECK((h.id==xe_event && !h.remote) ||
+                  (h.id==xo_request && h.remote && (h.bits&31)==ONCE));
+#else
+            CHECK(h.id==xe_event && !h.remote);
+#endif
+            CHECK(!e.port &&
                   e.serial==++c->received && e.dict.count==1 &&
                   get_field(&e.dict,"tree",DATA,&s) && xv_validate(&tree,s));
             xpc_object_t event=xv_unpack(&tree,s.data,0);
+#ifdef LAB_OBJECTS
+            event->route=xo_context(x,h.remote,e.serial,false);
+#endif
             c->handler(event);
             xpc_release(event);
         }
@@ -148,6 +157,12 @@ static void xe_pump(xpc_connection_t x) {
     });
 }
 XV_API void xpc_connection_send_message(xpc_connection_t x,xpc_object_t event) {
+#ifdef LAB_OBJECTS
+    if(event->route && event->route->outgoing) {
+        CHECK(xo_send_reply(x,event));
+        return;
+    }
+#endif
     XVConnection *c=xv_state(x);
     CHECK(c->active && !c->canceled && (c->role==xe_outgoing || c->role==xe_incoming));
     XVWire *w=mfm_alloc(sizeof(*w));

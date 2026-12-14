@@ -52,6 +52,9 @@ XV_API xpc_connection_t xpc_connection_create_mach_service(const char *name,
     return xv_connection_new(q);
 }
 #ifdef LAB_ENDPOINTS
+#ifdef LAB_OBJECTS
+#include "xpc_objects.h"
+#endif
 #include "xpc_endpoints.h"
 #endif
 XV_API void xpc_connection_set_event_handler(xpc_connection_t x,XVHandler handler) {

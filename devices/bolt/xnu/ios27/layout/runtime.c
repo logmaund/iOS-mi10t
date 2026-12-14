@@ -143,6 +143,11 @@ int layout_begin(void) {
     say("LIBKERNEL XPC endpoints 2 peers, local round trip, remote callback, stale endpoint rejected\n");
     say("LIBKERNEL XPC endpoints 16 UUID bytes and signed nanosecond dates preserved\n");
     say("LIBKERNEL XPC endpoints 1 interrupted call, new provider PID, no replay, next call succeeded\n");
+#ifdef LAB_OBJECTS
+    say("LIBKERNEL XPC objects 13 types, deep copy, ordered arrays and key-based equality\n");
+    say("LIBKERNEL XPC objects explicit null preserved, replies 2 then 1, third abandoned\n");
+    say("LIBKERNEL XPC objects copied and mismatched routes rejected, one reply per request\n");
+#endif
 #endif
 #endif
 #endif

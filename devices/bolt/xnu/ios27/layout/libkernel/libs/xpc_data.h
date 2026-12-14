@@ -8,6 +8,17 @@ typedef struct {
     char key[17];
     xpc_object_t value;
 } XDSlot;
+#ifdef LAB_OBJECTS
+typedef struct {
+    xpc_object_t peer;
+    Port right;
+    unsigned serial;
+    bool outgoing;
+} XOContext;
+#define XO_INIT(x) ((x)->route=NULL)
+#else
+#define XO_INIT(x) ((void)0)
+#endif
 struct XDObject {
     unsigned refs,count,kind;
     dispatch_data_t data;
@@ -18,6 +29,9 @@ struct XDObject {
 #else
     union { uint64_t bits; int64_t signed_value; double real; char *text; void *connection; };
 #endif
+#endif
+#ifdef LAB_OBJECTS
+    XOContext *route;
 #endif
     XDSlot slots[];
 };
@@ -35,6 +49,13 @@ XD_API void xpc_release(xpc_object_t x) {
     unsigned n=__atomic_fetch_sub(&x->refs,1,__ATOMIC_ACQ_REL);
     CHECK(n);
     if(n!=1) return;
+#ifdef LAB_OBJECTS
+    if(x->route) {
+        if(x->route->right) CHECK(!drop_send(x->route->right));
+        xpc_release(x->route->peer);
+        mfm_free(x->route);
+    }
+#endif
 #ifdef LAB_VALUES
     if(x->kind==XV_CONN) xv_close(x);
 #ifdef LAB_ENDPOINTS
@@ -51,6 +72,7 @@ XD_API xpc_object_t xpc_data_create_with_dispatch_data(dispatch_data_t d) {
     if(!d) return NULL;
     xpc_object_t x=mfm_alloc(sizeof(*x));
     CHECK(x);
+    XO_INIT(x);
     x->refs=1;
     x->kind=XV_DATA;
     x->count=0;
@@ -107,6 +129,7 @@ XD_API xpc_object_t xpc_dictionary_create(const char *const *keys,const xpc_obje
     if(n>MAX_KEYS || (n && (!keys || !values))) return NULL;
     xpc_object_t x=mfm_alloc(sizeof(*x)+MAX_KEYS*sizeof(XDSlot));
     CHECK(x);
+    XO_INIT(x);
     x->refs=1;
     x->count=0;
     x->kind=XV_DICT;

@@ -6,6 +6,9 @@
 #include "value_wire.h"
 #ifdef LAB_ENDPOINTS
 #include "endpoint_wire.h"
+#ifdef LAB_OBJECTS
+#include "object_provider.h"
+#endif
 #endif
 #endif
 
@@ -66,6 +69,12 @@ static int accept_data_or_dict(Port server,Envelope *in) {
            !decode_dict(&p,in)) return 0;
 #ifdef LAB_VALUES
 #ifdef LAB_ENDPOINTS
+#ifdef LAB_OBJECTS
+        if(h.id==xo_invite) {
+            if(!xo_callback(in,h.remote)) return 0;
+            continue;
+        }
+#endif
         if(h.id==xe_invite) {
             if(!xe_callback(in,h.remote)) return 0;
             continue;

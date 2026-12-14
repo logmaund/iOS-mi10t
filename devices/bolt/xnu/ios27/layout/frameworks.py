@@ -41,6 +41,11 @@ XPC_ENDPOINT_CALLS={'_xpc_'+suffix for suffix in (
     'date_create','date_get_value','uuid_create','uuid_get_bytes','endpoint_create',
     'connection_create','connection_create_from_endpoint','connection_set_target_queue',
     'connection_send_message')}
+XPC_OBJECT_CALLS={'_xpc_'+suffix for suffix in (
+    'copy','equal','get_type','null_create','dictionary_create_reply','dictionary_get_remote_connection')}
+XPC_OBJECT_TYPES={'__xpc_type_'+suffix for suffix in (
+    'array','bool','connection','data','date','dictionary','double','int64','null','string','uuid')}
+XPC_LOCAL_TYPES={'__xpc_type_uint64','__xpc_type_endpoint'}
 QUEUE_TYPES={'__dispatch_source_type_mach_recv','__dispatch_source_type_timer'}
 TARGETS={'libxpc':(XPC,20,328,2),'CoreFoundation':(CF,5,885,0)}
 need=audit.need
@@ -105,7 +110,13 @@ def inventory(cache):
     return result
 
 
-def compare(lab,work,report,matrix):
+def missing_objects(strong,symbols,calls):
+    return ((XPC_OBJECT_CALLS-(strong & symbols & calls)) |
+            (XPC_OBJECT_TYPES-(strong & symbols)) |
+            (XPC_LOCAL_TYPES-symbols))
+
+
+def compare(lab,work,report,matrix,*,check_objects=None):
     """Use each finished dyld binary. Never compile expected answers into it."""
     report['interpreter_names']={}
     for name in matrix:
@@ -148,6 +159,11 @@ def compare(lab,work,report,matrix):
                 if report.get('endpoints'):
                     missing=XPC_ENDPOINT_CALLS-(cf & symbols & calls)
                     need(not missing,('Missing XPC endpoint imports, definitions or calls',name,sorted(missing)))
+                if report.get('objects'):
+                    missing=missing_objects(cf,symbols,calls)
+                    need(not missing,('Missing XPC object imports, definitions or calls',name,sorted(missing)))
+                    if check_objects:
+                        check_objects(name,cf,symbols,calls)
         detail=report['interpreter_names'][name]={}
         for key,image in report['frameworks'].items():
             matches=[]

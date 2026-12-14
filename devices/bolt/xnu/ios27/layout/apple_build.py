@@ -143,7 +143,7 @@ def cache_reference(cache,audit):
     return dict(images=queue,metadata=meta,provider=kernel,exports=names)
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -153,7 +153,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
           '-fno-stack-protector','-fno-builtin','-DPRIVATE','-DLIBSYSCALL_INTERFACE',
           '-idirafter',xnu/'osfmk','-idirafter',xnu/'bsd','-include',here/'abi.h',
           '-I',src/'wrappers/spawn','-I',src/'wrappers','-I',lab/'hakios/tools/qemu-init']
-    objects=[]
+    archive_objects=[]
     provenance(lab,callbacks)
     units=[*(src/f for f in SOURCES if f.endswith('.c')),here/'bridge.c']
     if callbacks:
@@ -167,7 +167,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         subprocess.run([lab/'bin/llvm-extract',*('--func='+f for f in WRAPPERS),
                         'wrappers.bc','-o','selected.bc'],cwd=out,check=True)
         subprocess.run([clang,*target,'-c','selected.bc','-o','selected.o'],cwd=out,check=True)
-        objects.append('selected.o')
+        archive_objects.append('selected.o')
     if libraries:
         if not callbacks: raise ValueError('Library suite needs libkernel callbacks')
         opts.append('-DAPPLE_LIBS')
@@ -199,7 +199,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
                                               '-Xclang','-fsmall-block-descriptors'])]:
                 obj=unit.stem+'.o'
                 subprocess.run(['/usr/bin/clang',*common,*flags,'-c',unit,'-o',obj],cwd=out,check=True)
-                objects.append(obj)
+                archive_objects.append(obj)
         if mainqueue:
             if not blocks: raise ValueError('Main queue suite needs Blocks')
             opts.append('-DAPPLE_MAINQUEUE')
@@ -210,7 +210,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
                 obj=Path(unit).stem+'.o'
                 subprocess.run(['/usr/bin/clang',*common,*flags,'-c',here/'libs'/unit,'-o',obj],
                                cwd=out,check=True)
-                objects.append(obj)
+                archive_objects.append(obj)
         if runloop:
             if not mainqueue: raise ValueError('Event loop needs the main queue')
             opts.append('-DAPPLE_RUNLOOP')
@@ -238,6 +238,9 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         if endpoints:
             if not values: raise ValueError('XPC endpoints require XPC values')
             opts.append('-DLAB_ENDPOINTS')
+        if objects:
+            if not endpoints: raise ValueError('XPC objects require endpoint callbacks')
+            opts.append('-DLAB_OBJECTS')
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
@@ -249,19 +252,19 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
             # Apple Clang supports the allocator's four-argument __ptrauth.
             subprocess.run(['/usr/bin/clang',*opts,'-Werror','-I',here/'libs','-I',staged,
                             *flags,'-c',unit,'-o',obj],cwd=out,check=True)
-            objects.append(obj)
+            archive_objects.append(obj)
     for unit in units:
         obj=unit.stem+'.o'
         # The upstream PFZ parser assigns uintptr_t to a pointer. Our apple vector is empty.
         flags=['-Wno-error=int-conversion'] if unit.name=='_libkernel_init.c' else ['-Werror']
         subprocess.run([lab/'bin/clang',*opts,*flags,'-c',unit,'-o',obj],cwd=out,check=True)
-        objects.append(obj)
+        archive_objects.append(obj)
     # Rebuild from an empty archive so a prior mode cannot supply extra members.
     (out/'libkernel-start.a').unlink(missing_ok=True)
-    subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*objects],cwd=out,check=True)
+    subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*archive_objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -352,6 +355,8 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
             required.add('_run_xpc_values')
         if endpoints:
             required.add('_run_xpc_endpoints')
+        if objects:
+            required.add('_run_xpc_objects')
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():

@@ -1,6 +1,24 @@
 """Small, synthetic Mach-O tables for host parser controls."""
 from struct import pack_into
-from frameworks import undefined,need
+from frameworks import (undefined,need,missing_objects,XPC_OBJECT_CALLS,
+                        XPC_OBJECT_TYPES,XPC_LOCAL_TYPES)
+
+
+def check_object_symbols(name,strong,symbols,calls):
+    """Remove one requirement at a time from this interpreter's measured sets."""
+    imports=XPC_OBJECT_CALLS | XPC_OBJECT_TYPES
+    cases=0
+    for symbol in sorted(imports | XPC_LOCAL_TYPES):
+        need(missing_objects(strong,symbols-{symbol},calls)=={symbol},('definition',name,symbol))
+        cases+=1
+        if symbol in imports:
+            need(missing_objects(strong-{symbol},symbols,calls)=={symbol},('import',name,symbol))
+            cases+=1
+        if symbol in XPC_OBJECT_CALLS:
+            need(missing_objects(strong,symbols,calls-{symbol})=={symbol},('call',name,symbol))
+            cases+=1
+    need(cases==42,'Unexpected number of XPC object controls')
+    print(f'PASS {name} {cases} missing XPC imports, definitions or calls detected')
 
 
 class Sample:
