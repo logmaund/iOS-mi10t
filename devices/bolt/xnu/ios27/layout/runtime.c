@@ -89,6 +89,11 @@ int layout_begin(void) {
     say("LIBKERNEL pthread_create rollback, self and duplicate joins rejected\n");
     say("LIBKERNEL 2 joins, wait first and exit first, 2 cleanup handlers, 4 destructors\n");
     say("LIBKERNEL 2 heap results verified, 15 mapping pages released\n");
+#ifdef APPLE_SYNC
+    say("LIBKERNEL zones arena and VM, batches 10 and 8, calloc and resize failures verified\n");
+    say("LIBKERNEL mutex contention, 2 busy trylocks, timeout reacquired lock\n");
+    say("LIBKERNEL cond signal 1 broadcast 2, 2 joined zone results, 10 stack pages released\n");
+#endif
 #endif
 #endif
 #endif

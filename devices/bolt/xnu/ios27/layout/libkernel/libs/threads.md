@@ -27,6 +27,8 @@ Apple's code manages thread list insertion and rollback, start routine invocatio
 
 The tested path covers default joinable threads and noncancelable joins on one virtual CPU per guest. Detached threads, cancellation requests, caller-provided stacks, scheduling attributes and full Apple ABI compatibility remain untested. The shared cache stays read-only. The guest runs the project interpreter and clients with these source-built functions.
 
+The [zone and synchronization test](sync.md) adds a second pair of workers using these same lifecycle functions.
+
 ## Reproduction
 
 From the fork root with the [paired lab](../../../../../../paired-qemu.md) and [source inputs](README.md#reproduction) in place, run

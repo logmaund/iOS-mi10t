@@ -18,6 +18,9 @@ typedef struct LabThread {
     uintptr_t stackaddr;
     size_t freesize;
     void *(*fun)(void *);
+#ifdef APPLE_SYNC
+    uint64_t zone_type;
+#endif
 #endif
 } LabThread;
 void lab_list_init(void);

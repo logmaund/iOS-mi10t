@@ -137,13 +137,20 @@ typedef struct {
     int error;
 } Job;
 static Job jobs[2];
+#ifdef APPLE_SYNC
+static Job peers[2];
+#endif
 static pthread_key_t job_key;
 
 // The earlier workers use a separate entry path. This adapter supplies the
 // TSD base explicitly because our XNU registration has no pthread offset.
 void lab_start(LabThread *t,long port,void *arg) {
     Job *j=arg;
-    CHECK((j==jobs || j==jobs+1) && t->arg==j && MACH_PORT_VALID(port));
+    bool known=j==jobs || j==jobs+1;
+#ifdef APPLE_SYNC
+    known=known || j==peers || j==peers+1;
+#endif
+    CHECK(known && t->arg==j && MACH_PORT_VALID(port));
     t->tsd[__TSD_MACH_THREAD_SELF]=(void *)(uintptr_t)port;
     t->tsd[__TSD_ERRNO]=&j->error;
     trap8(0x80000000,(long)t->tsd,0,0,2,0,0,0,0);
@@ -257,3 +264,7 @@ void run_threads(void) {
     solitary();
     CHECK(!pthread_getspecific(job_key) && !pthread_key_delete(job_key));
 }
+
+#ifdef APPLE_SYNC
+#include "sync.h"
+#endif

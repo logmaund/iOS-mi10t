@@ -39,8 +39,22 @@ SECTIONS={
 }
 
 
-def thread_sections(staged,write=False):
-    for file,ranges in SECTIONS.items():
+SYNC_SOURCES={
+    'libpthread/src/pthread_mutex.c':'28e355c987bcde9db2bc001933fd543b925a395344aedf7b029b79069b6744f3',
+    'libpthread/src/pthread_cond.c':'1ae8db5b479ad2a7314fc5c5d61b765a0a88be5c9521a2db64448f40b1232a0b',
+    'libmalloc/src/malloc.c':'756266669e8251f475d8939a3770f4d430b644104b9f3cb65460c71edea94ec6',
+}
+SYNC_SECTIONS={
+    'pthread_mutex.c':[(1,51),(1032,1222)],
+    'pthread_cond.c':[(1,49),(61,71),(93,98),(106,108),(461,550),(569,574),(665,761)],
+    'malloc.c':[(1,22),(1462,1466),(2175,2207),(2262,2291),(2356,2437),
+                (2459,2467),(2558,2577),(3352,3402)],
+}
+
+
+def thread_sections(staged,write=False,sync=False):
+    sections=SECTIONS|SYNC_SECTIONS if sync else SECTIONS
+    for file,ranges in sections.items():
         lines=(staged/file).read_bytes().splitlines(keepends=True)
         data=b''.join(f'#line {a} "{file}"\n'.encode()+b''.join(lines[a-1:b])+b'\n'
                       for a,b in ranges)
@@ -49,8 +63,9 @@ def thread_sections(staged,write=False):
         if output.read_bytes()!=data: raise ValueError('Changed pthread sections '+file)
 
 
-def library_inputs(lab,staged=None,threads=False):
+def library_inputs(lab,staged=None,threads=False,sync=False):
     inputs=LIB_SOURCES|THREAD_SOURCES if threads else LIB_SOURCES
+    if sync: inputs=inputs|SYNC_SOURCES
     for file,expected in inputs.items():
         source=lab/'xnu-12377-hakios-deps'/file if staged is None else staged/Path(file).name
         if hashlib.sha256(source.read_bytes()).hexdigest()!=expected:
@@ -86,7 +101,7 @@ def cache_reference(cache,audit):
     return dict(images=queue,metadata=meta,provider=kernel,exports=names)
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -117,14 +132,19 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False):
         # Stage just the selected sources so internal.h is the lab adapter.
         staged=out/'apple-src'
         staged.mkdir(exist_ok=True)
-        for path in library_inputs(lab,threads=threads):
+        for path in library_inputs(lab,threads=threads,sync=sync):
             shutil.copyfile(lab/'xnu-12377-hakios-deps'/path,staged/Path(path).name)
-        library_inputs(lab,staged,threads)
+        library_inputs(lab,staged,threads,sync)
         if threads:
             opts.append('-DAPPLE_THREADS')
-            thread_sections(staged,write=True)
+            thread_sections(staged,write=True,sync=sync)
+        if sync:
+            if not threads: raise ValueError('Sync suite needs Apple threads')
+            opts.append('-DAPPLE_SYNC')
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
-        for unit in (here/'libs/arena.c',pthread):
+        sources=[here/'libs/arena.c',pthread]
+        if sync: sources.append(here/'libs/zones.c')
+        for unit in sources:
             obj=unit.stem+'.o'
             flags=['-DLAB_MALLOC'] if unit.name=='arena.c' else []
             # Apple Clang supports the allocator's four-argument __ptrauth.
@@ -142,7 +162,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False):
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -159,16 +179,24 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False):
             raise ValueError('Wrapper archive mismatch')
         required.update(('_startup_callbacks','_run_callbacks','_callbacks_intact'))
     if libraries:
-        library_inputs(lab,out/'apple-src',threads)
+        library_inputs(lab,out/'apple-src',threads,sync)
         required.update(('_mfm_initialize','_mfm_alloc','_mfm_free','_mfm_alloc_size',
                          '_pthread_key_create','_pthread_key_delete','_pthread_setspecific',
                          '_pthread_getspecific','_pthread_self','__pthread_tsd_cleanup',
                          '_arena_start','_arena_empty','_arena_last_value','_finish_libraries'))
         if threads:
-            thread_sections(out/'apple-src')
+            thread_sections(out/'apple-src',sync=sync)
             required.update(('_pthread_create','_pthread_join','__pthread_join','_pthread_exit',
                              '__pthread_start','__pthread_terminate','_run_threads'))
-        for member in ('arena.o','lifecycle.o' if threads else 'pthread_tsd.o','callbacks.o'):
+        members=['arena.o','lifecycle.o' if threads else 'pthread_tsd.o','callbacks.o']
+        if sync:
+            members.append('zones.o')
+            required.update(('_malloc_zone_malloc','_malloc_zone_calloc','_malloc_zone_realloc',
+                             '_malloc_zone_free','_malloc_zone_claimed_address','_malloc_zone_from_ptr',
+                             '_malloc_zone_batch_malloc','_malloc_zone_batch_free','_malloc_default_zone',
+                             '__pthread_mutex_ulock_lock','__pthread_mutex_ulock_unlock',
+                             '_pthread_cond_signal','_pthread_cond_broadcast','_run_sync'))
+        for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():
                 raise ValueError('Library archive mismatch '+member)

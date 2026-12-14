@@ -316,6 +316,10 @@ int run_callbacks(void) {
     }
 #ifdef APPLE_THREADS
     run_threads();
+#ifdef APPLE_SYNC
+    extern void run_sync(void);
+    run_sync();
+#endif
 #endif
     return callbacks_intact() ? 0 : 217;
 }
