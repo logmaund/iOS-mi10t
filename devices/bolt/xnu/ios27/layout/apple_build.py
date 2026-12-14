@@ -143,7 +143,7 @@ def cache_reference(cache,audit):
     return dict(images=queue,metadata=meta,provider=kernel,exports=names)
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -214,6 +214,9 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         if runloop:
             if not mainqueue: raise ValueError('Event loop needs the main queue')
             opts.append('-DAPPLE_RUNLOOP')
+        if rpc:
+            if not runloop: raise ValueError('RPC needs the event loop')
+            opts.append('-DLAB_RPC')
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
@@ -237,7 +240,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -307,6 +310,10 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
             entries={tuple(row.split()[:2]) for row in table.splitlines() if row}
             if not {('_run_event_loop','T'),('__NSConcreteStackBlock','U')}<=entries:
                 raise ValueError('Missing event loop or stack block in lifecycle object')
+        if rpc:
+            required.add('_run_rpc_loop')
+            if ('_run_rpc_loop','T') not in entries:
+                raise ValueError('Missing RPC loop in lifecycle object')
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():

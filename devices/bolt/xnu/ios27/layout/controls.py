@@ -10,8 +10,8 @@ from startup import inspect, ALPHA, BETA
 from fixture import SYSTEM
 
 
-def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False):
-    _,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop)
+def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False):
+    _,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc)
     lines=(work/'summary.log').read_text().splitlines()
     need(json.loads((work/'reference.json').read_text())==report,'Layout inventory')
     boots=rejected=0
@@ -19,7 +19,7 @@ def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,thre
         case=work/name
         out=case/'build'
         app,libs,_=payload(name)
-        if apple: apple_build.verify(lab,out,name,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop)
+        if apple: apple_build.verify(lab,out,name,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc)
         if name=='baseline':
             inspect_client(out/app,lab/'bin')
         else:
@@ -37,6 +37,10 @@ def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,thre
             supervisor=(case/'vm/fixtures/bin/supervisor').read_bytes()
             need(supervisor and image.count(supervisor)==1 and b'/bin/linked\0' in supervisor,
                  'Missing exec supervisor')
+            if rpc:
+                provider=(case/'vm/fixtures/bin/rpc_scale').read_bytes()
+                need(provider and image.count(provider)==1 and b'/bin/rpc_scale\0' in supervisor,
+                     'Missing scale provider')
         loader=(out/'dyld').read_bytes()
         need(all(s.encode()+b'\0' in loader for s in [*report['roots'],report['entry']]),
              'Missing loader metadata')
@@ -64,7 +68,7 @@ def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,thre
                 else: raise AssertionError((path,term))
     need(boots==sum(len(targets(c)) for c in MATRIX.values())==sum(l.startswith('PASS ') for l in lines),
          'Layout matrix incomplete')
-    mode=list(MODES)[sum((reuse,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop))].lstrip('-') or 'layout'
+    mode=list(MODES)[sum((reuse,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc))].lstrip('-') or 'layout'
     print(f'PASS {boots} {mode} boots, {rejected} altered transcripts rejected')
 
 

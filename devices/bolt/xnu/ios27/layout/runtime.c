@@ -106,6 +106,10 @@ int layout_begin(void) {
 #ifdef APPLE_RUNLOOP
     say("LIBKERNEL kqueue 2 one-shot timers, 1 cancellation, 2 Mach messages across disable and rearm\n");
     say("LIBKERNEL run loop 1 worker signal, 5 events, 6 main blocks disposed, sources drained\n");
+#ifdef LAB_RPC
+    say("LIBKERNEL RPC 3 jobs outstanding, replies 2 then 1, timeout 3, late result ignored\n");
+    say("LIBKERNEL RPC 1 abandoned reply, new provider PID, only job 4 retried, 9 main blocks disposed\n");
+#endif
 #endif
 #endif
 #endif
@@ -125,8 +129,8 @@ int layout_ready(void) {
 #ifdef EXEC_REUSE
     snapshot.pid=syscall6(SYS_getpid,0,0,0,0,0,0);
     Q ack=0;
-    if(!transfer(REPORT,&snapshot,sizeof(snapshot),1) ||
-       !transfer(CONTROL,&ack,sizeof(ack),0) || ack!=snapshot.pid ||
+    if(!fd_transfer(REPORT,&snapshot,sizeof(snapshot),1) ||
+       !fd_transfer(CONTROL,&ack,sizeof(ack),0) || ack!=snapshot.pid ||
        syscall6(SYS_close,REPORT,0,0,0,0,0) || syscall6(SYS_close,CONTROL,0,0,0,0,0) ||
        !intact()) return 173;
     say("REUSE client rechecked after resume\n");

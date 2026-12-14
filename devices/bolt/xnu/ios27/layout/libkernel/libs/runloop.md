@@ -31,6 +31,8 @@ The main consumer takes a snapshot of the last queued item under the scheduler l
 
 The guest uses XNU system calls, [the project's Mach message helpers](../../../mach/ports.h), source-built Apple dispatch and Blocks functions and a project scheduler. The messages travel between threads of one task on a single virtual CPU. Readiness can precede a wait. The test measures delivery and ordering. Wake latency remains unmeasured. Apple’s Core Foundation event loop, interprocess service startup, SpringBoard and phone hardware fall outside this test. The iOS cache stays read-only.
 
+The [asynchronous service test](rpc.md) uses the same event wait and main queue consumer with a separate provider process.
+
 ## Reproduction
 
 Use the [paired lab](../../../../../../paired-qemu.md) and [main queue dependencies](mainqueue.md#reproduction). From the local fork root run

@@ -10,7 +10,10 @@ __attribute__((noreturn)) static void finish(int status) {
     syscall6(SYS_exit,status,0,0,0,0,0);
     __builtin_unreachable();
 }
-#define LOG(s) do { if(!transfer(console_fd,"REUSE " s "\n",sizeof("REUSE " s),1)) finish(90); } while(0)
+#define LOG(s) do { if(!fd_transfer(console_fd,"REUSE " s "\n",sizeof("REUSE " s),1)) finish(90); } while(0)
+#ifdef LAB_RPC
+#include "rpc_directory.h"
+#endif
 static void drop(int fd) {
     if(syscall6(SYS_close,fd,0,0,0,0,0)) finish(91);
 }
@@ -32,7 +35,14 @@ static Worker launch(Worker *other,Snapshot *view) {
         finish(96);
     }
     drop(control[0]); drop(report[1]);
-    if(!pid || (other && other->pid==pid) || !transfer(report[0],view,sizeof(*view),0) ||
+#ifdef LAB_RPC
+    // Cache startup can outlast the Mach receive timeout. Start the
+    // directory wait only once this client has its event source installed.
+    uint64_t ready;
+    if(!fd_transfer(report[0],&ready,sizeof(ready),0) || ready!=pack(LOOKUP,pid)) finish(128);
+    serve_lookups(pid);
+#endif
+    if(!pid || (other && other->pid==pid) || !fd_transfer(report[0],view,sizeof(*view),0) ||
        view->pid!=(uint64_t)pid) finish(97);
     return (Worker){pid,control[1],report[0]};
 }
@@ -55,7 +65,7 @@ static int same_files(const Snapshot *a,const Snapshot *b) {
 
 static void resume_and_wait(Worker w) {
     uint64_t ack=w.pid;
-    if(!transfer(w.control,&ack,sizeof(ack),1)) finish(98);
+    if(!fd_transfer(w.control,&ack,sizeof(ack),1)) finish(98);
     drop(w.control);
     int status;
     if(syscall6(WAIT4,w.pid,(long)&status,0,0,0,0)!=w.pid || status!=(CLIENT_RESULT<<8)) finish(99);
@@ -69,6 +79,9 @@ __attribute__((noreturn)) void supervise(void) {
     if(console_fd<0 || console_fd>=CONTROL ||
        syscall6(MOUNT,(long)"apfs",(long)"/mnt",1,(long)"/dev/rvblk0",0,0)) finish(101);
     LOG("mounted 24A446 read only");
+#ifdef LAB_RPC
+    open_directory();
+#endif
     Worker a=launch(NULL,&first);
     LOG("first exec ready");
     Worker b=launch(&a,&second);
@@ -86,5 +99,9 @@ __attribute__((noreturn)) void supervise(void) {
     if(c.pid==a.pid || c.pid==b.pid || !same_files(&first,&second)) finish(104);
     resume_and_wait(c);
     LOG("fresh exec matched after teardown and exited 57");
+#ifdef LAB_RPC
+    if(drop_receive(directory)) finish(127);
+    LOG("three service pairs reaped and directory closed");
+#endif
     finish(0);
 }

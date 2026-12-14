@@ -12,7 +12,7 @@ typedef struct {
     Backing maps[REGION_COUNT];
 } Snapshot;
 
-static int transfer(int fd,void *buffer,unsigned length,int writing) {
+static int fd_transfer(int fd,void *buffer,unsigned length,int writing) {
     unsigned char *p=buffer;
     while(length) {
         long n=syscall6(writing?SYS_write:SYS_read,fd,(long)p,length,0,0,0);

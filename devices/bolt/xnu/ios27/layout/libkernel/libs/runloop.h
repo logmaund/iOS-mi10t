@@ -89,6 +89,30 @@ static void loop_post_batch(void *ctx) {
     loop_change(loop,loop_signal,EVFILT_USER,0,NOTE_TRIGGER,0);
 }
 
+static struct kevent loop_wait(EventLoop *loop) {
+    struct timespec limit={5,0};
+    struct kevent event;
+    CHECK(syscall6(loop_kevent,loop->fd,0,0,(long)&event,1,(long)&limit)==1);
+    CHECK(!(event.flags&(EV_ERROR|EV_EOF)) && event.udata==loop);
+    return event;
+}
+static unsigned loop_drain(void) {
+    // Snapshot the batch while holding the scheduler lock. A callback
+    // can cause a worker to queue the next batch before this one ends.
+    lock();
+    dispatch_continuation_t last=main_lane.items_tail;
+    CHECK(last);
+    unsigned count=0;
+    bool final;
+    do {
+        final=main_lane.items_head==last;
+        run_main_block(&main_lane);
+        count++;
+    } while(!final);
+    unlock();
+    return count;
+}
+
 void run_event_loop(void) {
     EventLoop state={.fd=syscall6(loop_kqueue,0,0,0,0,0,0),.inbox=allocate_port()};
     EventLoop *loop=&state;
@@ -102,10 +126,7 @@ void run_event_loop(void) {
     unsigned events=0;
     while(!loop->done) {
         CHECK(++events<=5);
-        struct timespec limit={5,0};
-        struct kevent event;
-        CHECK(syscall6(loop_kevent,loop->fd,0,0,(long)&event,1,(long)&limit)==1);
-        CHECK(!(event.flags&(EV_ERROR|EV_EOF)) && event.udata==loop);
+        struct kevent event=loop_wait(loop);
         switch(event.filter) {
             case EVFILT_TIMER:
                 CHECK(event.ident==loop_timer && loop->timers<2);
@@ -123,20 +144,7 @@ void run_event_loop(void) {
                 break;
             default: stop(__LINE__);
         }
-        // Snapshot the batch while holding the scheduler lock. A callback
-        // can cause a worker to queue the next batch before this one ends.
-        lock();
-        dispatch_continuation_t last=main_lane.items_tail;
-        CHECK(last);
-        unsigned count=0;
-        bool final;
-        do {
-            final=main_lane.items_head==last;
-            run_main_block(&main_lane);
-            count++;
-        } while(!final);
-        CHECK(count==(event.filter==EVFILT_USER ? 2 : 1));
-        unlock();
+        CHECK(loop_drain()==(event.filter==EVFILT_USER ? 2 : 1));
     }
     CHECK(events==5 && loop->timers==2);
     lock();

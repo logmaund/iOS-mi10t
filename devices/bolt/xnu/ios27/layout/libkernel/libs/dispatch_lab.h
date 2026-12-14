@@ -120,6 +120,9 @@ static void dispose_semaphore(dispatch_semaphore_t s) {
 #include "main_lab.h"
 #ifdef APPLE_RUNLOOP
 #include "runloop.h"
+#ifdef LAB_RPC
+#include "rpc_lab.h"
+#endif
 #endif
 #endif
 #endif
@@ -185,6 +188,9 @@ void run_dispatch(void) {
     run_main_queue();
 #ifdef APPLE_RUNLOOP
     run_event_loop();
+#ifdef LAB_RPC
+    run_rpc_loop();
+#endif
 #endif
 #endif
     lock();
