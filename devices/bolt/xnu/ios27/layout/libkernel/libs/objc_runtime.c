@@ -189,6 +189,9 @@ uintptr_t objc_msgSendSuper2(const Super *s,const char *cmd,uintptr_t arg) {
     return send(s->receiver,class_getSuperclass(s->current),cmd,arg);
 }
 Counter *objc_alloc_init(ClassRecord *cls) {
+#ifdef LAB_IVARS
+    if(lab_proxy_key(cls) && !lab_instance_eligible(cls)) return NULL;
+#endif
     return (Counter *)objc_msgSend(objc_alloc(cls),"init",0);
 }
 Counter *objc_opt_new(ClassRecord *cls) {

@@ -17,6 +17,9 @@ static void log_line(const char *s,unsigned n) {
 #include "cache_classes.h"
 #ifdef LAB_METHODS
 #include "method_index.h"
+#ifdef LAB_IVARS
+#include "ivar_index.h"
+#endif
 #endif
 #endif
 #endif
@@ -100,6 +103,13 @@ int layout_begin(void) {
         return 181;
     }
 #endif
+#ifdef LAB_IVARS
+    if(!field_index()) {
+        say("LIBKERNEL ivar failure "); say_number(failure); say("\n");
+        release_layout();
+        return 185;
+    }
+#endif
     int code=apple_begin();
     if(!code) {
         say("LIBKERNEL Mach ports verified, pages 16384, repeat init stable\n");
@@ -113,6 +123,10 @@ int layout_begin(void) {
 #ifdef LAB_INSTANCES
     if(!code && !lab_instance_test()) code=183;
     if(!code && !callbacks_intact()) code=184;
+#ifdef LAB_IVARS
+    if(!code && !lab_ivar_test()) code=186;
+    if(!code && !callbacks_intact()) code=187;
+#endif
 #endif
 #endif
     if(code) {
@@ -211,6 +225,9 @@ int layout_begin(void) {
     lookup_report();
 #ifdef LAB_INSTANCES
     lab_instance_report();
+#ifdef LAB_IVARS
+    field_report();
+#endif
 #endif
 #endif
 #endif

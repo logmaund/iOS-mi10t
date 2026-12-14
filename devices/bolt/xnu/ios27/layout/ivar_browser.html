@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Objective-C instance layout · Apollo and Bolt</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10151b;color:#edf3fb;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1200px;margin:auto;padding:clamp(14px,4vw,52px)}
+header,nav,form,.line{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,.line{justify-content:space-between}header,th{color:#91dcca;font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase}
+h1{font-size:clamp(27px,4vw,44px);letter-spacing:-.04em;line-height:1.16;margin:20px 0 6px}
+h2{font-size:21px;overflow-wrap:anywhere;margin:0}p{margin:5px 0 18px;color:#b2c2d6}
+input,button{max-width:100%;border:1px solid #42566a;border-radius:8px;color:inherit;background:#192633;font:inherit;padding:9px 12px}
+button{cursor:pointer;color:#acf3dc;font-size:13px}button:hover,:focus-visible{outline:1px solid #91dcca}input{min-width:175px;flex:1}
+form button{background:#91dcca;color:#0c2122;font-weight:650;font-size:15px}nav{margin:12px 0;gap:6px}
+section{margin:22px 0 12px;padding:18px;background:#1a2735;border-left:3px solid #91dcca;overflow-wrap:anywhere}
+#init{color:#ffdc96;font:14px ui-monospace,monospace}#bar{height:18px;display:flex;background:#485a70;border-radius:5px;overflow:hidden;margin:16px 0 5px}
+#bar span{border-right:1px solid #10151b;background:#6c91c0}#bar .own{background:#80d9bf}
+#legend{color:#b2c2d6;font-size:13px}#legend b{color:#91dcca}
+.line{margin:15px 0}#count{color:#c5d5ea}.wrap{overflow:auto}
+table{width:100%;border-collapse:collapse;background:#151f28}th,td{text-align:left;padding:10px 12px;vertical-align:top;border-bottom:1px solid #314153}
+th{background:#213140}td{font-size:13px}td:nth-child(3),td:nth-child(4){font:13px/1.5 ui-monospace,monospace;min-width:150px;overflow-wrap:anywhere}
+td:nth-child(4){color:#b6cae1;max-width:300px}td button{border:none;background:none;padding:0;overflow-wrap:anywhere;text-align:left}
+footer{margin:20px 0;font-size:13px}label{display:flex;gap:6px;align-items:center}input[type=checkbox]{min-width:0;accent-color:#91dcca}
+</style>
+<main>
+<header><span>Darwin · Apollo + Bolt</span><span>iOS 27 · 24A446</span></header>
+<h1>Objective-C instance layout</h1>
+<p id="summary"></p>
+<form id="form"><input type="search" list="names" id="cls" aria-label="Class name" value="SBDeviceMotionVector" required><button>Inspect class</button></form>
+<datalist id="names"></datalist>
+<nav id="examples" aria-label="Examples"></nav>
+<section><h2 id="title"></h2><nav id="chain" aria-label="Ancestors"></nav><div id="init"></div><div id="bar"></div>
+<div id="legend"><b>Mint</b> indicates declared storage. Blue indicates inherited storage. Gray indicates gaps or padding.</div></section>
+<div class="line"><input type="search" id="filter" placeholder="Filter fields by name, type or owner" aria-label="Filter fields">
+<label><input type="checkbox" id="parents" checked>Include inherited fields</label><span id="count" aria-live="polite"></span></div>
+<div class="wrap"><table><thead><tr><th>Offset</th><th>Bytes</th><th>Field</th><th>Encoding</th><th>Declared by</th><th>Handling</th></tr></thead><tbody id="rows"></tbody></table></div>
+<footer><p>Offsets are in bytes. The bar shows the complete layout, with packed bitfields omitted. The byte count for a bitfield describes its reported storage unit. Field information comes from the read-only cache. The six initializer examples use project code.</p></footer>
+</main>
+<script type="application/json" id="catalog">__CATALOG__</script>
+<script>
+const $=id=>document.getElementById(id)
+const classes=new Map(JSON.parse($('catalog').textContent).map(row=>[row[0],row]))
+function add(p,tag,text){const e=document.createElement(tag);e.textContent=text;p.append(e);return e}
+function link(p,name,title=name){add(p,'button',title).onclick=()=>{$('cls').value=name;inspect()}}
+let fields=[],active=''
+for(const name of [...classes.keys()].sort())add($('names'),'option',name).value=name
+$('summary').textContent=classes.size.toLocaleString('en-US')+' classes · 18,526 fields · 6 custom initializer examples'
+for(const [name,,size,init] of classes.values())if(init)link($('examples'),name,name.replace(/^SB(SAAbstractDictionaryBacked)?/,''))
+link($('examples'),'SBFullKeyboardAccessUISceneController','Inherited fields')
+link($('examples'),'SBIconController','Icon controller')
+function inspect(){
+ const name=$('cls').value.trim()
+ active=name;fields=[];$('filter').value=''
+ for(const id of ['chain','bar'])$(id).replaceChildren()
+ $('init').textContent=''
+ if(!classes.has(name)){$('title').textContent='No matching class';render();return}
+ const [,parent,size,init]=classes.get(name),aligned=Math.ceil(size/8)*8
+ $('title').textContent=name+' · '+size+' bytes · '+aligned+' aligned'
+ $('init').textContent=init?'Project initializer · '+init:'No custom initializer tested for this class'
+ let c=name
+ while(classes.has(c)){
+   if(c!==name)$('chain').append(' → ')
+   link($('chain'),c)
+   const row=classes.get(c)
+   for(const item of row[4])fields.push([c,...item])
+   c=row[1]
+ }
+ fields.sort((a,b)=>a[3]-b[3])
+ let cursor=0
+ for(const [owner,field,type,offset,width,mode] of fields){
+   if(!width || mode==='bitfield' || offset<cursor)continue
+   const part=add($('bar'),'span','')
+   part.className=owner===name?'own':''
+   part.style.marginLeft=(offset-cursor)*100/aligned+'%'
+   part.style.width=width*100/aligned+'%'
+   part.title=field+' · offset '+offset+' · '+width+' bytes'
+   cursor=offset+width
+ }
+ render()
+}
+function render(){
+ const q=$('filter').value.toLowerCase()
+ $('rows').replaceChildren()
+ let count=0
+ for(const [owner,name,type,offset,width,mode] of fields){
+   if(owner!==active&&!$('parents').checked)continue
+   if(q&&![owner,name,type,mode].some(v=>v.toLowerCase().includes(q)))continue
+   count++
+   const row=add($('rows'),'tr','')
+   for(const v of [offset,width,name])add(row,'td',v)
+   const encoding=add(row,'td','')
+   if(type.length<100)encoding.textContent=type||'—'
+   else {const d=add(encoding,'details','');add(d,'summary',type.slice(0,46)+'…');add(d,'div',type)}
+   link(add(row,'td',''),owner)
+   add(row,'td',mode)
+ }
+ $('count').textContent=count+' fields'
+}
+$('form').onsubmit=e=>{e.preventDefault();inspect()}
+$('cls').onchange=inspect
+$('parents').onchange=$('filter').oninput=render
+inspect()
+</script>
+</html>

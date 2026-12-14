@@ -314,6 +314,10 @@ int callbacks_intact(void) {
     // its exact number of typed allocations and matching frees.
     extern unsigned lab_instance_expected(void);
     unsigned extra=lab_instance_expected();
+#ifdef LAB_IVARS
+    extern unsigned lab_ivar_expected(void);
+    extra+=lab_ivar_expected();
+#endif
     const unsigned expected=14+extra,typed=10+extra;
 #elif defined(LAB_OBJC_RUNTIME)
     const unsigned expected=14,typed=10;

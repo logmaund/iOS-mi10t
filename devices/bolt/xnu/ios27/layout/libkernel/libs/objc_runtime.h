@@ -80,3 +80,19 @@ unsigned lab_init_order(ClassRecord *);
 int lab_instance_test(void);
 void lab_instance_report(void);
 #endif
+
+#ifdef LAB_IVARS
+#include "ivar_data.h"
+const LabIvar *class_getInstanceVariable(ClassRecord *,const char *);
+const char *ivar_getName(const LabIvar *);
+const char *ivar_getTypeEncoding(const LabIvar *);
+ptrdiff_t ivar_getOffset(const LabIvar *);
+Counter *object_getIvar(Counter *,const LabIvar *);
+void object_setIvar(Counter *,const LabIvar *,Counter *);
+bool lab_store_object(Counter *,const LabIvar *,Counter *);
+bool lab_scalar(Counter *,const LabIvar *,const char *,void *,size_t,bool);
+void lab_drop_fields(Counter *);
+bool lab_designated(uint32_t);
+bool lab_field_bound(const LabMethod *);
+int lab_field_send(Counter *,const LabMethod *,uintptr_t,uintptr_t *);
+#endif

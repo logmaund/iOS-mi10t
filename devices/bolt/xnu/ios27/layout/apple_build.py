@@ -155,7 +155,7 @@ def error_table():
             'static const unsigned short error_offsets[]={'+','.join(map(str,offsets))+'};\n')
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -295,6 +295,12 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
             subprocess.run(['/usr/bin/clang',*common,'-fno-objc-arc','-fno-objc-exceptions','-fno-exceptions',
                             '-c',here/'libs/instance_client.m','-o','instance_client.o'],cwd=out,check=True)
             archive_objects.append('instance_client.o')
+        if ivars:
+            if not instances: raise ValueError('Custom initialization requires proxy instances')
+            opts.append('-DLAB_IVARS')
+            subprocess.run(['/usr/bin/clang',*common,'-fno-objc-arc','-fno-objc-exceptions','-fno-exceptions',
+                            '-c',here/'libs/ivar_client.m','-o','ivar_client.o'],cwd=out,check=True)
+            archive_objects.append('ivar_client.o')
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
@@ -304,6 +310,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         if tagged: sources.extend([here/'libs/tagged.c',here/'libs/tagged_lab.c'])
         if lookup: sources.append(here/'libs/cache_dispatch.c')
         if instances: sources.extend([here/'libs/instances.c',here/'libs/instance_lab.c'])
+        if ivars: sources.extend([here/'libs/ivars.c',here/'libs/ivar_lab.c'])
         for unit in sources:
             obj=unit.stem+'.o'
             flags=['-DLAB_MALLOC'] if unit.name=='arena.c' else []
@@ -324,7 +331,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*archive_objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -453,6 +460,15 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
             expected.update(('_objc_autorelease','_objc_autoreleasePoolPush','_objc_autoreleasePoolPop',
                              '_objc_retain_x20','_objc_release_x20','_objc_release_x22'))
             if client!=expected: raise ValueError(('Proxy client imports',client^expected))
+            required.update(client)
+        if ivars:
+            members.extend(['ivar_client.o','ivar_lab.o','ivars.o'])
+            required.update(('_lab_ivar_test','_lab_field_send','_ivar_client','_lab_find_ivar','_object_setIvar'))
+            client=set(subprocess.check_output([lab/'bin/llvm-nm','-u',out/'ivar_client.o'],text=True).split())
+            expected={'_objc_msgSend$'+s for s in ['alloc','initWithPrecedence:','initWithType:',
+                                                   'initWithX:y:z:','precedence','type','x','y','z']}
+            expected.update('_objc_release_x'+str(i) for i in range(19,23))
+            if client!=expected: raise ValueError(('Ivar client imports',client^expected))
             required.update(client)
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])

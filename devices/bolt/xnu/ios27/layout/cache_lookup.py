@@ -10,12 +10,15 @@ class Rows(list):
     writerow=list.append
 
 
-def reference_lookup(cache,report,instances=False):
+def reference_lookup(cache,report,instances=False,ivars=False):
     classes,entries=Rows(),Rows()
     report['methods']=inspect_methods(cache,report['roots'][0],output=(classes,entries))
     if instances:
         from instance_model import model
         report['instances']=model(classes,entries,report['dependencies'])
+    if ivars:
+        from ivar_index import index
+        report['ivars']=index(cache,classes)
     return resolve(classes,entries,report['dependencies'])
 
 

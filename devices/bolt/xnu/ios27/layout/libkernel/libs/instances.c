@@ -38,20 +38,30 @@ static bool matches(uint32_t k,const char *name,enum Op expected) {
     LabMethod m;
     return lab_table_find(k,name,&m) && operation(&m)==expected;
 }
-bool lab_instance_eligible(ClassRecord *cls) {
+static bool eligible(ClassRecord *cls,bool designated) {
     uint32_t k=lab_proxy_key(cls);
     if(!k || (k&1) || lab_instance_bytes(k)<sizeof(void *)) return false;
     for(uint32_t ancestor=k;ancestor;ancestor=lab_table_parent(ancestor))
         if(!matches(ancestor+1,"initialize",Initialize)) return false;
+    bool init=matches(k,"init",Init);
+#ifdef LAB_IVARS
+    if(designated && !init) init=lab_designated(k);
+#else
+    (void)designated;
+#endif
     return matches(k+1,"alloc",Alloc) && matches(k+1,"new",New) &&
-           matches(k,"init",Init) && matches(k,"retain",Retain) &&
+           init && matches(k,"retain",Retain) &&
            matches(k,"release",Release) && matches(k,"autorelease",Autorelease);
 }
+bool lab_instance_eligible(ClassRecord *cls) { return eligible(cls,false); }
 bool lab_instance_bound(ClassRecord *start,const LabMethod *m) {
+#ifdef LAB_IVARS
+    if(lab_field_bound(m)) return true;
+#endif
     enum Op op=operation(m);
     uint32_t k=lab_proxy_key(start);
     if(op==Unsupported || op==Initialize || !k || ((k^m->key)&1)) return false;
-    return lab_instance_eligible(k&1?lab_proxy_class(lab_table_name(k)):start);
+    return eligible(k&1?lab_proxy_class(lab_table_name(k)):start,op!=New);
 }
 
 // Only the inherited NSObject class initializer is modeled. No user
@@ -93,7 +103,7 @@ bool lab_initialized(Counter *obj) {
 }
 Counter *lab_instance_alloc(ClassRecord *cls,size_t extra) {
     size_t bytes;
-    if(!lab_instance_eligible(cls) ||
+    if(!eligible(cls,true) ||
        __builtin_add_overflow(class_getInstanceSize(cls),extra,&bytes) ||
        bytes>1024*1024) return NULL;
     // Reserve at least a complete Counter even for the 8-byte root.
@@ -119,6 +129,9 @@ void lab_instance_free(Counter *obj) {
     *e=(Entry){0};
     used--;
     os_unfair_lock_unlock(&object_lock);
+#ifdef LAB_IVARS
+    lab_drop_fields(obj);
+#endif
     free(obj);
 }
 
@@ -133,11 +146,14 @@ bool lab_reject_init(Counter *obj) {
 }
 
 int lab_instance_send(void *obj,ClassRecord *actual,const LabMethod *m,uintptr_t arg,uintptr_t *out) {
+#ifdef LAB_IVARS
+    if(lab_field_bound(m)) return lab_field_send(obj,m,arg,out);
+#endif
     enum Op op=operation(m);
     if(op==Unsupported || op==Initialize || ((lab_proxy_key(actual)^m->key)&1))
         return LAB_METADATA;
     if(m->key&1) {
-        if(!lab_instance_eligible(obj)) return LAB_METADATA;
+        if(!eligible(obj,op!=New)) return LAB_METADATA;
         if(op==Zone && arg) return LAB_METADATA;
         *out=(uintptr_t)(op==New?objc_alloc_init(obj):objc_alloc(obj));
         return LAB_BOUND;
