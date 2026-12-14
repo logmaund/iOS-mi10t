@@ -67,3 +67,20 @@ def check_tables():
         except ValueError: continue
         raise AssertionError((index,value))
     print(f'PASS {len(changes)} malformed or unresolved import tables rejected')
+
+
+def check_string_symbols(name,imports,symbols,calls):
+    from frameworks import STRING_API,missing_strings
+    cases=0
+    for symbol in sorted(STRING_API):
+        need(missing_strings(imports,symbols-{symbol},calls)=={symbol},('definition',name,symbol))
+        need(missing_strings(imports,symbols,calls-{symbol})=={symbol},('branch',name,symbol))
+        cases+=2
+        for key,table in imports.items():
+            rows=[row for row in table['imports'] if row['symbol']!=symbol]
+            if len(rows)==len(table['imports']): continue
+            change={**imports,key:{'imports':rows}}
+            need(missing_strings(change,symbols,calls)=={symbol},('import',key,name,symbol))
+            cases+=1
+    need(cases==96,'Unexpected number of memory and string checks')
+    print(f'PASS {name} {cases} missing string imports, definitions or calls detected')

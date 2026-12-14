@@ -155,6 +155,11 @@ int layout_begin(void) {
     say("LIBKERNEL bootstrap two jobs queued before check-in, dynamic callback reached\n");
     say("LIBKERNEL bootstrap duplicate, unknown, active and unsupported requests rejected\n");
     say("LIBKERNEL bootstrap drain 2 then 1 then 0, late job refused, worker reaped\n");
+#ifdef LAB_STRINGS
+    say("LIBKERNEL strings 16640 overlap cases, unsigned bytes and guarded page edges\n");
+    say("LIBKERNEL strings bounded copies, search, tokens and two independent duplicates\n");
+    say("LIBKERNEL strings LP64 conversions, overflow end pointers and thread-local errors\n");
+#endif
 #endif
 #endif
 #endif

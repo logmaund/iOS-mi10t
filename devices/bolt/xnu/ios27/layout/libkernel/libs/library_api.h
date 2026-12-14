@@ -5,6 +5,9 @@
 typedef struct LabThread {
     _Alignas(16) void *tsd[512];
     TAILQ_ENTRY(LabThread) tl_plist;
+#ifdef LAB_STRINGS
+    char error_text[48];
+#endif
     uintptr_t signature;
     uint16_t max_tsd_key;
     unsigned introspection;

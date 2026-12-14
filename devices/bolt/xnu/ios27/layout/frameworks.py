@@ -51,6 +51,27 @@ XPC_TRANSFER_GLOBALS={'__xpc_type_error','__xpc_error_connection_interrupted',
                       '__xpc_error_connection_invalid','__xpc_error_termination_imminent'}
 BOOTSTRAP_CALLS={'_bootstrap_check_in','_bootstrap_register2','_bootstrap_look_up2',
                  '_bootstrap_strerror','_os_transaction_create','_xpc_copy_bootstrap'}
+PLATFORM='/usr/lib/system/libsystem_platform.dylib'
+STRING_SHARED={PLATFORM:{'_'+n for n in (
+    'memchr','memcmp','memcpy','memmove','strchr','strcmp','strlcat','strlcpy','strlen','strncmp','strnlen')},
+    '/usr/lib/system/libsystem_c.dylib':{'_'+n for n in (
+        '__strlcpy_chk','strdup','strerror','strndup','strnstr','strrchr','strsep','strtol','strtoll')},
+    '/usr/lib/system/libsystem_kernel.dylib':{'___error'}}
+STRING_EXTRA={'CoreFoundation':{'_memset','_strncpy','_strstr'},'libxpc':{'_strcpy'}}
+STRING_API=set().union(*STRING_SHARED.values(),*STRING_EXTRA.values())
+
+
+def missing_strings(imports,symbols,calls):
+    missing=STRING_API-(symbols & calls)
+    for image,extra in STRING_EXTRA.items():
+        for provider,required in STRING_SHARED.items():
+            expected=required | extra if provider==PLATFORM else required
+            actual={row['symbol'] for row in imports[image]['imports']
+                    if row['provider']==provider and not row['weak']}
+            missing |= expected-actual
+    return missing
+
+
 QUEUE_TYPES={'__dispatch_source_type_mach_recv','__dispatch_source_type_timer'}
 TARGETS={'libxpc':(XPC,20,328,2),'CoreFoundation':(CF,5,885,0)}
 need=audit.need
@@ -142,6 +163,13 @@ def compare(lab,work,report,matrix,*,check_objects=None):
             disasm=subprocess.check_output([lab/'bin/llvm-objdump','-d','--no-show-raw-insn',binary],
                                           text=True)
             calls=set(re.findall(r'\s(?:bl|b)\s+[^\n<]*<(_(?:dispatch|xpc|bootstrap|os_transaction)_[\w$]+)>',disasm))
+            if report.get('strings'):
+                branches=set(re.findall(r'\s(?:bl|b)\s+[^\n<]*<(_[\w$]+)>',disasm))
+                missing=missing_strings(report['frameworks'],symbols,branches)
+                need(not missing,('Missing string imports, definitions or calls',name,sorted(missing)))
+                if check_objects:
+                    from framework_controls import check_string_symbols
+                    check_string_symbols(name,report['frameworks'],symbols,branches)
             need(api<=calls,('Missing Mach call sites',name,sorted(api-calls)))
             if report.get('queues'):
                 strong={r['symbol'] for r in report['frameworks']['libxpc']['imports']

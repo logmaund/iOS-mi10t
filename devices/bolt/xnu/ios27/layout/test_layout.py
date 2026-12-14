@@ -14,7 +14,7 @@ import apple_build
 import frameworks as fw
 
 
-def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False):
+def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False):
     disk,report=inventory(lab,work)
     folder=lab/'storage-lab/userspace'
     cache=audit.Cache(folder/'inspect',json.loads((folder/'ipsw.json').read_text()))
@@ -39,6 +39,7 @@ def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False
         if objects: report['objects']=True
         if transfer: report['transfer']=True
         if registry: report['registry']=True
+        if strings: report['strings']=True
         if endpoints: report['endpoints']=True
         if values: report['values']=True
         if xpc_data: report['xpc_data']=True
@@ -65,6 +66,7 @@ def header(report,reuse=False):
             ('#define LAB_OBJECTS 1\n' if 'objects' in report else '')+
             ('#define LAB_TRANSFER 1\n' if 'transfer' in report else '')+
             ('#define LAB_REGISTRY 1\n' if 'registry' in report else '')+
+            ('#define LAB_STRINGS 1\n' if 'strings' in report else '')+
             ('#define LAB_ENDPOINTS 1\n' if 'endpoints' in report else '')+
             ('#define LAB_VALUES 1\n' if 'values' in report else '')+
             ('#define LAB_XPC_DATA 1\n' if 'xpc_data' in report else '')+
@@ -95,7 +97,7 @@ def stage(lab,work,name,report,reuse=False):
     out=work/'build'
     out.mkdir(exist_ok=True,parents=True)
     (out/'launch.h').write_text(header(report,reuse))
-    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc','channel','queues','scheduling','buffers','xpc_data','values','endpoints','objects','transfer','registry')}
+    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc','channel','queues','scheduling','buffers','xpc_data','values','endpoints','objects','transfer','registry','strings')}
     libs=apple_build.build(lab,out,name,**features) if 'libkernel' in report else []
     if name=='baseline': arm64(lab,out,layout=True,startup_libs=libs)
     else: arm64e(lab,out,initializers=True,layout=True,startup_libs=libs)
@@ -213,6 +215,10 @@ def transcript(name,report,reuse=False):
         prepared+=['LIBKERNEL bootstrap two jobs queued before check-in, dynamic callback reached',
                    'LIBKERNEL bootstrap duplicate, unknown, active and unsupported requests rejected',
                    'LIBKERNEL bootstrap drain 2 then 1 then 0, late job refused, worker reaped']
+    if 'strings' in report:
+        prepared+=['LIBKERNEL strings 16640 overlap cases, unsigned bytes and guarded page edges',
+                   'LIBKERNEL strings bounded copies, search, tokens and two independent duplicates',
+                   'LIBKERNEL strings LP64 conversions, overflow end pointers and thread-local errors']
     prepared+=[*dyn[:pos],'LAYOUT dependency edges '+edges]
     if reuse:
         ready=[report['rows'][1].replace('private','shared'),*report['rows'][2:-2],*prepared]
@@ -253,6 +259,7 @@ def check(text,name,report,reuse=False):
     if 'objects' in report: mode+='XPC copies, equality, null and reply routing, '
     if 'transfer' in report: mode+='XPC errors, fileports and reply handoff, '
     if 'registry' in report: mode+='bootstrap registry and transaction drain, '
+    if 'strings' in report: mode+='memory and string functions, '
     if 'endpoints' in report: mode+='XPC endpoints and named reconnection, '
     if 'values' in report: mode+='XPC values and service connections, '
     if 'xpc_data' in report: mode+='XPC data round trips, '
@@ -269,8 +276,8 @@ def check(text,name,report,reuse=False):
     return mode+('ARM64 classes' if name=='baseline' else 'ARM64e constructors')
 
 
-def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False):
-    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry)
+def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False):
+    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings)
     tree=work.parent/'xnu'
     if not (work/'xnu').exists(): (work/'xnu').symlink_to(tree)
     need((work/'xnu').resolve()==tree.resolve(),'Experimental kernel tree')
@@ -299,7 +306,7 @@ MODES={'':'layout','--reuse':'reuse','--libkernel':'apple-init','--callbacks':'a
        '--scheduling':'apple-scheduling','--data':'apple-data','--xpc-data':'apple-xpc-data',
        '--xpc-values':'apple-xpc-values','--xpc-endpoints':'apple-xpc-endpoints',
        '--xpc-objects':'apple-xpc-objects','--xpc-transfer':'apple-xpc-transfer',
-       '--bootstrap':'apple-bootstrap'}
+       '--bootstrap':'apple-bootstrap','--strings':'apple-strings'}
 
 
 def options(argv):

@@ -35,6 +35,12 @@ typedef struct {
     unsigned ready,done,retire,cleared,typed,allocs,frees,failed;
     unsigned char *payload;
 } Thread;
+#ifdef LAB_STRINGS
+#include "libs/byte_strings.h"
+int *__error(void) { return _os_tsd_get_direct(__TSD_ERRNO); }
+char *lab_error_buffer(void) { return pthread_self()->error_text; }
+extern void run_byte_strings(void);
+#endif
 static Thread main_thread,workers[2];
 static unsigned start;
 static struct _libkernel_functions services;
@@ -200,8 +206,19 @@ __attribute__((noreturn)) static void worker(long memory,long port,long fn,Threa
 #ifdef APPLE_LIBS
     if(!key_install(t)) fail(229);
 #endif
+#ifdef LAB_STRINGS
+    const char *error_message=strerror(t==workers?-7:-9);
+    if(__error()!=&t->error || error_message!=t->native.error_text) fail(240);
+    if(t==workers) strtol("?",NULL,10);
+    else strtoll("999999999999999999999",NULL,10);
+#endif
     publish(&t->ready,1);
     if(!await_phase(&start,1)) fail(199);
+#ifdef LAB_STRINGS
+    if(t->error!=(t==workers?EINVAL:ERANGE) ||
+       strcmp(error_message,t==workers?"Unknown error: -7":"Unknown error: -9")) fail(241);
+    t->error=0;
+#endif
 
 #ifdef APPLE_LIBS
     if(!keys_live(t) || !mfm_claimed_address(t->payload)) fail(230);
@@ -262,12 +279,17 @@ static int gone(Thread *t) {
 
 int callbacks_intact(void) {
     Thread *t=current();
+#ifdef LAB_STRINGS
+    const unsigned expected=5; // Two extra allocation/free pairs for the duplicates.
+#else
+    const unsigned expected=3;
+#endif
 #ifdef APPLE_LIBS
-    if(t->small!=3 || t->large || t->passes || !arena_last_value(t->owned) || !keys_live(t))
+    if(t->small!=expected || t->large || t->passes || !arena_last_value(t->owned) || !keys_live(t))
         return 0;
 #endif
     return t==&main_thread && _libkernel_functions==&services && t->error==57 &&
-        !t->failed && t->allocs==3 && t->frees==3 && t->typed==2;
+        !t->failed && t->allocs==expected && t->frees==expected && t->typed==2;
 }
 
 int run_callbacks(void) {
@@ -320,6 +342,10 @@ int run_callbacks(void) {
     extern void run_sync(void);
     run_sync();
 #endif
+#endif
+#ifdef LAB_STRINGS
+    if(main_thread.allocs!=3 || main_thread.frees!=3 || main_thread.error!=57) fail(242);
+    run_byte_strings();
 #endif
     return callbacks_intact() ? 0 : 217;
 }

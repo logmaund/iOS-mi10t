@@ -143,7 +143,19 @@ def cache_reference(cache,audit):
     return dict(images=queue,metadata=meta,provider=kernel,exports=names)
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False):
+def error_table():
+    """Local Darwin messages, packed without pre-relocation pointers."""
+    import os
+    data=bytearray()
+    offsets=[]
+    for code in range(108):
+        offsets.append(len(data))
+        data+=os.strerror(code).encode('utf8')+b'\0'
+    return ('static const char error_text[]={'+','.join(map(str,data))+'};\n'
+            'static const unsigned short error_offsets[]={'+','.join(map(str,offsets))+'};\n')
+
+
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -247,9 +259,14 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         if registry:
             if not transfer: raise ValueError('Bootstrap requires the XPC transfer workload')
             opts.append('-DLAB_REGISTRY')
+        if strings:
+            if not registry: raise ValueError('String tests require the cumulative registry suite')
+            (out/'darwin_errors.inc').write_text(error_table())
+            opts.extend(['-DLAB_STRINGS','-I',str(out)])
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
+        if strings: sources.extend([here/'libs/byte_strings.c',here/'libs/byte_strings_lab.c'])
         for unit in sources:
             obj=unit.stem+'.o'
             flags=['-DLAB_MALLOC'] if unit.name=='arena.c' else []
@@ -270,7 +287,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*archive_objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -365,6 +382,11 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
             required.add('_run_xpc_objects')
         if transfer: required.add('_run_xpc_transfer')
         if registry: required.add('_run_bootstrap_lab')
+        if strings:
+            required.add('_run_byte_strings')
+            members.extend(['byte_strings.o','byte_strings_lab.o'])
+            if (out/'darwin_errors.inc').read_text()!=error_table():
+                raise ValueError('Darwin error table mismatch')
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():
