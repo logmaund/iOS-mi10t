@@ -2,6 +2,51 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Login sessions and wallpaper migration
+
+The paired `--sb-wallpaper` workload extends the 24A446 `_SBSystemAppMain` prefix through word 1006. It stops before the snapshot decision at word 1007. A matching identifier and build still take the earlier shortcut. The length describes the span of code examined. Each case follows its own branches.
+
+| Guest inputs | Wallpaper cache | Legacy wallpaper migration |
+| --- | --- | --- |
+| No prior build or identifier, default single-user mode | Clear | No recognized names, leave the existing destination alone |
+| Matching identifier and build, single user | Skip | Leave all six files in place |
+| Changed identifier, older build, signed-in multi-user session | Skip | Move six files, replace five stale destinations |
+| Malformed identifier, newer build, multi-user login screen | Clear | Move two files and observe four missing sources |
+
+The [relocation model](wallpaper_model.py) checks seven additional code ranges, the class and selector references and all six original filename literals. The guest checks the pinned bytes again. It calls the existing `UMUserManager` singleton and multi-user paths. The relocated `isLoginSession` forwarding method receives a controlled session answer. No real user records or device keybag are consulted.
+
+The original `PBUIWallpaperCache` getter takes its once path on the first case. A non-ephemeral profile fixture selects the current container at initialization. The [guest adapters](libkernel/libs/wallpaper_lab.h) supply the cache object, image store, options, group accounting and serial queue delivery. The relocated `removeEverythingWithCompletion:` creates three blocks. The test copies their captures, drains image and directory work after return and requires both group leaves before invoking the nil-completion notification. It checks the memory contents and the empty, writable replacement directory. Skipped cases must retain their seeded data.
+
+The file loop uses a separate Library under the per-case guest RAM mount. It performs a Foundation search, checks the existing SpringBoard directory, enumerates real directory entries and tests the six names for exact membership. Once any source matches, SpringBoard issues a destination removal and a move for **every** name. In the partial case a stale destination with a missing source disappears. The adapter checks XNU unlink and rename results, unique bytes at each path, unrelated files and a near match. All fixtures are disposable. No real wallpapers or host preferences participate.
+
+The relocated `PTDefaults` singleton writes four modeled flags. The archive reset occurs only on the older build, using the existing build comparator. The next snapshot and update-defaults calls are recorded as unexecuted in `next-messages.json`. Rendering, real session services and persistent preferences remain outside the test.
+
+### Paired wallpaper results
+
+Each row covers two independently packaged builds. Every boot launches three clients and each client tests all four restore cases. The kernel and RAM disk match within each profile pair.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across 16 boots the 48 clients ran 192 cases. They completed 96 wallpaper cache resets and 384 file moves. All 192 missing-source attempts returned the expected error. The interpreters, RAM disks, catalogs, boot summaries and runtime records matched across the two builds.
+
+### Running the wallpaper workload
+
+From the fork root, with the [private 24A446 inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-wallpaper
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-wallpaper
+```
+
+The workload is included in `--startup`. Its logs and generated catalogs stay under `storage-lab/pac-kernel/apple-sb-wallpaper`.
+
 ## Container migration and persistent image cleanup
 
 The paired `--sb-migration` test extends the restore workload through word 800 of iOS 27.0.1 build 24A446’s `_SBSystemAppMain`. This is a prefix of 801 words with conditional branches. A matching boot skips all cleanup. Each of the other three cases runs the inherited image cleanup method. Only the older build takes the two-container migration branch.

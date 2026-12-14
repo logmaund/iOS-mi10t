@@ -61,7 +61,18 @@ static const char *library(void) {
     };
     return roots[pass];
 }
+#ifdef LAB_WALLPAPER
+static Item wall_search,wall_library;
+#endif
 Item *lab_search_user(unsigned directory,unsigned mask,unsigned expand) {
+#ifdef LAB_WALLPAPER
+    if(directory==5 && root.refs) {
+        if(mask!=1 || expand!=1 || root.refs!=1 || wall_search.refs || pass==1) record_error(__LINE__);
+        wall_search.count=1;
+        wall_search.items[0]=wall_library.value;
+        return &wall_search;
+    }
+#endif
 #ifdef LAB_RESTORE
     if(directory==13) {
 #ifdef LAB_MIGRATION
@@ -87,6 +98,10 @@ size_t lab_path_count(Item *array) {
     return array->count;
 }
 Item *lab_path_index(Item *array,uintptr_t cmd,size_t i) {
+#ifdef LAB_WALLPAPER
+    if(array==&wall_search && !i && array->count==1 && array->items[0]==wall_library.value)
+        return &wall_library;
+#endif
     if(array!=&search || i || array->count!=1 || array->items[0]!=root.value) record_error(__LINE__);
     return &root;
 }

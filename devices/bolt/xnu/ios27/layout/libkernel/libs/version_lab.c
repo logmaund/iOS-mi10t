@@ -320,6 +320,12 @@ long lab_compare_previous(Build *obj,uintptr_t cmd,Text *label,unsigned precisio
     return obj?lab_compare_threshold(obj,"compareBuildVersionString:withPrecision:",label,precision):0;
 }
 #endif
+#ifdef LAB_WALLPAPER
+long lab_wall_compare(Build *lhs,uintptr_t cmd,Build *rhs,unsigned precision) {
+    if(precision!=1 || !rhs) errors++;
+    return lhs?lab_build_compare(lhs,"compareBuildVersion:withPrecision:",rhs,precision):0;
+}
+#endif
 int lab_version_result(unsigned i,void **frame) {
     Counter *provider=frame[104/8];
     Build *now=frame[160/8],*old=frame[152/8];

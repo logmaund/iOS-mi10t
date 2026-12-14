@@ -23,6 +23,13 @@ void lab_schedule_image(void *queue) {
     dispatch_async(&main_lane,^{ CHECK(queue==&main_lane); lab_image_task(); });
 }
 #endif
+#ifdef LAB_WALLPAPER
+extern void lab_wall_task(unsigned);
+void lab_schedule_wall(unsigned step) {
+    CHECK(step<3 && pthread_self()==initial && !main_running && !lab_lang_pending());
+    dispatch_async(&main_lane,^{ lab_wall_task(step); });
+}
+#endif
 void lab_lang_pump(void) {
     lock();
     CHECK(main_lane.items_head && main_lane.items_head==main_lane.items_tail);

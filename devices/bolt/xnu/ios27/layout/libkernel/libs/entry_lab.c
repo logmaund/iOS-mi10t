@@ -70,7 +70,9 @@ void lab_init_log(void) {
 // These bindings observe the calls locally. No system tracing service runs.
 static unsigned bad;
 static unsigned expected_handoffs(unsigned n) {
-#ifdef LAB_RESTORE
+#ifdef LAB_WALLPAPER
+    return n*handoffs+2*(n-(n>1));
+#elif defined(LAB_RESTORE)
     // Only the second pass matches and skips the extra localDefaults claim.
     return n*handoffs+n-(n>1);
 #else
@@ -120,6 +122,10 @@ int lab_pool_checkpoint(void *pool,uintptr_t guard,int argc,const char **argv
 #ifdef LAB_MIGRATION
     extern int lab_drain_images(unsigned);
     REQUIRE(lab_drain_images(stops));
+#ifdef LAB_WALLPAPER
+    extern int lab_drain_wall(unsigned);
+    REQUIRE(lab_drain_wall(stops));
+#endif
 #endif
     REQUIRE(lab_language_result(stops));
 #ifdef LAB_VERSION
@@ -244,7 +250,9 @@ int lab_entry_test(void) {
 }
 void lab_entry_report(void) {
 #ifdef LAB_DEFAULTS
-#ifdef LAB_MIGRATION
+#ifdef LAB_WALLPAPER
+    say("LIBKERNEL SB defaults 1007 instructions, ");
+#elif defined(LAB_MIGRATION)
     say("LIBKERNEL SB defaults 801 instructions, ");
 #elif defined(LAB_RESTORE)
     say("LIBKERNEL SB defaults 431 instructions, ");
@@ -291,6 +299,10 @@ void lab_entry_report(void) {
     lab_paths_report();
 #ifdef LAB_RESTORE
     extern void lab_sweep_report(void);
+#ifdef LAB_WALLPAPER
+    extern void lab_wall_report(void);
+    lab_wall_report();
+#endif
     lab_sweep_report();
 #endif
 #endif

@@ -153,8 +153,8 @@ def header(info):
             '};\nstatic const uint64_t user_fields[]={'+fields+'};\n')
 
 
-def lines():
+def lines(wallpaper=False):
     return ['LIBKERNEL SB users SB_STARTUP 1 event, 4 traces, 2 multi-user traces',
-            'LIBKERNEL SB users sharedManager 4, init 1, isMultiUser 8, singleton released',
+            f'LIBKERNEL SB users sharedManager {7 if wallpaper else 4}, init 1, isMultiUser {11 if wallpaper else 8}, singleton released',
             'LIBKERNEL SB users missing 0 single 0 multi 1 ephemeral 1, 4 fixture reads',
             'LIBKERNEL SB users single branch 2 multi branch 2, 6 dictionary lookups']

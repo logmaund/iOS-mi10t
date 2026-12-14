@@ -105,6 +105,7 @@ LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 SHARED_REFS={
     'path_text':[(1,'ldr x19',0xf9400013),(28,'ldr x0',0xf9400000)],
     'search_flags':[(1,'ldrb w8',0x39400008)],
+    'pt_receivers':[(i,'ldr x0',0xf9400000) for i in (1,8,15,33)],
     'factories':[(i,'ldr x0',0xf9400000) for i in (1,6)],
     'flags8':[(1,'ldr d8',0xfd400008)],
     'restore_locals':[(i,'ldr x0',0xf9400000) for i in (1,105,257)],
@@ -168,6 +169,8 @@ def assembly(values,parts=None):
     prefix=emit(main,CALLS,DATA)
     extra=checkpoint=''
     if parts:
+        # Wallpaper's nil-terminated NSArray arguments use sp through sp+47.
+        saved=48 if '_lab_wall_get' in parts else 40 if '_lab_image_get' in parts else 200
         prefix=emit(*parts['_lab_sb_prefix'])
         checkpoint='mov w4, w21\n'
         extra=''.join(f'.globl {key}\n{key}:\n{emit(*spec)}\n' for key,spec in parts.items()
@@ -187,7 +190,7 @@ def assembly(values,parts=None):
                 extra+=f'.globl {symbol}\n{symbol}:\nmov x0, x19\nmov w1, #{flag}\nb _lab_lang_decision\n'
         if '_lab_build_init' in parts:
             # Preserve the two earlier observations before x20 and x21 are reused.
-            extra+='.globl _lab_version_local\n_lab_version_local:\nstp w21, w20, [sp, #200]\nb _lab_send_local\n'
+            extra+=f'.globl _lab_version_local\n_lab_version_local:\nstp w21, w20, [sp, #{saved}]\nb _lab_send_local\n'
             extra+='.globl _lab_vhold2\n_lab_vhold2:\nmov x0, x2\nb _lab_vhold\n'
             for reg in (8,19,20,21,22,23,24,25):
                 extra+=f'.globl _lab_vdrop{reg}\n_lab_vdrop{reg}:\nmov x0, x{reg}\nb _lab_vdrop\n'
@@ -202,13 +205,19 @@ def assembly(values,parts=None):
                 sym=f'_lab_{fn}{reg}'
                 extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb _lab_{fn}\n'
         if '_lab_image_get' in parts:
-            # The provider loop uses sp+200 for the current batch size.
-            extra=extra.replace('stp w21, w20, [sp, #200]', 'stp w21, w20, [sp, #40]')
             extra+='.globl _lab_image_drop19\n_lab_image_drop19:\nmov x0, x19\nb _lab_image_drop\n'
             extra+='.globl _lab_hold_nil19\n_lab_hold_nil19:\nmov x0, x19\nb _lab_hold_nil\n'
             extra+='.globl _lab_pdrop24\n_lab_pdrop24:\nmov x0, x24\nb _lab_pdrop\n'
             for fn,regs in [('mig_drop',(8,19,21,22,24,25,28)),('mig_hold',(8,20,22,25)),
                             ('name_drop',(19,)),('options_drop',(21,))]:
+                for reg in regs:
+                    sym=f'_lab_{fn}{reg}'
+                    extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb _lab_{fn}\n'
+        if '_lab_wall_get' in parts:
+            for fn,regs in [('wall_drop',(20,)),('wall_list_hold',(21,)),('wall_list_drop',(24,)),
+                            ('pt_drop',(20,)),('pdrop',(26,)),('profile_drop',(19,)),('previous_drop',(9,)),
+                            ('wall_options_drop',(19,)),('wall_queue_drop',(22,)),('group_hold',(21,)),
+                            ('wall_ref',(8,22)),('wall_unref',(8,19,21,22))]:
                 for reg in regs:
                     sym=f'_lab_{fn}{reg}'
                     extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb _lab_{fn}\n'
@@ -218,11 +227,8 @@ def assembly(values,parts=None):
         # Both paths meet here. Track the actual submission separately from w20.
         landing='adrp x8, _lab_submitted@PAGE\nldr w5, [x8, _lab_submitted@PAGEOFF]\nmov w6, w20\n'
         if '_lab_build_init' in parts:
-            landing=landing.replace('mov w6, w20','ldr w6, [sp, #204]')
-            checkpoint='ldr w4, [sp, #200]\nmov x7, sp\n'
-            if '_lab_image_get' in parts:
-                landing=landing.replace('[sp, #204]','[sp, #44]')
-                checkpoint=checkpoint.replace('[sp, #200]','[sp, #40]')
+            landing=landing.replace('mov w6, w20',f'ldr w6, [sp, #{saved+4}]')
+            checkpoint=f'ldr w4, [sp, #{saved}]\nmov x7, sp\n'
             if '_lab_file_init' in parts and '_lab_default_manager' not in parts:
                 checkpoint='str x21, [sp, #64]\n'+checkpoint
     elif parts and '_lab_is_multi' in parts:
@@ -367,6 +373,11 @@ def verify_binary(lab,binary,values,parts=None):
             raise AssertionError((name,i,'Altered instruction accepted'))
     if parts:
         for label,spec in parts.items(): check(label,*spec)
+        if '_lab_wall_get' in parts:
+            from wallpaper_model import NAMES
+            literals=[(f'wall_name{i}',name) for i,name in enumerate(NAMES)]
+            for label,value in [*literals,('sb_folder','SpringBoard'),('pt_name','com.apple.PrototypeTools')]:
+                need(section('_lab_'+label,len(value)+1)==value.encode()+b'\0','Wallpaper literal '+value)
         if '_lab_image_get' in parts:
             for label,value in [('cache_component','Caches'),('cache_extension','sharedimagecache'),
                                 ('persistent_name','Persistent')]:
@@ -382,7 +393,7 @@ def verify_binary(lab,binary,values,parts=None):
         if '_lab_is_multi' in parts:
             if '_lab_setup_entry' in parts:
                 x,y,z=struct.unpack('<3I',section('_lab_sb_stop',12))
-                need(x&0x9f00001f==0x90000008 and y&0xffc003ff==0xb9400105 and z==(0xb9402fe6 if '_lab_image_get' in parts else 0xb940cfe6 if '_lab_build_init' in parts else 0x2a1403e6) and
+                need(x&0x9f00001f==0x90000008 and y&0xffc003ff==0xb9400105 and z==(0xb94037e6 if '_lab_wall_get' in parts else 0xb9402fe6 if '_lab_image_get' in parts else 0xb940cfe6 if '_lab_build_init' in parts else 0x2a1403e6) and
                      page(symbols['_lab_sb_stop'],x)+4*(y>>10&4095)==symbols['_lab_submitted'] and
                      symbols['_lab_io_resume']==symbols['_lab_sb_prefix']+125*4,'I/O landing')
                 from io_model import FORMAT
@@ -541,5 +552,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'migration' in report:
         from migration_model import continuation
+        continuation(cache,entry,result)
+    if 'wallpaper' in report:
+        from wallpaper_model import continuation
         continuation(cache,entry,result)
     return result

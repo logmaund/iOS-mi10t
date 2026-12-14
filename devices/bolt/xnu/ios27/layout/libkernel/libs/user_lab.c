@@ -108,14 +108,32 @@ void lab_startup_emit(const uint32_t *header,Counter *obj,unsigned kind,uintptr_
        name!=lab_startup_name || format!=lab_startup_format || length!=2 || !payload || *payload) errors++;
     events++;
 }
+static unsigned extra_manager_reads(unsigned n) {
+#ifdef LAB_WALLPAPER
+    return n-(n>1);
+#else
+    (void)n;
+    return 0;
+#endif
+}
+#ifdef LAB_WALLPAPER
+static unsigned logins;
+void *lab_wall_receiver(void) { return lab_manager_class; }
+unsigned lab_login_fixture(void *obj) {
+    if(obj!=lab_mode_class || !loaded || !lab_multi || passes!=logins+2) errors++;
+    logins++;
+    // Model a signed-in user in case two and the login screen in case three.
+    return passes==3;
+}
+#endif
 int lab_startup_trace(unsigned code,uintptr_t a,uintptr_t b,uintptr_t c,uintptr_t d) {
     if(code!=0x2b84002c || a || b || c || d || lab_retain_count(lab_log_value)!=3 ||
-       checks!=passes+1 || events!=1 || shared!=passes) errors++;
+       checks!=passes+1 || events!=1 || shared!=passes+extra_manager_reads(passes)) errors++;
     traces++;
     return 0;
 }
 int lab_multi_trace(unsigned code,uintptr_t a,uintptr_t b,uintptr_t c,uintptr_t d) {
-    if(code!=0x2b841f74 || a || b || c || d || !lab_multi || shared!=passes+1) errors++;
+    if(code!=0x2b841f74 || a || b || c || d || !lab_multi || shared!=passes+1+extra_manager_reads(passes)) errors++;
     extra++;
     return 0;
 }
@@ -146,21 +164,29 @@ int lab_user_begin(unsigned pass) {
 int lab_user_result(unsigned pass,unsigned branch,unsigned multi) {
     CHECK(pass==passes && pass<4 && !errors && branch==multi && multi==(pass>=2));
     CHECK(lab_multi==multi && lab_ephemeral==(pass==3) && loaded);
-    CHECK(weak && weak==lab_manager && lab_retain_count(weak)==2 && lab_manager_once==UINTPTR_MAX);
-    CHECK(shared==pass+1 && created==1 && traces==shared && sources==shared);
+    unsigned again=extra_manager_reads(pass+1);
+    CHECK(weak && weak==lab_manager && lab_manager_once==UINTPTR_MAX);
+    CHECK(shared==pass+1+again && created==1 && traces==pass+1 && sources==traces);
+    if(again!=extra_manager_reads(pass)) {
+        CHECK(lab_retain_count(weak)==4);
+        objc_release(weak);
+    } else CHECK(lab_retain_count(weak)==2);
     values[pass]=multi;
     branches[branch]++;
     // Change the source without invalidating the cache. The getter must
     // return its first result and leave both dictionary counters untouched.
     fixture.mode=multi?NULL:"MKBDeviceModeMultiUser";
     unsigned before=lookups;
-    CHECK(lab_send_multi(weak)==multi && lookups==before && sources==shared);
-    CHECK(!errors && reads==2*shared && loads==reads && extra==branches[1]);
+    CHECK(lab_send_multi(weak)==multi && lookups==before && sources==traces);
+    CHECK(!errors && reads==2*traces+again && loads==reads && extra==branches[1]);
     passes++;
     return 1;
 }
 int lab_user_drained(void) { return weak && lab_retain_count(weak)==1; }
 int lab_user_finish(void) {
+#ifdef LAB_WALLPAPER
+    CHECK(logins==2);
+#endif
     CHECK(passes==4 && events==1 && extra==2 && lookups==6 && !errors);
     objc_release(lab_manager);
     lab_manager=NULL;

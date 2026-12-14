@@ -162,6 +162,11 @@ static unsigned remove_persistent(void *,Item *,void *);
 #endif
 unsigned lab_unlink_cache(void *obj,uintptr_t cmd,Item *item,void *err) {
 #ifdef LAB_MIGRATION
+#ifdef LAB_WALLPAPER
+    extern unsigned lab_wall_remove(void *,Item *,void *);
+    extern int lab_wall_target(Item *);
+    if(lab_wall_target(item)) return lab_wall_remove(obj,item,err);
+#endif
     if(item!=&candidate) return remove_persistent(obj,item,err);
 #endif
     int i=target_number(candidate.value);
@@ -211,6 +216,10 @@ bad:
     return 0;
 }
 List *lab_directory(void *obj,uintptr_t cmd,Item *dir,void *err) {
+#ifdef LAB_WALLPAPER
+    extern List *lab_wall_read(void *,Item *,void *);
+    if(dir==&wall_library) return lab_wall_read(obj,dir,err);
+#endif
     if(obj!=&bridge || dir!=&root || !dir->refs || err || listing.refs ||
        !cache_root(dir->value) || !enumerate_files(dir->value,&listing,names) || listing.count!=entries) {
         record_error(__LINE__);
@@ -229,10 +238,16 @@ void lab_legacy(void) {
 }
 #ifdef LAB_MIGRATION
 #include "migration_lab.h"
+#ifdef LAB_WALLPAPER
+#include "wallpaper_lab.h"
+#endif
 #endif
 int lab_sweep_setup(void) {
 #ifdef LAB_MIGRATION
     migration_setup();
+#ifdef LAB_WALLPAPER
+    wallpaper_setup();
+#endif
 #endif
     lab_fm_class=&fm_type;
     lab_array_class=&array_type;
@@ -266,6 +281,9 @@ static int begin_cache(void) {
     for(unsigned i=0;i<total-prefix_count;i++) CHECK(seed(keep[i]));
 #ifdef LAB_MIGRATION
     CHECK(seed_containers(mounted));
+#ifdef LAB_WALLPAPER
+    CHECK(seed_wallpaper());
+#endif
 #endif
     return 1;
 }
@@ -308,6 +326,9 @@ int lab_sweep_result(unsigned i,void **frame) {
     for(unsigned j=0;j<total-prefix_count;j++) CHECK(inspect_cache(keep[j],0));
 #ifdef LAB_MIGRATION
     CHECK(migration_result(i,ran));
+#ifdef LAB_WALLPAPER
+    CHECK(wallpaper_result(i,ran));
+#endif
 #endif
     CHECK(cache_root(mounted) && !syscall6(159,(long)mounted,0,0,0,0,0));
     // Unmount must reveal the unmodified APFS files.

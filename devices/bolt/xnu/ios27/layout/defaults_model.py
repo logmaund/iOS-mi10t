@@ -145,7 +145,7 @@ def lines(count=61):
             f'LIBKERNEL SB defaults localDefaults {11 if count>=431 else 8 if count>=196 else 4} miscellaneousDefaults 4 enableDynamicJetsamLimits 4',
             'LIBKERNEL SB defaults com.apple.springboard SBEnableDynamicJetsamLimits registered 1 false 0 true 1 removed 1',
             'LIBKERNEL SB defaults 2 lazy providers, slot 176, 3 transaction requests observed locally',
-            f'LIBKERNEL SB defaults {31 if count>=431 else 28 if count>=196 else 20 if count>=105 else 12} claims, 4 pools drained, both providers released']
+            f'LIBKERNEL SB defaults {34 if count>=1007 else 31 if count>=431 else 28 if count>=196 else 20 if count>=105 else 12} claims, 4 pools drained, both providers released']
 
 
 def plan(lab,report,arch):
@@ -194,5 +194,8 @@ def plan(lab,report,arch):
         extend(lab,report,arch,parts)
     if 'migration' in report:
         from migration_model import extend
+        extend(lab,report,arch,parts)
+    if 'wallpaper' in report:
+        from wallpaper_model import extend
         extend(lab,report,arch,parts)
     return parts

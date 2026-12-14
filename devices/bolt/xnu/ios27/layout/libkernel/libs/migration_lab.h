@@ -90,6 +90,10 @@ unsigned lab_migration_log(Item *o,unsigned level) {
 }
 static unsigned init_requests,options_stored,options_released;
 Item *lab_provider_new(void *cls) {
+#ifdef LAB_WALLPAPER
+    extern Item *lab_wall_new_provider(void *);
+    if(!pass && init_requests) return lab_wall_new_provider(cls);
+#endif
     if(!pass && cls==lab_current_class && !init_requests++) return &init_provider;
     if(pass!=2 || made>=2 || cls!=(made?lab_system_class:lab_current_class)) {
         record_error(__LINE__); return NULL;
@@ -374,6 +378,10 @@ static unsigned remove_persistent(void *obj,Item *item,void *err) {
     return 1;
 }
 unsigned lab_create_directory(void *obj,uintptr_t cmd,Item *item,unsigned intermediates,void *attrs,void *err) {
+#ifdef LAB_WALLPAPER
+    extern unsigned lab_wall_create(void *,Item *,unsigned,void *,void *);
+    if(obj==&bridge) return lab_wall_create(obj,item,intermediates,attrs,err);
+#endif
     if(obj!=&fresh_bridge || !fresh_live || !removed_disk || item!=&image_path || !intermediates ||
        attrs || err || !make_dir(item->value)) { record_error(__LINE__); return 0; }
     removed_disk=0;
