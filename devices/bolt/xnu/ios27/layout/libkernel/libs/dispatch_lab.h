@@ -114,6 +114,9 @@ static void dispose_semaphore(dispatch_semaphore_t s) {
     mfm_free(s);
 }
 
+#ifdef APPLE_BLOCKS
+#include "blocks_lab.h"
+#endif
 void run_dispatch(void) {
     for(unsigned i=0;i<2;i++) {
         lanes[i].width=i+1;
@@ -169,6 +172,11 @@ void run_dispatch(void) {
     lock();
     while(retired<32) wait_for(&changed);
     CHECK(retired==32 && notifications==4 && after_mask==255);
+#ifdef APPLE_BLOCKS
+    unlock();
+    run_blocks();
+    lock();
+#endif
     for(unsigned i=0;i<2;i++) {
         dispatch_queue_t q=&lanes[i];
         CHECK(!q->active && !q->barrier && !q->items_head && !q->items_tail && q->base.refs==1);

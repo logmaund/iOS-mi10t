@@ -1,4 +1,4 @@
-// Private environment for libdispatch-1415.100.11. Only function callbacks,
+// Private environment for libdispatch-1415.100.11. Plain callbacks,
 // default priority, and NOW/FOREVER waits are exposed in this experiment.
 typedef uint64_t dispatch_time_t;
 typedef unsigned pthread_priority_t,dispatch_qos_t,dispatch_block_flags_t;
@@ -133,6 +133,9 @@ static void _dispatch_sema4_wait(unsigned *p) {
     }
 }
 
+#ifdef APPLE_BLOCKS
+#include "blocks_adapter.h"
+#endif
 #include "semaphore_internal.h.inc"
 #include "inline_internal.h.inc"
 #include "queue.c.inc"

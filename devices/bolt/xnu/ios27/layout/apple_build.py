@@ -68,9 +68,32 @@ DISPATCH_SECTIONS={
 }
 
 
-def thread_sections(staged,write=False,sync=False,dispatch=False):
+BLOCK_SOURCES={
+    'libclosure/runtime.cpp':'8ff355f2342cf0ea0ed77c45c2b79f05df23b3803227d0ededb88baf55b3425a',
+    'libclosure/Block.h':'c1f75e3d4d3b06d7ffbd50697666c874236d269e30307e303609d71f2269bdd9',
+    'libclosure/Block_private.h':'ddb79aa1f1e52cf49307c23579465e9a4bf499735279ccce9d1299015d1a8436',
+    'libclosure/data.c':'22e7218c7b27e7b7830bfe8e6aecce53658b9e48b24ad8926d0fe2488f27ec18',
+    'libdispatch/src/once.c':'c7f38fbbd7503a5acc9a309630fabb0104dbcded77692caeb9ae9661a16ba0e4',
+    'libdispatch/src/init.c':'f12211cd82a6c7ce76ae8013accd549f77af3b2c945846a382d358baf4aca497',
+    'libdispatch/src/shims/lock.h':'ad16fa29b1bd62d410f86cc73c36f191afabc1375ec8eed731c98d62937d3d20',
+    'libdispatch/src/shims/lock.c':'2329e20f802a3ba339c7a86bf60723a28a697c44bd1a603af9687ba8408fdea0',
+}
+# Keep the upstream headers. Supply the three RR2 pointer slots at runtime.
+BLOCK_SECTIONS={
+    'runtime.cpp':[(1,124),(128,1261)],
+    'queue.c':DISPATCH_SECTIONS['queue.c']+[(917,928)],
+    'inline_internal.h':DISPATCH_SECTIONS['inline_internal.h']+[(2785,2806)],
+    'init.c':[(1,19),(1511,1517)],
+    'once.c':[(1,19),(23,71)],
+    'lock.h':[(1,19),(645,650),(653,654),(674,695)],
+    'lock.c':[(1,19),(649,705)],
+}
+
+
+def thread_sections(staged,write=False,sync=False,dispatch=False,blocks=False):
     sections=SECTIONS|SYNC_SECTIONS if sync else SECTIONS
     if dispatch: sections=sections|DISPATCH_SECTIONS
+    if blocks: sections=sections|BLOCK_SECTIONS
     for file,ranges in sections.items():
         lines=(staged/file).read_bytes().splitlines(keepends=True)
         data=b''.join(f'#line {a} "{file}"\n'.encode()+b''.join(lines[a-1:b])+b'\n'
@@ -80,10 +103,11 @@ def thread_sections(staged,write=False,sync=False,dispatch=False):
         if output.read_bytes()!=data: raise ValueError('Changed Apple sections '+file)
 
 
-def library_inputs(lab,staged=None,threads=False,sync=False,dispatch=False):
+def library_inputs(lab,staged=None,threads=False,sync=False,dispatch=False,blocks=False):
     inputs=LIB_SOURCES|THREAD_SOURCES if threads else LIB_SOURCES
     if sync: inputs=inputs|SYNC_SOURCES
     if dispatch: inputs=inputs|DISPATCH_SOURCES
+    if blocks: inputs=inputs|BLOCK_SOURCES
     for file,expected in inputs.items():
         source=lab/'xnu-12377-hakios-deps'/file if staged is None else staged/Path(file).name
         if hashlib.sha256(source.read_bytes()).hexdigest()!=expected:
@@ -119,7 +143,7 @@ def cache_reference(cache,audit):
     return dict(images=queue,metadata=meta,provider=kernel,exports=names)
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -150,24 +174,39 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         # Stage just the selected sources so internal.h is the lab adapter.
         staged=out/'apple-src'
         staged.mkdir(exist_ok=True)
-        for path in library_inputs(lab,threads=threads,sync=sync,dispatch=dispatch):
+        for path in library_inputs(lab,threads=threads,sync=sync,dispatch=dispatch,blocks=blocks):
             shutil.copyfile(lab/'xnu-12377-hakios-deps'/path,staged/Path(path).name)
-        library_inputs(lab,staged,threads,sync,dispatch)
+        library_inputs(lab,staged,threads,sync,dispatch,blocks)
         if threads:
             opts.append('-DAPPLE_THREADS')
-            thread_sections(staged,write=True,sync=sync,dispatch=dispatch)
+            thread_sections(staged,write=True,sync=sync,dispatch=dispatch,blocks=blocks)
         if sync:
             if not threads: raise ValueError('Sync suite needs Apple threads')
             opts.append('-DAPPLE_SYNC')
         if dispatch:
             if not sync: raise ValueError('Dispatch suite needs worker synchronization')
             opts.append('-DAPPLE_DISPATCH')
+        if blocks:
+            if not dispatch: raise ValueError('Blocks suite needs dispatch')
+            opts.append('-DAPPLE_BLOCKS')
+            common=[*target,'-ffreestanding','-O2','-fno-stack-protector','-fno-builtin',
+                    '-I',staged,'-fblocks','-Werror']
+            for unit,flags in [
+                (staged/'data.c',[]),
+                (here/'libs/closure.cpp',['-std=c++17','-fno-exceptions','-fno-rtti','-DNDEBUG',
+                                          '-Wno-nontrivial-memcall','-DBLOCK_SMALL_DESCRIPTOR_SUPPORTED=1']),
+                (here/'libs/blocks_client.m',['-fno-objc-arc','-fno-objc-exceptions','-fno-exceptions',
+                                              '-Xclang','-fsmall-block-descriptors'])]:
+                obj=unit.stem+'.o'
+                subprocess.run(['/usr/bin/clang',*common,*flags,'-c',unit,'-o',obj],cwd=out,check=True)
+                objects.append(obj)
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
         for unit in sources:
             obj=unit.stem+'.o'
             flags=['-DLAB_MALLOC'] if unit.name=='arena.c' else []
+            if blocks and unit==pthread: flags.append('-fblocks')
             # Apple Clang supports the allocator's four-argument __ptrauth.
             subprocess.run(['/usr/bin/clang',*opts,'-Werror','-I',here/'libs','-I',staged,
                             *flags,'-c',unit,'-o',obj],cwd=out,check=True)
@@ -183,7 +222,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -200,13 +239,13 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
             raise ValueError('Wrapper archive mismatch')
         required.update(('_startup_callbacks','_run_callbacks','_callbacks_intact'))
     if libraries:
-        library_inputs(lab,out/'apple-src',threads,sync,dispatch)
+        library_inputs(lab,out/'apple-src',threads,sync,dispatch,blocks)
         required.update(('_mfm_initialize','_mfm_alloc','_mfm_free','_mfm_alloc_size',
                          '_pthread_key_create','_pthread_key_delete','_pthread_setspecific',
                          '_pthread_getspecific','_pthread_self','__pthread_tsd_cleanup',
                          '_arena_start','_arena_empty','_arena_last_value','_finish_libraries'))
         if threads:
-            thread_sections(out/'apple-src',sync=sync,dispatch=dispatch)
+            thread_sections(out/'apple-src',sync=sync,dispatch=dispatch,blocks=blocks)
             required.update(('_pthread_create','_pthread_join','__pthread_join','_pthread_exit',
                              '__pthread_start','__pthread_terminate','_run_threads'))
         members=['arena.o','lifecycle.o' if threads else 'pthread_tsd.o','callbacks.o']
@@ -222,6 +261,18 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
                              '_dispatch_group_async_f','_dispatch_group_enter','_dispatch_group_leave',
                              '_dispatch_group_wait','_dispatch_group_notify_f','_dispatch_semaphore_create',
                              '_dispatch_semaphore_signal','_dispatch_semaphore_wait','_run_dispatch'))
+        if blocks:
+            members.extend(('data.o','closure.o','blocks_client.o'))
+            client=out/'blocks_client.o'
+            imports=subprocess.check_output([lab/'bin/llvm-nm','-u',client],text=True).split()
+            expected={'__Block_object_assign','__Block_object_dispose','__NSConcreteStackBlock',
+                      '_dispatch_async','_dispatch_once','_lab_gate','_lab_initialize',
+                      '_lab_observe','_objc_msgSend$add:'}
+            if set(imports)!=expected:
+                raise ValueError('Unexpected Objective-C block client interface')
+            required.update(('__Block_copy','__Block_release','__Block_use_RR2','__Block_object_assign',
+                             '__Block_object_dispose','_dispatch_async','_dispatch_once','_dispatch_once_f',
+                             '_lab_submit','_lab_race','_objc_msgSend$add:'))
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():

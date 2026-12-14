@@ -38,6 +38,8 @@ The [builder](../../apple_build.py) pins the Apple source files by SHA-256. It s
 
 This covers source-built function callbacks under the project's interpreter. The single-vCPU profiles demonstrate overlapping work with ordered synchronization. Multicore execution, Apple kernel workqueues, Blocks, QoS propagation, vouchers, cancellation, arbitrary dispatch deadlines and the iOS main run loop remain untested. The lab implements NOW and FOREVER waits with a bounded test timeout. The iOS shared cache stays read-only and SpringBoard does not run here.
 
+The [Blocks suite](blocks.md) extends this workload with compiler-generated captures and contended one-time initialization.
+
 ## Reproduction
 
 Use the [paired Mac lab](../../../../../../paired-qemu.md) and [earlier library inputs](README.md#reproduction) with the above revision in `$lab/xnu-12377-hakios-deps/libdispatch`. From the fork root run
