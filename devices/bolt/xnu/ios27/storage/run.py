@@ -16,10 +16,10 @@ def sub(text,old,new):
     if text.count(old)!=1: raise ValueError(old)
     return text.replace(old,new)
 
-def build(lab,usb,*,stick=None):
+def build(lab,usb,*,stick=None,probe=None):
     out=lab/'storage-lab'
     hak=lab/'hakios'
-    vm=out/('stick-vm' if stick else 'vm')
+    vm=out/('userspace-vm' if probe else 'stick-vm' if stick else 'vm')
     (vm/'tools').mkdir(parents=True,exist_ok=True)
     for n,source in [('bin',lab/'bin'),('hakios',hak),('kernel',hak/'kernel'),('tools/apfs',hak/'tools/apfs')]:
         if not (vm/n).exists(): (vm/n).symlink_to(source)
@@ -41,6 +41,9 @@ def build(lab,usb,*,stick=None):
     code='\tsay("IOSVOL begin\\n");\n'
     for cmd in commands:
         code+='\t{ char line[]="'+cmd+'"; run(line); }\n'
+    if probe:
+        shutil.copyfile(probe,vm/'tools/qemu-init/resolver.c')
+        code+='\textern void check_userspace(void); check_userspace();\n'
     code+='\tsay("IOSVOL end\\n");\n'
     main.write_text(sub(text,insert,code+insert))
     memory=vm/'tools/qemu-init/memory.c'

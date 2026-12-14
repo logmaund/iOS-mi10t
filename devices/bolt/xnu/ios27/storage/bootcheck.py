@@ -14,15 +14,18 @@ def usb(path,index):
     return ['-drive',f'if=none,id=stick{index},format=raw,readonly=on,file={path}',
             '-device',f'usb-storage,drive=stick{index},removable=on,port={index},bootindex={index}']
 
-def test(out,mode):
+def test(out,mode,*,probe=None):
+    if (mode=='userspace')!=(probe is not None):
+        raise ValueError('Use userspace/check.py for the resolver test')
     image=out/'qemu-usb-boot.img'
     use_overlay=mode in ('writable','proxy')
-    if mode=='proxy':
+    if mode in ('proxy','userspace'):
         import stick
-        efi=run.build(out.parent,True,stick=stick.proxy_firmware)
+        builder=stick.proxy_firmware if mode=='proxy' else stick.firmware
+        efi=run.build(out.parent,True,stick=builder,probe=probe)
     log=out/f'stick-{mode}.log'
     firmware=Path('/opt/homebrew/share/qemu/edk2-aarch64-code.fd')
-    wanted={'single':'IOSVOL end','duplicate':'IOSVOL end',
+    wanted={'single':'IOSVOL end','userspace':'IOSVOL end','duplicate':'IOSVOL end',
             'writable':'IOSUSB refusing handoff','proxy':'IOSVOL end',
             'onecore':'IOSUSB no idle second core','missing':'IOSUSB refusing handoff'}[mode]
     with tempfile.TemporaryDirectory(dir=out) as td:
@@ -35,7 +38,7 @@ def test(out,mode):
              '-drive',f'if=pflash,format=raw,file={nvram}',
              '-device','qemu-xhci','-device','virtio-rng-pci','-device','ramfb',
              '-nic','none','-display','none','-monitor','none','-serial','stdio','-no-reboot']
-        if mode in ('missing','proxy'):
+        if mode in ('missing','proxy','userspace'):
             import disk
             clone=Path(td)/'fixture.img'
             if image.is_symlink() or not image.is_file(): raise ValueError(image)
@@ -47,7 +50,7 @@ def test(out,mode):
                     f.seek(disk.layout()[0][2][2]*512)
                     f.write(bytes(4096))
                 else:
-                    fat=Path(td)/'proxy.fat'
+                    fat=Path(td)/'variant.fat'
                     stick.make_fat(fat,efi)
                     f.seek(stick.OFFSET)
                     f.write(fat.read_bytes())
@@ -104,7 +107,7 @@ def test(out,mode):
             raise ValueError('Expected rejection of three partitions on the second port')
     if mode=='proxy' and text.count('IOSUSB read-only adapter, source readonly 0')!=3:
         raise ValueError('Expected three read-only adapters on writable media')
-    if mode in ('single','duplicate','proxy'):
+    if mode in ('single','duplicate','proxy','userspace'):
         run.verify(log)
     else:
         if mode=='missing': require('IOSVOL incomplete mask 3')

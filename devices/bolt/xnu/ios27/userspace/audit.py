@@ -1,0 +1,265 @@
+"""Static loader compatibility check for the pinned 24A446 restore image. No execution."""
+from collections import Counter, deque
+from pathlib import Path
+from functools import lru_cache
+import json, os, struct, subprocess, sys, uuid
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from stage import digest
+
+CACHE='System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e'
+LAUNCH='sbin/launchd'
+DYLD='usr/lib/dyld'
+KEY='d69e159366be36e7bbfde46431d3d45b'
+DEPS={12:'load',0x80000018:'weak',0x8000001f:'reexport',0x80000023:'upward'}
+
+def need(ok,msg):
+    if not ok: raise ValueError(msg)
+
+def cut(b,start,size):
+    need(0<=start<=len(b) and 0<=size<=len(b)-start,'Truncated metadata')
+    return b[start:start+size]
+
+def u32(b,pos): return struct.unpack('<I',cut(b,pos,4))[0]
+def string(b,pos):
+    stop=b.find(b'\0',pos)
+    need(0<=pos<=stop and stop-pos<4096,'Invalid string')
+    return b[pos:stop].decode()
+
+def macho(b):
+    magic,cpu,subtype,kind,n,size=struct.unpack_from('<6I',b)
+    need(magic==0xfeedfacf and cpu==0x100000c and subtype&0xffffff==2,'Expected ARM64e')
+    need(n<=4096 and size<=2**20,'Load command limit')
+    cmds=cut(b,32,size)
+    meta=dict(kind=kind,dependencies=[],cpu_subtype=subtype)
+    off=0
+    for _ in range(n):
+        cmd,length=struct.unpack('<II',cut(cmds,off,8))
+        need(length>=8 and length%8==0,'Load command size')
+        block=cut(cmds,off,length)
+        if cmd in DEPS or cmd in (13,14,15):
+            name=string(block,u32(block,8))
+            if cmd in DEPS: meta['dependencies'].append((name,DEPS[cmd]))
+            else: meta[{13:'id',14:'interpreter',15:'interpreter'}[cmd]]=name
+        elif cmd in (0x80000033,0x80000034):
+            meta['exports' if cmd==0x80000033 else 'fixups']=struct.unpack('<II',cut(block,8,8))
+        elif cmd==0x80000022:
+            meta['exports']=struct.unpack('<II',cut(block,40,8))
+        elif cmd==25 and block[8:24].rstrip(b'\0')==b'__LINKEDIT':
+            meta['linkedit']=struct.unpack('<QQQQ',cut(block,24,32))
+        elif cmd==27: meta['uuid']=str(uuid.UUID(bytes=cut(block,8,16)))
+        elif cmd==0x80000028: meta['entry']='LC_MAIN'
+        elif cmd==5: meta['entry']='LC_UNIXTHREAD'
+        off+=length
+    need(off==size,'Load command length')
+    return meta
+
+def imports(data,meta):
+    b=cut(data,*meta['fixups'])
+    ver,starts,imp,sym,count,fmt,compression=struct.unpack_from('<7I',b)
+    need((ver,fmt,compression)==(0,1,0) and imp+count*4<=sym<=len(b),'Unexpected import encoding')
+    pages=[]
+    num=u32(b,starts)
+    need(num<=256 and starts+4+num*4<=imp,'Invalid segment starts')
+    for i in range(num):
+        rel=u32(b,starts+4+4*i)
+        if not rel: continue
+        off=starts+rel
+        length,page,fmt,_,_,n=struct.unpack('<IHHQIH',cut(b,off,22))
+        need(22+2*n<=length and off+length<=imp,'Invalid starts')
+        pages.append(dict(segment=i,page_size=page,pointer_format=fmt,pages=n))
+    meta['chains']=pages
+    items=[]
+    for i in range(count):
+        value=u32(b,imp+4*i)
+        ordinal=value&255
+        need(1<=ordinal<=len(meta['dependencies']),'Unsupported library ordinal')
+        name=string(b,sym+(value>>9))
+        items.append((meta['dependencies'][ordinal-1][0],name,bool(value&256)))
+    return items
+
+def uleb(b,p):
+    value=0
+    for shift in range(0,64,7):
+        byte=cut(b,p,1)[0]
+        p+=1
+        value|=(byte&127)<<shift
+        if byte<128:
+            need(value<1<<64,'ULEB overflow')
+            return value,p
+    raise ValueError('Unterminated ULEB')
+
+def lookup(b,name):
+    if not b: return None
+    pos=0
+    while True:
+        term,p=uleb(b,pos)
+        payload=cut(b,p,term)
+        if not name:
+            if not term: return None
+            flags,q=uleb(payload,0)
+            if flags&8:
+                ordinal,q=uleb(payload,q)
+                return ordinal,string(payload,q)
+            return 0,''
+        p+=term
+        count=cut(b,p,1)[0]
+        p+=1
+        for _ in range(count):
+            label=string(b,p)
+            need(label,'Empty export edge')
+            target,p=uleb(b,p+len(label.encode())+1)
+            if name.startswith(label):
+                pos=target
+                name=name[len(label):]
+                break
+        else: return None
+
+class Cache:
+    def __init__(self,folder,reference):
+        self.base=folder/CACHE
+        b=self.base.read_bytes()
+        self.maps=[]
+        self.files=[]
+        self.images={}
+        need(b[88:104].hex()==KEY and uuid.UUID(reference['uuid']).hex==KEY,'Cache version')
+        sub,count=struct.unpack_from('<II',b,392)
+        need(count==77,'Expected 77 subcaches')
+        for i in range(count+1):
+            entry=cut(b,sub+56*(i-1),56) if i else None
+            suffix=string(entry,24) if i else ''
+            need('/' not in suffix and (not i or suffix.startswith(f'.{i:02d}')),'Subcache name')
+            path=Path(str(self.base)+suffix)
+            need(path.is_file() and not path.is_symlink(),'Missing cache '+suffix)
+            with path.open('rb') as f: head=f.read(16384)
+            need(head[:16]==b'dyld_v1  arm64e\0' and (not i or head[88:104]==entry[:16]),'Subcache identity '+suffix)
+            off,n=struct.unpack_from('<II',head,312)
+            need(0<n<=128,'Mapping count')
+            self.files.append(path)
+            for k in range(n):
+                addr,size,offset=struct.unpack('<QQQ',cut(head,off+56*k,24))
+                need(size and offset+size<=path.stat().st_size,'Truncated mapping '+suffix)
+                self.maps.append((addr,addr+size,i,offset))
+        self.maps.sort()
+        need(all(a[1]<=b[0] for a,b in zip(self.maps,self.maps[1:])),'Mapping overlap')
+        io,ic=struct.unpack_from('<II',b,448)
+        need(ic==len(reference['dylibs'])==4684,'Image count')
+        other={r['name']:r['load_address'] for r in reference['dylibs']}
+        for i in range(ic):
+            addr,_,_,path=struct.unpack('<QQQI',cut(b,io+i*32,28))
+            name=string(b,path)
+            need(other.get(name)==addr and name not in self.images,'Index disagreement '+name)
+            self.images[name]=addr
+
+    def location(self,addr,size):
+        for start,end,i,base in self.maps:
+            if start<=addr and addr+size<=end:
+                return i,base+addr-start
+        raise ValueError('No mapping for image metadata')
+
+    def read(self,addr,n):
+        i,off=self.location(addr,n)
+        with self.files[i].open('rb') as f:
+            f.seek(off)
+            data=f.read(n)
+        need(len(data)==n,'Truncated cache data')
+        return data
+
+    @lru_cache(None)
+    def image(self,name):
+        addr=self.images[name]
+        n=u32(self.read(addr,32),20)
+        need(n<=2**20,'Load command limit')
+        meta=macho(self.read(addr,32+n))
+        need(meta['kind']==6,'Expected MH_DYLIB')
+        return meta
+
+    @lru_cache(None)
+    def trie(self,library):
+        meta=self.image(library)
+        off,n=meta.get('exports',(0,0))
+        if not n: return b''
+        va,_,fo,length=meta['linkedit']
+        need(fo<=off and off+n<=fo+length,'Export bounds '+library)
+        return self.read(va+off-fo,n)
+
+    def provider(self,library,name,seen):
+        if (library,name) in seen or library not in self.images: return None
+        seen.add((library,name))
+        deps=self.image(library)['dependencies']
+        result=lookup(self.trie(library),name)
+        if result:
+            ordinal,alias=result
+            if not ordinal: return library
+            need(1<=ordinal<=len(deps),'Reexport ordinal')
+            return self.provider(deps[ordinal-1][0],alias or name,seen)
+        for lib,kind in deps:
+            if kind=='reexport':
+                found=self.provider(lib,name,seen)
+                if found: return found
+        return None
+
+def site_counts(path):
+    text=subprocess.check_output(['/usr/bin/dyld_info','-fixups',path],text=True)
+    counts=Counter()
+    for line in text.splitlines():
+        row=line.split()
+        if len(row)>=5 and row[2].startswith('0x'):
+            need(row[3] in ('bind','auth-bind','rebase','auth-rebase'),'Unknown fixup')
+            counts[row[3]]+=1
+    need(counts,'No fixup sites')
+    return dict(counts)
+
+def audit(lab):
+    out=lab/'storage-lab/userspace'
+    folder=out/'inspect'
+    reference=json.loads((out/'ipsw.json').read_text())
+    cache=Cache(folder,reference)
+    inventory=json.loads((lab/'ios-inputs/24A446/inspection/inventory.json').read_text())
+    report={'cache_images':len(cache.images),'cache_files':len(cache.files),'mappings':len(cache.maps)}
+    for name,kind in [(DYLD,7),(LAUNCH,2)]:
+        file=folder/name
+        need(digest(file)==inventory['system']['programs'][name]['sha256'],'Unexpected program '+name)
+        content=file.read_bytes()
+        meta=macho(content)
+        need(meta['kind']==kind and meta['interpreter']=='/'+DYLD,'Unexpected interpreter')
+        table=imports(content,meta)
+        meta['import_count']=len(table)
+        meta["sites"]=site_counts(file)
+        print(name,meta["sites"])
+        report[name]=meta
+    direct=[lib for lib,_ in meta['dependencies']]
+    need(len(direct)==10 and len(table)==705,'Profile mismatch')
+    queue=deque(direct)
+    visited=set()
+    outside={}
+    while queue:
+        lib=queue.popleft()
+        if lib in visited: continue
+        visited.add(lib)
+        for dep,mode in cache.image(lib)['dependencies']:
+            if dep in cache.images: queue.append(dep)
+            else: outside.setdefault(dep,set()).add(mode)
+    need(all(v=={'weak'} for v in outside.values()),'Required dependency missing')
+    report['closure']=sorted(visited)
+    report['outside_cache']={k:sorted(v) for k,v in outside.items()}
+    report['direct']={name:dict(subcache=cache.location(cache.images[name],32)[0],
+                                uuid=cache.image(name)['uuid']) for name in direct}
+    rows=[]
+    summary=Counter()
+    for library,symbol,weak in table:
+        provider=cache.provider(library,symbol,set())
+        result=('weak_absent' if weak else 'unresolved') if not provider else (
+            'direct' if provider==library else 'reexport')
+        summary[result]+=1
+        rows.append(dict(library=library,symbol=symbol,weak=weak,provider=provider,result=result))
+    report['imports']=rows
+    report['counts']=dict(summary)
+    (out/'audit.json').write_text(json.dumps(report,indent=2)+'\n')
+    print('Matched',len(cache.images),'images in',len(cache.files),'files with',len(cache.maps),'mappings')
+    print('Launchd static dependencies',len(visited),'in cache and',len(outside),'outside')
+    print('Import lookup',dict(summary))
+    need(not summary['unresolved'],'Required symbols unavailable')
+
+if __name__=='__main__':
+    os.umask(0o077)
+    audit(Path(sys.argv[1]).resolve())
