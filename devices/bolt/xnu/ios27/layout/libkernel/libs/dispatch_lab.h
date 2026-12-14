@@ -164,6 +164,10 @@ static void dispose_semaphore(dispatch_semaphore_t s) {
 #include "rpc_lab.h"
 #ifdef LAB_SCHEDULING
 #include "scheduling_lab.h"
+#ifdef LAB_DATA
+#include "dispatch_data.h"
+#include "data_lab.h"
+#endif
 #endif
 #endif
 #endif
@@ -235,6 +239,9 @@ void run_dispatch(void) {
     run_rpc_loop();
 #ifdef LAB_SCHEDULING
     run_scheduling();
+#ifdef LAB_DATA
+    run_dispatch_data();
+#endif
 #endif
 #endif
 #endif

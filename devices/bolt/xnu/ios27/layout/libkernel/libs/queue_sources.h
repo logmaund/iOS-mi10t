@@ -68,8 +68,16 @@ typedef struct {
 #endif
 } *MQSource;
 
+#ifdef LAB_DATA
+enum { data_kind=5 };
+static void data_retain(void *);
+static void data_release(void *);
+#endif
 MQ_API void dispatch_retain(void *object) {
     struct dispatch_object_s *o=object;
+#ifdef LAB_DATA
+    if(o && o->kind==data_kind) { data_retain(object); return; }
+#endif
     lock();
     CHECK(o && o->refs && o->refs!=UINT32_MAX && (o->kind==mq_source_kind || o->kind==D_QUEUE));
     o->refs++;
@@ -77,6 +85,9 @@ MQ_API void dispatch_retain(void *object) {
 }
 MQ_API void dispatch_release(void *object) {
     struct dispatch_object_s *o=object;
+#ifdef LAB_DATA
+    if(o && o->kind==data_kind) { data_release(object); return; }
+#endif
     lock();
     CHECK(o && o->refs);
 #ifdef LAB_SCHEDULING

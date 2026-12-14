@@ -128,6 +128,11 @@ int layout_begin(void) {
 #ifdef LAB_SCHEDULING
     say("LIBKERNEL scheduling 5 ordered jobs, 2 sync calls, retained target chain released\n");
     say("LIBKERNEL timers stale delivery suppressed, 3 periodic and 1 delayed fire, cancel drained\n");
+#ifdef LAB_DATA
+    say("LIBKERNEL data shared leaves, ordered regions, concurrent maps and deferred cleanup\n");
+    say("LIBKERNEL data read-only Mach alias across 2 pages and Base64 round trip\n");
+    say("LIBKERNEL data async read, EOF, bad descriptor and main queue delivery\n");
+#endif
 #endif
 #endif
 #endif

@@ -15,6 +15,11 @@ QUEUE_CALLS={'_dispatch_'+suffix for suffix in (
 SCHEDULING_CALLS={'_dispatch_'+suffix for suffix in (
     'queue_attr_make_with_qos_class','queue_create_with_target$V2','set_target_queue',
     'sync','sync_f','time')}
+DATA_CALLS={'_dispatch_data_'+suffix for suffix in (
+    'apply','apply_f','create','create_alloc','create_concat','create_map',
+    'create_with_transform','get_flattened_bytes_4libxpc','get_size','make_memory_entry')
+    }|{'_dispatch_read'}
+DATA_OBJECTS={'__dispatch_data_'+suffix for suffix in ('empty','format_type_none','format_type_base64')}
 QUEUE_TYPES={'__dispatch_source_type_mach_recv','__dispatch_source_type_timer'}
 TARGETS={'libxpc':(XPC,20,328,2),'CoreFoundation':(CF,5,885,0)}
 need=audit.need
@@ -103,6 +108,10 @@ def compare(lab,work,report,matrix):
                 if report.get('scheduling'):
                     missing=SCHEDULING_CALLS-(strong & symbols & calls)
                     need(not missing,('Missing scheduling imports, definitions or calls',name,sorted(missing)))
+                if report.get('buffers'):
+                    missing=DATA_CALLS-(strong & symbols & calls)
+                    missing|=DATA_OBJECTS-(strong & symbols)
+                    need(not missing,('Missing data imports, definitions or calls',name,sorted(missing)))
         detail=report['interpreter_names'][name]={}
         for key,image in report['frameworks'].items():
             matches=[]
