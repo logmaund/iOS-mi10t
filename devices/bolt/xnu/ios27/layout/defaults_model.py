@@ -177,4 +177,7 @@ def plan(lab,report,arch):
     if 'io' in report:
         from io_model import extend
         extend(lab,report,arch,parts)
+    if 'sqlite' in report:
+        from sqlite_model import extend
+        extend(lab,report,arch,parts)
     return parts

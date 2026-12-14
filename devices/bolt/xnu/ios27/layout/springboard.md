@@ -2,6 +2,44 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## SQLite configuration and AppSupport defaults
+
+The paired `--sb-sqlite` test reaches instruction offset 133 of `_SBSystemAppMain`. The earlier single-user and multi-user paths now converge on the same three calls. The project interpreter runs linked copies of the startup paths from iOS build 24A446. No database is opened. Each client has private writable settings, and the mapped cache stays read-only.
+
+| Startup call | State observed after the calls |
+| --- | --- |
+| `sqlite3_config(13, 0, 0)` | Both lookaside settings are zero, disabling the small-allocation pool |
+| `CPSqliteSetDefaultPageCacheSize(10)` | The page-cache default is 10 |
+| `CPSqliteSetDefaultSharedCacheModeEnabledState(1)` | Shared-cache mode is enabled in the AppSupport defaults |
+
+The [reader](sqlite_model.py) resolves the three exports and checks the case table, error logging path, strings and initial settings. The guest verifies 13 input ranges. The linked configuration routine retains the original table and branch distances, including the relative jump to case 13. We replace unused case bodies with traps. ARM64e retains frame authentication. ARM64 uses a no-op and ordinary return in place of the paired frame instructions.
+
+The [guest test](libkernel/libs/sqlite_lab.c) checks the initial lookaside settings of 1,200 bytes and 40 slots. Before each startup pass it sets a distinct pair of nonzero values, sets a larger page cache and disables sharing. This catches dropped stores and swapped variadic arguments. A page-cache request below 10 must leave the previous value intact. An unknown configuration request must return `SQLITE_ERROR`. With the private initialization flag set, a late request must return `SQLITE_MISUSE` without changing either setting. A local log sink validates the diagnostic arguments. The [Mac control](sqlite_control.c) exercises the public SQLite return codes with real initialization in a separate process.
+
+### Paired results
+
+Each row counts startup passes across two independent builds. Each boot ran three clients with four startup passes per client. Each profile pair shared the same kernel and RAM disk.
+
+| Build | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across 16 QEMU boots, 48 clients verified 192 startup configurations. Both builds matched on interpreters, RAM disks, catalogs and runtime records. Host controls rejected 13 altered cache ranges, 1,886 altered words including table and trap entries, and 3,132 altered transcripts per build.
+
+From the fork root with the [paired inputs](../../../../paired-qemu.md), run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-sqlite
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-sqlite
+```
+
+The paired runner includes this workload in `--startup`. Private results stay under `storage-lab/pac-kernel/apple-sb-sqlite`. The next calls obtain the Darwin notification center and add an observer for `com.apple.language.changed`. The host verified their bindings and the callback address. Notification delivery and the SpringBoard UI remain outside this test.
+
 ## Launch queue and process I/O policy
 
 The paired `--sb-io` test extends the relocated `_SBSystemAppMain` prefix from 105 to 126 instructions. Both paths reach the same checkpoint before SQLite configuration. Branches skip different parts of the prefix. This is still a client in the project interpreter. It does not launch the SpringBoard UI.
@@ -33,7 +71,7 @@ suite=devices/bolt/xnu/ios27/layout
 "$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-io
 ```
 
-The paired runner includes this workload in `--startup`. Private results stay under `storage-lab/pac-kernel/apple-sb-io`. The host resolves the next main-thread call to `_sqlite3_config` at instruction offset 128. The two calls after it set the default page-cache size and shared-cache mode through AppSupport. The test stops before all three calls.
+The paired runner includes this workload in `--startup`. Private results stay under `storage-lab/pac-kernel/apple-sb-io`. The host resolves the next main-thread call to `_sqlite3_config` at instruction offset 128. The two calls after it set the default page-cache size and shared-cache mode through AppSupport. The [next workload](#sqlite-configuration-and-appsupport-defaults) runs all three calls.
 
 ## Startup signpost and user mode
 

@@ -89,6 +89,10 @@ int lab_pool_checkpoint(void *pool,uintptr_t guard,int argc,const char **argv
 #ifdef LAB_IO
     extern int lab_io_result(unsigned,unsigned);
     REQUIRE(lab_io_result(stops,multi));
+#ifdef LAB_SQLITE
+    extern int lab_sql_result(unsigned);
+    REQUIRE(lab_sql_result(stops));
+#endif
 #endif
     REQUIRE(lab_user_result(stops,branch,multi));
 #endif
@@ -162,6 +166,10 @@ int lab_entry_test(void) {
 #ifdef LAB_IO
         extern int lab_io_begin(unsigned);
         REQUIRE(lab_io_begin(i));
+#ifdef LAB_SQLITE
+        extern int lab_sql_begin(unsigned);
+        REQUIRE(lab_sql_begin(i));
+#endif
 #endif
 #endif
 #endif
@@ -187,7 +195,9 @@ int lab_entry_test(void) {
 }
 void lab_entry_report(void) {
 #ifdef LAB_DEFAULTS
-#ifdef LAB_IO
+#ifdef LAB_SQLITE
+    say("LIBKERNEL SB defaults 133 instructions, ");
+#elif defined(LAB_IO)
     say("LIBKERNEL SB defaults 126 instructions, ");
 #elif defined(LAB_USERS)
     say("LIBKERNEL SB defaults 105");
@@ -210,6 +220,10 @@ void lab_entry_report(void) {
 #ifdef LAB_IO
     extern void lab_io_report(void);
     lab_io_report();
+#ifdef LAB_SQLITE
+    extern void lab_sql_summary(void);
+    lab_sql_summary();
+#endif
 #endif
 #endif
 #endif

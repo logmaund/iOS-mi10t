@@ -67,6 +67,13 @@ static int defaults_setup(void) {
     }
     MUST(lab_user_setup(fields));
 #endif
+#ifdef LAB_SQLITE
+    for(W i=0;i<sizeof(sqlite_ranges)/sizeof(sqlite_ranges[0]);i++) {
+        const Q *row=sqlite_ranges[i];
+        const U *bytes=view_at(row[0],row[1]);
+        MUST(bytes && mix(FNV_SEED,bytes,row[1])==row[2]);
+    }
+#endif
 #ifdef LAB_IO
     for(W i=0;i<sizeof(io_ranges)/sizeof(io_ranges[0]);i++) {
         const Q *row=io_ranges[i];

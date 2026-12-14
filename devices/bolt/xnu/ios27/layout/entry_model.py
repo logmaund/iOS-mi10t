@@ -118,6 +118,10 @@ def assembly(values,parts=None):
                 op={'read_byte':'ldrb w0','write_byte':'strb w0','mark_byte':'strb w9'}[load]
                 lines[pos]=f'{op}, [x{reg}, {symbol}@PAGEOFF]'
                 continue
+            if load in ('read_word','store_arg'):
+                op='ldr w8' if load=='read_word' else 'str w0'
+                lines[i+1]=f'{op}, [x{reg}, {symbol}@PAGEOFF]'
+                continue
             if load=='offset':
                 lines[i+1]=f'ldrsw x{reg}, [x{reg}, {symbol}@PAGEOFF]'
                 continue
@@ -257,6 +261,8 @@ def verify_binary(lab,binary,values,parts=None):
                             need(op==words[i+1],'Ephemeral flag value')
                             op=actual[i+2]
                         base={'read_byte':0x39400000,'write_byte':0x39000000,'mark_byte':0x39000009}[load]|reg<<5
+                    elif load=='read_word': base=0xb9400008|reg<<5
+                    elif load=='store_arg': base=0xb9000000|reg<<5
                     elif load=='offset': base=0xb9800000|reg<<5|reg
                     elif load=='flags': base=0xfd400000|reg<<5
                     elif load=='replace':
@@ -264,7 +270,7 @@ def verify_binary(lab,binary,values,parts=None):
                         need(actual[i+2]==(0xf9000000|reg<<5|(op&0x3ffc00)),'Replacement store')
                     else: base=(0x91000000|reg<<5|reg) if load is None else (0xf9400000|reg<<5|load)
                     need(op&~(4095<<10)==base,'Data reference')
-                    scale=1 if load in (None,'read_byte','write_byte','mark_byte') else 4 if load=='offset' else 8
+                    scale=1 if load in (None,'read_byte','write_byte','mark_byte') else 4 if load in ('offset','read_word','store_arg') else 8
                     need(page(pc,word)+(op>>10&4095)*scale==symbols[sym],'Data binding')
                 elif i-1 not in refs and not (i-2 in refs and refs[i-2][2] in ('replace','mark_byte')):
                     need(word==words[i],'Changed startup instruction')
@@ -278,6 +284,11 @@ def verify_binary(lab,binary,values,parts=None):
             raise AssertionError((name,i,'Altered instruction accepted'))
     if parts:
         for label,spec in parts.items(): check(label,*spec)
+        if '_sqlite3_config' in parts:
+            from sqlite_model import LITERALS
+            need(symbols['_lab_sql_cases']==symbols['_sqlite3_config']+313*4,'SQLite case table position')
+            for suffix,value in LITERALS.items():
+                need(section('_lab_sql_'+suffix,len(value)+1)==value.encode()+b'\0','SQLite literal '+suffix)
         if '_lab_is_multi' in parts:
             if '_lab_setup_entry' in parts:
                 x,y,z=struct.unpack('<3I',section('_lab_sb_stop',12))
@@ -423,4 +434,7 @@ def next_messages(lab,work,report):
             sequence.append(dict(image=image,symbol=symbol,arguments=args,executed=False))
         result['next_call']=sequence[0]
         result['following_calls']=sequence[1:]
+    if 'sqlite' in report:
+        from sqlite_model import continuation
+        continuation(cache,entry,result)
     return result
