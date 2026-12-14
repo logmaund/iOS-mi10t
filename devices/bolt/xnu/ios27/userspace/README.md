@@ -17,7 +17,7 @@ The test reads Apple binaries as data. It never maps them for execution, applies
 | launchd | 1,058 | 115 | 389 | 909 | 2,471 |
 | Combined | 2,236 | 115 | 1,046 | 909 | 4,306 |
 
-Both files use 16 KiB pages and chained pointer format 12. The [current test linker](../../usb-log/multi/linker.c) rejects LC_DYLD_CHAINED_FIXUPS and supports only the project's small classic binding test. These files need real runtime mapping, authenticated pointer support, initialization and kernel service compatibility before execution. A useful next test is a project-owned ARM64 fixture with chained imports and re-exports, keeping the current test linker available for comparison.
+Both files use 16 KiB pages and chained pointer format 12. The [current test linker](../../usb-log/multi/linker.c) rejects LC_DYLD_CHAINED_FIXUPS and supports only the project's small classic binding test. These files need real runtime mapping, authenticated pointer support, initialization and kernel service compatibility before execution. The [follow-up interpreter experiment](../chains/README.md) runs project-owned plain ARM64 fixtures with chained imports and re-exports in QEMU. The format 12 ARM64e work remains open.
 
 ## Reproduce on the Mac
 
