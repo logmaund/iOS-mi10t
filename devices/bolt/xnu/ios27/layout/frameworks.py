@@ -93,6 +93,16 @@ OBJC_EXTRA={'CoreFoundation':{OBJC:{'_'+name for name in (
 OBJC_API=set().union(*OBJC_SHARED.values(),*OBJC_EXTRA['CoreFoundation'].values())
 
 
+TAG_DATA={'_objc_debug_tag60_permutations','_objc_debug_taggedpointer_mask',
+          '_objc_debug_taggedpointer_obfuscator'}
+TAG_API=TAG_DATA|{'__objc_registerTaggedPointerClass'}
+
+
+def missing_tags(imports,symbols,refs,calls):
+    return missing_api(imports,symbols,refs & (calls|TAG_DATA),TAG_API,
+                       {OBJC:TAG_API},{'CoreFoundation':{},'libxpc':{}})
+
+
 def missing_objc(imports,symbols,refs,calls):
     return missing_api(imports,symbols,refs & (calls|OBJC_DATA),OBJC_API,OBJC_SHARED,OBJC_EXTRA)
 
@@ -234,6 +244,14 @@ def compare(lab,work,report,matrix,*,check_objects=None):
                     if check_objects:
                         from framework_controls import check_objc_symbols
                         check_objc_symbols(name,report['frameworks'],symbols,refs,branches)
+                if report.get('tagged'):
+                    refs=set(subprocess.check_output([lab/'bin/llvm-nm','-u',binary.parent/'tagged_lab.o'],
+                                                     text=True).split())
+                    missing=missing_tags(report['frameworks'],symbols,refs,branches)
+                    need(not missing,('Missing tagged coverage',name,sorted(missing)))
+                    if check_objects:
+                        from framework_controls import check_tag_symbols
+                        check_tag_symbols(name,report['frameworks'],symbols,refs,branches)
             need(api<=calls,('Missing Mach call sites',name,sorted(api-calls)))
             if report.get('queues'):
                 strong={r['symbol'] for r in report['frameworks']['libxpc']['imports']

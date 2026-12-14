@@ -13,6 +13,9 @@ static void log_line(const char *s,unsigned n) {
 #include "libkernel/cache_check.h"
 #ifdef LAB_FRAMEWORKS
 #include "frameworks.h"
+#ifdef LAB_TAGGED
+#include "cache_classes.h"
+#endif
 #endif
 int apple_begin(void);
 int apple_fork_check(void);
@@ -69,6 +72,13 @@ int layout_begin(void) {
 #ifdef LAB_FRAMEWORKS
     if(!framework_metadata()) {
         say("LIBKERNEL framework audit failed line "); say_number(failure); say("\n");
+        release_layout();
+        return 180;
+    }
+#endif
+#ifdef LAB_TAGGED
+    if(!lab_index_classes()) {
+        say("LIBKERNEL class index failure "); say_number(failure); say("\n");
         release_layout();
         return 180;
     }
@@ -167,6 +177,11 @@ int layout_begin(void) {
     say("LIBKERNEL ObjC three classes, metaclasses, interned selectors and inherited methods\n");
     say("LIBKERNEL ObjC compiled sends, super, nil and 256 full-width calls c84a0a14db8c3f25\n");
     say("LIBKERNEL ObjC four objects, nested pools, weak reassignment and final release\n");
+#ifdef LAB_TAGGED
+    class_report();
+    say("LIBKERNEL tagged 263 slots, signed and unsigned payloads, reserved tag rejected\n");
+    say("LIBKERNEL tagged sends, weak slots and pool drains without allocation\n");
+#endif
 #endif
 #endif
 #endif

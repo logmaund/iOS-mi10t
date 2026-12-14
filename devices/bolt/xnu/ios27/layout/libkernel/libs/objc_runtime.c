@@ -7,9 +7,16 @@
 ClassRecord lab_root,lab_meta;
 uintptr_t _objc_empty_cache[2];
 static ClassRecord probe,probe_meta,child,child_meta;
-static ReadOnly info[6];
-static union { Methods list; unsigned char bytes[sizeof(Methods)+3*sizeof(RelativeMethod)]; } lists[6];
-static const char *names[6][3];
+#ifdef LAB_TAGGED
+#include "tagged.h"
+static ClassRecord immediate,immediate_meta;
+enum { records=8 };
+#else
+enum { records=6 };
+#endif
+static ReadOnly info[records];
+static union { Methods list; unsigned char bytes[sizeof(Methods)+3*sizeof(RelativeMethod)]; } lists[records];
+static const char *names[records][3];
 static LabUnfair selector_lock;
 static char selectors[32][64];
 static unsigned used;
@@ -30,15 +37,24 @@ const char *sel_getUid(const char *name) { return sel_registerName(name); }
 const char *sel_getName(const char *cmd) { return cmd?cmd:"<null selector>"; }
 
 static bool registered(const void *p) {
+#ifdef LAB_TAGGED
+    if(p==&immediate) return true;
+#endif
     return p==&lab_root || p==&probe || p==&child;
 }
 bool class_isMetaClass(ClassRecord *cls) {
+#ifdef LAB_TAGGED
+    if(cls==&immediate_meta) return true;
+#endif
     return cls==&lab_meta || cls==&probe_meta || cls==&child_meta;
 }
 bool lab_class_record(const void *p) {
     return registered(p) || class_isMetaClass((ClassRecord *)p);
 }
 ClassRecord *objc_lookUpClass(const char *name) {
+#ifdef LAB_TAGGED
+    if(name && !strcmp(name,"LabImmediate")) return &immediate;
+#endif
     if(name) for(ClassRecord *c=&child;c;c=c->parent)
         if(!strcmp(c->ro->name,name)) return c;
     return NULL;
@@ -46,6 +62,9 @@ ClassRecord *objc_lookUpClass(const char *name) {
 ClassRecord *objc_getClass(const char *name) { return objc_lookUpClass(name); }
 ClassRecord *object_getClass(const void *obj) {
     if(!obj) return NULL;
+#ifdef LAB_TAGGED
+    if(lab_is_tagged(obj)) return lab_tag_class(obj);
+#endif
     if(lab_class_record(obj)) return ((const ClassRecord *)obj)->isa;
     return ((const Counter *)obj)->isa;
 }
@@ -65,10 +84,16 @@ size_t class_getInstanceSize(ClassRecord *cls) {
     return cls==&lab_root?sizeof(Counter):sizeof(Accumulator);
 }
 void *object_getIndexedIvars(Counter *obj) {
+#ifdef LAB_TAGGED
+    if(lab_is_tagged(obj)) return NULL;
+#endif
     return obj?(unsigned char *)obj+class_getInstanceSize(object_getClass(obj)):NULL;
 }
 Counter *class_createInstance(ClassRecord *cls,size_t extra) {
     size_t bytes;
+#ifdef LAB_TAGGED
+    if(cls==&immediate) return NULL;
+#endif
     if(!registered(cls) || __builtin_add_overflow(class_getInstanceSize(cls),extra,&bytes))
         return NULL;
     Counter *obj=malloc_type_calloc(1,bytes,0x4f424a430001ull);
@@ -174,6 +199,15 @@ static void method(unsigned index,const char *name,const char *type,WordMethod f
     offset(&m->types,type);
     offset(&m->imp,ptrauth_strip(fn,ptrauth_key_function_pointer));
 }
+#ifdef LAB_TAGGED
+static uintptr_t tagged_value(void *obj,const char *cmd,uintptr_t arg) {
+    unsigned tag;
+    uintptr_t value;
+    intptr_t signed_value;
+    if(!lab_decode_tag(obj,&tag,&value,&signed_value)) __builtin_trap();
+    return value;
+}
+#endif
 void lab_classes_init(void) {
     record(0,&lab_root,&lab_meta,NULL,"NSObject");
     record(1,&lab_meta,&lab_meta,&lab_root,"NSObject");
@@ -187,4 +221,9 @@ void lab_classes_init(void) {
     method(2,"advance:","Q24@0:8Q16",advance);
     method(2,"total","Q16@0:8",total);
     method(4,"advance:","Q24@0:8Q16",twice);
+#ifdef LAB_TAGGED
+    record(6,&immediate,&immediate_meta,&lab_root,"LabImmediate");
+    record(7,&immediate_meta,&lab_meta,&lab_meta,"LabImmediate");
+    method(6,"total","Q16@0:8",tagged_value);
+#endif
 }

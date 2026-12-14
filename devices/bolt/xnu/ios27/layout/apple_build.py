@@ -155,7 +155,7 @@ def error_table():
             'static const unsigned short error_offsets[]={'+','.join(map(str,offsets))+'};\n')
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -283,12 +283,16 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
             subprocess.run(['/usr/bin/clang',*common,'-fno-objc-arc','-fno-objc-exceptions','-fno-exceptions',
                             '-c',here/'libs/objc_client.m','-o','objc_client.o'],cwd=out,check=True)
             archive_objects.append('objc_client.o')
+        if tagged:
+            if not objc_runtime: raise ValueError('Tagged objects need Objective-C')
+            opts.append('-DLAB_TAGGED')
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
         if strings: sources.extend([here/'libs/byte_strings.c',here/'libs/byte_strings_lab.c'])
         if syscalls: sources.extend([here/'libs/system_api.c',here/'libs/system_lab.c'])
         if objc_runtime: sources.extend([here/'libs/objc_runtime.c',here/'libs/objc_lab.c'])
+        if tagged: sources.extend([here/'libs/tagged.c',here/'libs/tagged_lab.c'])
         for unit in sources:
             obj=unit.stem+'.o'
             flags=['-DLAB_MALLOC'] if unit.name=='arena.c' else []
@@ -309,7 +313,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*archive_objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -421,6 +425,9 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
                       '_objc_autoreleasePoolPush','_objc_autoreleasePoolPop'}
             if client!=expected: raise ValueError(('Objective-C client imports',client^expected))
             required.update(client|{'_objc_release_x9','_objc_vectors'})
+        if tagged:
+            required.update(('_run_tagged','_lab_index_classes','__objc_registerTaggedPointerClass'))
+            members.extend(['tagged.o','tagged_lab.o'])
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():

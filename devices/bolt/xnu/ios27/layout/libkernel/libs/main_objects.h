@@ -3,6 +3,14 @@
 // because this interpreter has no self-rebases.
 #ifdef LAB_OBJC_RUNTIME
 #include "objc_runtime.h"
+#ifdef LAB_TAGGED
+#include "tagged.h"
+static bool lab_immortal(const void *obj) {
+    return lab_is_tagged(obj) || lab_class_record(obj);
+}
+#else
+#define lab_immortal lab_class_record
+#endif
 #else
 #include "../../../dynprobe/class_lookup.h"
 typedef struct { ClassRecord *isa; unsigned refs; } Counter;
@@ -91,7 +99,7 @@ static void register_weak(Counter **slot,Counter *obj) {
     *slot=obj;
     if(!obj) return;
 #ifdef LAB_OBJC_RUNTIME
-    if(lab_class_record(obj)) return;
+    if(lab_immortal(obj)) return;
 #endif
     CHECK(obj->refs);
     for(unsigned i=0;i<16;i++) if(!weak_slots[i]) {
@@ -103,7 +111,7 @@ static void register_weak(Counter **slot,Counter *obj) {
 Counter *objc_retain(Counter *obj) {
     if(!obj) return NULL;
 #ifdef LAB_OBJC_RUNTIME
-    if(lab_class_record(obj)) return obj;
+    if(lab_immortal(obj)) return obj;
 #endif
     lab_lock(&refs_lock);
     CHECK(obj->refs);
@@ -114,7 +122,7 @@ Counter *objc_retain(Counter *obj) {
 void objc_release(Counter *obj) {
     if(!obj) return;
 #ifdef LAB_OBJC_RUNTIME
-    if(lab_class_record(obj)) return;
+    if(lab_immortal(obj)) return;
     bool queue_object=obj->isa==&base_counter || obj->isa==&derived_counter;
 #endif
     lab_lock(&refs_lock);
@@ -163,7 +171,7 @@ void objc_destroyWeak(Counter **slot) {
         break;
     }
 #ifdef LAB_OBJC_RUNTIME
-    if(lab_class_record(*slot)) *slot=NULL;
+    if(lab_immortal(*slot)) *slot=NULL;
 #endif
     CHECK(!*slot);
     lab_unlock(&refs_lock);
@@ -172,7 +180,7 @@ Counter *objc_loadWeakRetained(Counter **slot) {
     lab_lock(&refs_lock);
     Counter *obj=*slot;
 #ifdef LAB_OBJC_RUNTIME
-    if(lab_class_record(obj)) {
+    if(lab_immortal(obj)) {
         lab_unlock(&refs_lock);
         return obj;
     }
@@ -207,7 +215,7 @@ void *objc_autoreleasePoolPush(void) {
     return mark;
 }
 Counter *objc_autorelease(Counter *obj) {
-    if(!obj || lab_class_record(obj)) return obj;
+    if(!obj || lab_immortal(obj)) return obj;
     LabThread *t=pthread_self();
     CHECK(t->pools.depth && t->pools.used<32);
     t->pools.objects[t->pools.used++]=obj;

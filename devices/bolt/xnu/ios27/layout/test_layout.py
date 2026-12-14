@@ -14,7 +14,7 @@ import apple_build
 import frameworks as fw
 
 
-def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False):
+def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False):
     disk,report=inventory(lab,work)
     folder=lab/'storage-lab/userspace'
     cache=audit.Cache(folder/'inspect',json.loads((folder/'ipsw.json').read_text()))
@@ -42,6 +42,9 @@ def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False
         if strings: report['strings']=True
         if syscalls: report['syscalls']=True
         if objc_runtime: report['objc_runtime']=True
+        if tagged:
+            from cache_classes import scan
+            report['tagged']=scan(cache,report['roots'][0])
         if endpoints: report['endpoints']=True
         if values: report['values']=True
         if xpc_data: report['xpc_data']=True
@@ -71,6 +74,7 @@ def header(report,reuse=False):
             ('#define LAB_STRINGS 1\n' if 'strings' in report else '')+
             ('#define LAB_SYSTEM 1\n' if 'syscalls' in report else '')+
             ('#define LAB_OBJC_RUNTIME 1\n' if 'objc_runtime' in report else '')+
+            ('#define LAB_TAGGED 1\n' if 'tagged' in report else '')+
             ('#define LAB_ENDPOINTS 1\n' if 'endpoints' in report else '')+
             ('#define LAB_VALUES 1\n' if 'values' in report else '')+
             ('#define LAB_XPC_DATA 1\n' if 'xpc_data' in report else '')+
@@ -101,7 +105,7 @@ def stage(lab,work,name,report,reuse=False):
     out=work/'build'
     out.mkdir(exist_ok=True,parents=True)
     (out/'launch.h').write_text(header(report,reuse))
-    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc','channel','queues','scheduling','buffers','xpc_data','values','endpoints','objects','transfer','registry','strings','syscalls','objc_runtime')}
+    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc','channel','queues','scheduling','buffers','xpc_data','values','endpoints','objects','transfer','registry','strings','syscalls','objc_runtime','tagged')}
     libs=apple_build.build(lab,out,name,**features) if 'libkernel' in report else []
     if name=='baseline': arm64(lab,out,layout=True,startup_libs=libs)
     else: arm64e(lab,out,initializers=True,layout=True,startup_libs=libs)
@@ -231,6 +235,11 @@ def transcript(name,report,reuse=False):
         prepared+=['LIBKERNEL ObjC three classes, metaclasses, interned selectors and inherited methods',
                    'LIBKERNEL ObjC compiled sends, super, nil and 256 full-width calls c84a0a14db8c3f25',
                    'LIBKERNEL ObjC four objects, nested pools, weak reassignment and final release']
+    if 'tagged' in report:
+        meta=report['tagged']
+        prepared+=[f"LIBKERNEL class index {meta['count']} names, {meta['springboard']} SpringBoard, digest {meta['digest']}",
+                   'LIBKERNEL tagged 263 slots, signed and unsigned payloads, reserved tag rejected',
+                   'LIBKERNEL tagged sends, weak slots and pool drains without allocation']
     prepared+=[*dyn[:pos],'LAYOUT dependency edges '+edges]
     if reuse:
         ready=[report['rows'][1].replace('private','shared'),*report['rows'][2:-2],*prepared]
@@ -274,6 +283,7 @@ def check(text,name,report,reuse=False):
     if 'strings' in report: mode+='memory and string functions, '
     if 'syscalls' in report: mode+='locks, allocations and files, '
     if 'objc_runtime' in report: mode+='Objective-C runtime, '
+    if 'tagged' in report: mode+='tagged pointers and cache class index, '
     if 'endpoints' in report: mode+='XPC endpoints and named reconnection, '
     if 'values' in report: mode+='XPC values and service connections, '
     if 'xpc_data' in report: mode+='XPC data round trips, '
@@ -290,8 +300,8 @@ def check(text,name,report,reuse=False):
     return mode+('ARM64 classes' if name=='baseline' else 'ARM64e constructors')
 
 
-def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False):
-    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime)
+def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False):
+    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime,tagged)
     tree=work.parent/'xnu'
     if not (work/'xnu').exists(): (work/'xnu').symlink_to(tree)
     need((work/'xnu').resolve()==tree.resolve(),'Experimental kernel tree')
@@ -321,7 +331,7 @@ MODES={'':'layout','--reuse':'reuse','--libkernel':'apple-init','--callbacks':'a
        '--xpc-values':'apple-xpc-values','--xpc-endpoints':'apple-xpc-endpoints',
        '--xpc-objects':'apple-xpc-objects','--xpc-transfer':'apple-xpc-transfer',
        '--bootstrap':'apple-bootstrap','--strings':'apple-strings','--system':'apple-system',
-       '--objc-runtime':'apple-objc-runtime'}
+       '--objc-runtime':'apple-objc-runtime','--tagged':'apple-tagged'}
 
 
 def options(argv):

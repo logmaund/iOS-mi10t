@@ -109,23 +109,32 @@ def check_api(name,imports,symbols,calls,api,missing,expected,label):
 
 def check_objc_symbols(name,imports,symbols,refs,calls):
     from frameworks import missing_objc,OBJC_API,OBJC_DATA
+    check_runtime_symbols(name,imports,symbols,refs,calls,missing_objc,OBJC_API,OBJC_DATA,246,'Objective-C')
+
+
+def check_tag_symbols(name,imports,symbols,refs,calls):
+    from frameworks import missing_tags,TAG_API,TAG_DATA
+    check_runtime_symbols(name,imports,symbols,refs,calls,missing_tags,TAG_API,TAG_DATA,33,'tagged')
+
+
+def check_runtime_symbols(name,imports,symbols,refs,calls,missing,api,data,count,label):
     rejected=0
-    for symbol in sorted(OBJC_API):
-        need(missing_objc(imports,symbols-{symbol},refs,calls)=={symbol},('definition',name,symbol))
-        need(missing_objc(imports,symbols,refs-{symbol},calls)=={symbol},('reference',name,symbol))
+    for symbol in sorted(api):
+        need(missing(imports,symbols-{symbol},refs,calls)=={symbol},('definition',name,symbol))
+        need(missing(imports,symbols,refs-{symbol},calls)=={symbol},('reference',name,symbol))
         rejected+=2
-        if symbol not in OBJC_DATA:
-            need(missing_objc(imports,symbols,refs,calls-{symbol})=={symbol},('call',name,symbol))
+        if symbol not in data:
+            need(missing(imports,symbols,refs,calls-{symbol})=={symbol},('call',name,symbol))
             rejected+=1
     for key,table in imports.items():
         for i,row in enumerate(table['imports']):
-            if row['symbol'] not in OBJC_API: continue
+            if row['symbol'] not in api: continue
             for change in (None,{'weak':True},{'provider':'/wrong/library.dylib'}):
                 rows=table['imports'].copy()
                 if change is None: rows.pop(i)
                 else: rows[i]={**row,**change}
                 bad={**imports,key:{'imports':rows}}
-                need(missing_objc(bad,symbols,refs,calls)=={row['symbol']},(key,name,change,row['symbol']))
+                need(missing(bad,symbols,refs,calls)=={row['symbol']},(key,name,change,row['symbol']))
                 rejected+=1
-    need(rejected==246,'Unexpected Objective-C check count')
-    print(f'PASS {name} {rejected} Objective-C symbol, reference, call or import defects detected')
+    need(rejected==count,'Unexpected '+label+' check count')
+    print(f'PASS {name} {rejected} {label} symbol, reference, call or import defects detected')

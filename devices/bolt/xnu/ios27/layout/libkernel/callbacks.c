@@ -406,6 +406,10 @@ int run_callbacks(void) {
     if(main_thread.allocs!=10 || main_thread.frees!=10 || main_thread.typed!=6) fail(248);
     extern void run_objc_lab(void);
     run_objc_lab();
+#ifdef LAB_TAGGED
+    extern void run_tagged(void);
+    run_tagged();
+#endif
 #endif
 #endif
 #endif
