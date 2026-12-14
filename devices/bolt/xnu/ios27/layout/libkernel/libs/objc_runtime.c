@@ -1,0 +1,190 @@
+// Closed class hierarchy for the cumulative interpreter. Initialize all
+// pointers at runtime because neither interpreter can rebase itself.
+#include "objc_runtime.h"
+#include "byte_strings.h"
+#include "system_lab.h"
+
+ClassRecord lab_root,lab_meta;
+uintptr_t _objc_empty_cache[2];
+static ClassRecord probe,probe_meta,child,child_meta;
+static ReadOnly info[6];
+static union { Methods list; unsigned char bytes[sizeof(Methods)+3*sizeof(RelativeMethod)]; } lists[6];
+static const char *names[6][3];
+static LabUnfair selector_lock;
+static char selectors[32][64];
+static unsigned used;
+typedef struct { Counter header; uintptr_t total; } Accumulator;
+
+const char *sel_registerName(const char *name) {
+    if(!name) return NULL;
+    size_t length=strnlen(name,sizeof(selectors[0]));
+    if(length==sizeof(selectors[0])) return NULL;
+    os_unfair_lock_lock(&selector_lock);
+    unsigned i=0;
+    while(i<used && strcmp(selectors[i],name)) i++;
+    if(i==used && i<32) memcpy(selectors[used++],name,length+1);
+    os_unfair_lock_unlock(&selector_lock);
+    return i<32?selectors[i]:NULL;
+}
+const char *sel_getUid(const char *name) { return sel_registerName(name); }
+const char *sel_getName(const char *cmd) { return cmd?cmd:"<null selector>"; }
+
+static bool registered(const void *p) {
+    return p==&lab_root || p==&probe || p==&child;
+}
+bool class_isMetaClass(ClassRecord *cls) {
+    return cls==&lab_meta || cls==&probe_meta || cls==&child_meta;
+}
+bool lab_class_record(const void *p) {
+    return registered(p) || class_isMetaClass((ClassRecord *)p);
+}
+ClassRecord *objc_lookUpClass(const char *name) {
+    if(name) for(ClassRecord *c=&child;c;c=c->parent)
+        if(!strcmp(c->ro->name,name)) return c;
+    return NULL;
+}
+ClassRecord *objc_getClass(const char *name) { return objc_lookUpClass(name); }
+ClassRecord *object_getClass(const void *obj) {
+    if(!obj) return NULL;
+    if(lab_class_record(obj)) return ((const ClassRecord *)obj)->isa;
+    return ((const Counter *)obj)->isa;
+}
+const char *class_getName(ClassRecord *c) { return lab_class_record(c)?c->ro->name:""; }
+const char *object_getClassName(const void *obj) { return class_getName(object_getClass(obj)); }
+ClassRecord *class_getSuperclass(ClassRecord *c) { return lab_class_record(c)?c->parent:NULL; }
+ClassRecord *objc_opt_class(void *obj) { return lab_class_record(obj)?obj:object_getClass(obj); }
+void *objc_opt_self(void *obj) { return obj; }
+bool objc_opt_isKindOfClass(void *obj,ClassRecord *target) {
+    for(ClassRecord *c=object_getClass(obj);c;c=class_getSuperclass(c))
+        if(c==target) return true;
+    return false;
+}
+size_t class_getInstanceSize(ClassRecord *cls) {
+    if(class_isMetaClass(cls)) return sizeof(ClassRecord);
+    if(!registered(cls)) return 0;
+    return cls==&lab_root?sizeof(Counter):sizeof(Accumulator);
+}
+void *object_getIndexedIvars(Counter *obj) {
+    return obj?(unsigned char *)obj+class_getInstanceSize(object_getClass(obj)):NULL;
+}
+Counter *class_createInstance(ClassRecord *cls,size_t extra) {
+    size_t bytes;
+    if(!registered(cls) || __builtin_add_overflow(class_getInstanceSize(cls),extra,&bytes))
+        return NULL;
+    Counter *obj=malloc_type_calloc(1,bytes,0x4f424a430001ull);
+    if(obj) { obj->isa=cls; obj->refs=1; }
+    return obj;
+}
+Counter *objc_alloc(ClassRecord *cls) { return class_createInstance(cls,0); }
+void lab_dispose(Counter *obj) {
+    if(!registered(obj->isa) || obj->refs) __builtin_trap();
+    free(obj);
+}
+
+const RelativeMethod *class_getInstanceMethod(ClassRecord *cls,const char *cmd) {
+    if(!cmd) return NULL;
+    for(;lab_class_record(cls);cls=cls->parent) {
+        const RelativeMethod *m=lookup(cls,cmd);
+        if(m) return m;
+    }
+    return NULL;
+}
+bool class_respondsToSelector(ClassRecord *cls,const char *cmd) {
+    return class_getInstanceMethod(cls,cmd)!=NULL;
+}
+bool objc_opt_respondsToSelector(void *obj,const char *cmd) {
+    return class_respondsToSelector(object_getClass(obj),cmd);
+}
+static WordMethod implementation(const RelativeMethod *m) {
+    if(!m) return NULL;
+    return (WordMethod)ptrauth_sign_unauthenticated(relative(&m->imp),ptrauth_key_function_pointer,0);
+}
+WordMethod class_getMethodImplementation(ClassRecord *cls,const char *cmd) {
+    return implementation(class_getInstanceMethod(cls,cmd));
+}
+WordMethod object_getMethodImplementation(void *obj,const char *cmd) {
+    return class_getMethodImplementation(object_getClass(obj),cmd);
+}
+
+// This fixture uses x0 through x2 and returns one machine word. Invoke the
+// canonical selector from the method record even for a string lookup.
+static uintptr_t send(void *obj,ClassRecord *start,const char *cmd,uintptr_t arg) {
+    if(!obj) return 0;
+    const RelativeMethod *m=class_getInstanceMethod(start,cmd);
+    if(!m) __builtin_trap();
+    return implementation(m)(obj,selector(m),arg);
+}
+uintptr_t objc_msgSend(void *obj,const char *cmd,uintptr_t arg) {
+    return send(obj,object_getClass(obj),cmd,arg);
+}
+uintptr_t objc_msgSendSuper2(const Super *s,const char *cmd,uintptr_t arg) {
+    return send(s->receiver,class_getSuperclass(s->current),cmd,arg);
+}
+Counter *objc_alloc_init(ClassRecord *cls) {
+    return (Counter *)objc_msgSend(objc_alloc(cls),"init",0);
+}
+Counter *objc_opt_new(ClassRecord *cls) {
+    return (Counter *)objc_msgSend(cls,"new",0);
+}
+
+static uintptr_t new_object(void *cls,const char *cmd,uintptr_t arg) {
+    return (uintptr_t)objc_alloc_init(cls);
+}
+static uintptr_t identity(void *obj,const char *cmd,uintptr_t arg) {
+    return (uintptr_t)obj;
+}
+static uintptr_t initialize(void *obj,const char *cmd,uintptr_t arg) {
+    ((Accumulator *)obj)->total=1;
+    return (uintptr_t)obj;
+}
+static uintptr_t total(void *obj,const char *cmd,uintptr_t arg) {
+    return ((Accumulator *)obj)->total;
+}
+static uintptr_t advance(void *obj,const char *cmd,uintptr_t arg) {
+    return ((Accumulator *)obj)->total+=arg;
+}
+static uintptr_t twice(void *obj,const char *cmd,uintptr_t arg) {
+    Super s={obj,&child};
+    return objc_msgSendSuper2(&s,cmd,2*arg);
+}
+
+static void record(unsigned index,ClassRecord *cls,ClassRecord *isa,ClassRecord *parent,
+                   const char *name) {
+    cls->isa=isa;
+    cls->parent=parent;
+    cls->cache_address=(uintptr_t)_objc_empty_cache;
+    info[index].name=name;
+    info[index].methods=&lists[index].list;
+    cls->ro=&info[index];
+}
+static void offset(int32_t *field,const void *address) {
+    intptr_t delta=(intptr_t)address-(intptr_t)field;
+    if(!delta || (int32_t)delta!=delta) __builtin_trap();
+    *field=(int32_t)delta;
+}
+static void method(unsigned index,const char *name,const char *type,WordMethod fn) {
+    Methods *list=&lists[index].list;
+    unsigned slot=list->count;
+    if(slot>=3) __builtin_trap();
+    names[index][slot]=sel_registerName(name);
+    if(!names[index][slot]) __builtin_trap();
+    list->flags=0x8000000c;
+    RelativeMethod *m=&list->entries[list->count++];
+    offset(&m->name,&names[index][slot]);
+    offset(&m->types,type);
+    offset(&m->imp,ptrauth_strip(fn,ptrauth_key_function_pointer));
+}
+void lab_classes_init(void) {
+    record(0,&lab_root,&lab_meta,NULL,"NSObject");
+    record(1,&lab_meta,&lab_meta,&lab_root,"NSObject");
+    record(2,&probe,&probe_meta,&lab_root,"LabAccumulator");
+    record(3,&probe_meta,&lab_meta,&lab_meta,"LabAccumulator");
+    record(4,&child,&child_meta,&probe,"LabDouble");
+    record(5,&child_meta,&lab_meta,&probe_meta,"LabDouble");
+    method(0,"init","@16@0:8",identity);
+    method(1,"new","@16@0:8",new_object);
+    method(2,"init","@16@0:8",initialize);
+    method(2,"advance:","Q24@0:8Q16",advance);
+    method(2,"total","Q16@0:8",total);
+    method(4,"advance:","Q24@0:8Q16",twice);
+}

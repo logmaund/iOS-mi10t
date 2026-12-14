@@ -28,6 +28,9 @@ def write_shared_report(work,report):
     if report.get('syscalls'):
         from frameworks import SYSTEM_SHARED
         expected.update((lib,symbol) for lib,names in SYSTEM_SHARED.items() for symbol in names)
+    if report.get('objc_runtime'):
+        from frameworks import OBJC_SHARED
+        expected.update((lib,symbol) for lib,names in OBJC_SHARED.items() for symbol in names)
     results=[]
     for case,inventory in report['interpreter_names'].items():
         def required(image):

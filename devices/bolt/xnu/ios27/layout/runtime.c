@@ -163,6 +163,11 @@ int layout_begin(void) {
     say("LIBKERNEL system two contending workers, owner checks and recursive release\n");
     say("LIBKERNEL system typed allocation, zero fill, resize preservation and overflow\n");
     say("LIBKERNEL system launchd metadata, shared descriptor offset and error paths\n");
+#ifdef LAB_OBJC_RUNTIME
+    say("LIBKERNEL ObjC three classes, metaclasses, interned selectors and inherited methods\n");
+    say("LIBKERNEL ObjC compiled sends, super, nil and 256 full-width calls c84a0a14db8c3f25\n");
+    say("LIBKERNEL ObjC four objects, nested pools, weak reassignment and final release\n");
+#endif
 #endif
 #endif
 #endif

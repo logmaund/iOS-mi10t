@@ -1,0 +1,55 @@
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <ptrauth.h>
+#include "../../../dynprobe/class_lookup.h"
+
+// Share the queue fixture's ownership header. Class and metaclass records
+// themselves are immortal and carry a different, signed isa layout.
+typedef struct { ClassRecord *isa; unsigned refs; } Counter;
+typedef uintptr_t (*WordMethod)(void *,const char *,uintptr_t);
+extern ClassRecord lab_root __asm__("_OBJC_CLASS_$_NSObject");
+extern ClassRecord lab_meta __asm__("_OBJC_METACLASS_$_NSObject");
+extern uintptr_t _objc_empty_cache[2];
+
+void lab_classes_init(void);
+bool lab_class_record(const void *);
+void lab_dispose(Counter *);
+void run_objc_lab(void);
+uintptr_t objc_client(void *,uintptr_t,Counter *);
+uintptr_t objc_vectors(void *,void *);
+const char *sel_registerName(const char *);
+const char *sel_getUid(const char *);
+const char *sel_getName(const char *);
+ClassRecord *objc_getClass(const char *);
+ClassRecord *objc_lookUpClass(const char *);
+ClassRecord *object_getClass(const void *);
+const char *object_getClassName(const void *);
+const char *class_getName(ClassRecord *);
+bool class_isMetaClass(ClassRecord *);
+ClassRecord *class_getSuperclass(ClassRecord *);
+size_t class_getInstanceSize(ClassRecord *);
+void *object_getIndexedIvars(Counter *);
+Counter *class_createInstance(ClassRecord *,size_t);
+Counter *objc_alloc(ClassRecord *);
+Counter *objc_alloc_init(ClassRecord *);
+Counter *objc_opt_new(ClassRecord *);
+ClassRecord *objc_opt_class(void *);
+void *objc_opt_self(void *);
+bool objc_opt_isKindOfClass(void *,ClassRecord *);
+bool objc_opt_respondsToSelector(void *,const char *);
+bool class_respondsToSelector(ClassRecord *,const char *);
+const RelativeMethod *class_getInstanceMethod(ClassRecord *,const char *);
+WordMethod class_getMethodImplementation(ClassRecord *,const char *);
+WordMethod object_getMethodImplementation(void *,const char *);
+uintptr_t objc_msgSend(void *,const char *,uintptr_t);
+uintptr_t objc_msgSendSuper2(const Super *,const char *,uintptr_t);
+Counter *objc_retain(Counter *);
+void objc_release(Counter *);
+Counter *objc_storeWeak(Counter **,Counter *);
+Counter *objc_loadWeakRetained(Counter **);
+void objc_destroyWeak(Counter **);
+void *objc_autoreleasePoolPush(void);
+void objc_autoreleasePoolPop(void *);
+Counter *objc_autorelease(Counter *);

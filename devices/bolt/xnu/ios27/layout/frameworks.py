@@ -75,6 +75,28 @@ SYSTEM_EXTRA={'CoreFoundation':{
 SYSTEM_API=set().union(*SYSTEM_SHARED.values(),*SYSTEM_EXTRA['CoreFoundation'].values())
 
 
+OBJC='/usr/lib/libobjc.A.dylib'
+MESSAGES='/usr/lib/objc/libobjcMsgSend.dylib'
+OBJC_DATA={'_OBJC_CLASS_$_NSObject','_OBJC_METACLASS_$_NSObject','__objc_empty_cache'}
+OBJC_SHARED={
+    OBJC:OBJC_DATA|{'_'+name for name in (
+        'class_createInstance','class_getName','object_getClass','objc_getClass','objc_lookUpClass',
+        'objc_alloc','objc_alloc_init','objc_opt_class','objc_opt_isKindOfClass','objc_storeWeak',
+        'objc_autoreleasePoolPush','objc_autoreleasePoolPop')},
+    MESSAGES:{'_objc_msgSend','_objc_msgSendSuper2'}}
+OBJC_EXTRA={'CoreFoundation':{OBJC:{'_'+name for name in (
+    'class_getInstanceMethod','class_getInstanceSize','class_getMethodImplementation',
+    'class_getSuperclass','class_isMetaClass','class_respondsToSelector','objc_autorelease',
+    'objc_opt_new','objc_opt_respondsToSelector','objc_opt_self','object_getClassName',
+    'object_getIndexedIvars','object_getMethodImplementation','sel_getName','sel_getUid',
+    'sel_registerName')}},'libxpc':{}}
+OBJC_API=set().union(*OBJC_SHARED.values(),*OBJC_EXTRA['CoreFoundation'].values())
+
+
+def missing_objc(imports,symbols,refs,calls):
+    return missing_api(imports,symbols,refs & (calls|OBJC_DATA),OBJC_API,OBJC_SHARED,OBJC_EXTRA)
+
+
 def missing_api(imports,symbols,calls,api,shared,extras):
     missing=api-(symbols & calls)
     for image,extra in extras.items():
@@ -204,6 +226,14 @@ def compare(lab,work,report,matrix,*,check_objects=None):
                     if check_objects:
                         from framework_controls import check_system_symbols
                         check_system_symbols(name,report['frameworks'],symbols,exercised)
+                if report.get('objc_runtime'):
+                    refs=set(subprocess.check_output([lab/'bin/llvm-nm','-u',binary.parent/'objc_lab.o'],
+                                                     text=True).split())
+                    missing=missing_objc(report['frameworks'],symbols,refs,branches)
+                    need(not missing,('Missing Objective-C runtime coverage',name,sorted(missing)))
+                    if check_objects:
+                        from framework_controls import check_objc_symbols
+                        check_objc_symbols(name,report['frameworks'],symbols,refs,branches)
             need(api<=calls,('Missing Mach call sites',name,sorted(api-calls)))
             if report.get('queues'):
                 strong={r['symbol'] for r in report['frameworks']['libxpc']['imports']

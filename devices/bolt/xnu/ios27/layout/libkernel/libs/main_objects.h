@@ -1,8 +1,12 @@
 // Two dynamically registered classes. Use the same relative-method reader
 // and signed class fields as the project dylib. Slots are filled at startup
 // because this interpreter has no self-rebases.
+#ifdef LAB_OBJC_RUNTIME
+#include "objc_runtime.h"
+#else
 #include "../../../dynprobe/class_lookup.h"
 typedef struct { ClassRecord *isa; unsigned refs; } Counter;
+#endif
 static ClassRecord base_counter,derived_counter;
 static ReadOnly base_info,derived_info;
 static union { Methods list; unsigned char room[sizeof(Methods)+2*sizeof(RelativeMethod)]; }
@@ -86,6 +90,9 @@ static Counter *new_counter(ClassRecord *cls) {
 static void register_weak(Counter **slot,Counter *obj) {
     *slot=obj;
     if(!obj) return;
+#ifdef LAB_OBJC_RUNTIME
+    if(lab_class_record(obj)) return;
+#endif
     CHECK(obj->refs);
     for(unsigned i=0;i<16;i++) if(!weak_slots[i]) {
         weak_slots[i]=slot;
@@ -95,6 +102,9 @@ static void register_weak(Counter **slot,Counter *obj) {
 }
 Counter *objc_retain(Counter *obj) {
     if(!obj) return NULL;
+#ifdef LAB_OBJC_RUNTIME
+    if(lab_class_record(obj)) return obj;
+#endif
     lab_lock(&refs_lock);
     CHECK(obj->refs);
     obj->refs++;
@@ -103,6 +113,10 @@ Counter *objc_retain(Counter *obj) {
 }
 void objc_release(Counter *obj) {
     if(!obj) return;
+#ifdef LAB_OBJC_RUNTIME
+    if(lab_class_record(obj)) return;
+    bool queue_object=obj->isa==&base_counter || obj->isa==&derived_counter;
+#endif
     lab_lock(&refs_lock);
     CHECK(obj->refs);
     bool last=!--obj->refs;
@@ -115,10 +129,18 @@ void objc_release(Counter *obj) {
                 zeroed++;
             }
         }
-        CHECK(obj->isa==(destroyed ? &derived_counter : &base_counter));
-        destroyed++;
+#ifdef LAB_OBJC_RUNTIME
+        if(queue_object)
+#endif
+        {
+            CHECK(obj->isa==(destroyed ? &derived_counter : &base_counter));
+            destroyed++;
+        }
     }
     lab_unlock(&refs_lock);
+#ifdef LAB_OBJC_RUNTIME
+    if(last && !queue_object) { lab_dispose(obj); return; }
+#endif
     if(last) mfm_free(obj);
 }
 Counter *objc_initWeak(Counter **slot,Counter *obj) {
@@ -140,12 +162,21 @@ void objc_destroyWeak(Counter **slot) {
         *slot=NULL;
         break;
     }
+#ifdef LAB_OBJC_RUNTIME
+    if(lab_class_record(*slot)) *slot=NULL;
+#endif
     CHECK(!*slot);
     lab_unlock(&refs_lock);
 }
 Counter *objc_loadWeakRetained(Counter **slot) {
     lab_lock(&refs_lock);
     Counter *obj=*slot;
+#ifdef LAB_OBJC_RUNTIME
+    if(lab_class_record(obj)) {
+        lab_unlock(&refs_lock);
+        return obj;
+    }
+#endif
     if(obj) {
         CHECK(obj->refs);
         obj->refs++;
@@ -154,3 +185,44 @@ Counter *objc_loadWeakRetained(Counter **slot) {
     lab_unlock(&refs_lock);
     return obj;
 }
+
+#ifdef LAB_OBJC_RUNTIME
+// Remove the previous registration under the same lock used to zero slots.
+// Reassigning a slot must not let the old object's release clear its new value.
+Counter *objc_storeWeak(Counter **slot,Counter *obj) {
+    lab_lock(&refs_lock);
+    for(unsigned i=0;i<16;i++) if(weak_slots[i]==slot) {
+        weak_slots[i]=NULL;
+        break;
+    }
+    register_weak(slot,obj);
+    lab_unlock(&refs_lock);
+    return obj;
+}
+void *objc_autoreleasePoolPush(void) {
+    LabThread *t=pthread_self();
+    CHECK(t->pools.depth<8);
+    unsigned *mark=&t->pools.marks[t->pools.depth++];
+    *mark=t->pools.used;
+    return mark;
+}
+Counter *objc_autorelease(Counter *obj) {
+    if(!obj || lab_class_record(obj)) return obj;
+    LabThread *t=pthread_self();
+    CHECK(t->pools.depth && t->pools.used<32);
+    t->pools.objects[t->pools.used++]=obj;
+    return obj;
+}
+void objc_autoreleasePoolPop(void *token) {
+    LabThread *t=pthread_self();
+    CHECK(t->pools.depth && token==&t->pools.marks[t->pools.depth-1]);
+    unsigned mark=t->pools.marks[t->pools.depth-1];
+    while(t->pools.used>mark) {
+        unsigned i=--t->pools.used;
+        Counter *obj=t->pools.objects[i];
+        t->pools.objects[i]=NULL;
+        objc_release(obj);
+    }
+    t->pools.depth--;
+}
+#endif

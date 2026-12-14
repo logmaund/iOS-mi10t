@@ -7,6 +7,9 @@ typedef struct LabThread {
     TAILQ_ENTRY(LabThread) tl_plist;
 #ifdef LAB_STRINGS
     char error_text[48];
+#ifdef LAB_OBJC_RUNTIME
+    struct { unsigned depth,used,marks[8]; void *objects[32]; } pools;
+#endif
 #endif
     uintptr_t signature;
     uint16_t max_tsd_key;

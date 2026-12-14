@@ -105,3 +105,27 @@ def check_api(name,imports,symbols,calls,api,missing,expected,label):
             cases+=1
     need(cases==expected,'Unexpected number of '+label+' checks')
     print(f'PASS {name} {cases} missing {label} imports, definitions or calls detected')
+
+
+def check_objc_symbols(name,imports,symbols,refs,calls):
+    from frameworks import missing_objc,OBJC_API,OBJC_DATA
+    rejected=0
+    for symbol in sorted(OBJC_API):
+        need(missing_objc(imports,symbols-{symbol},refs,calls)=={symbol},('definition',name,symbol))
+        need(missing_objc(imports,symbols,refs-{symbol},calls)=={symbol},('reference',name,symbol))
+        rejected+=2
+        if symbol not in OBJC_DATA:
+            need(missing_objc(imports,symbols,refs,calls-{symbol})=={symbol},('call',name,symbol))
+            rejected+=1
+    for key,table in imports.items():
+        for i,row in enumerate(table['imports']):
+            if row['symbol'] not in OBJC_API: continue
+            for change in (None,{'weak':True},{'provider':'/wrong/library.dylib'}):
+                rows=table['imports'].copy()
+                if change is None: rows.pop(i)
+                else: rows[i]={**row,**change}
+                bad={**imports,key:{'imports':rows}}
+                need(missing_objc(bad,symbols,refs,calls)=={row['symbol']},(key,name,change,row['symbol']))
+                rejected+=1
+    need(rejected==246,'Unexpected Objective-C check count')
+    print(f'PASS {name} {rejected} Objective-C symbol, reference, call or import defects detected')

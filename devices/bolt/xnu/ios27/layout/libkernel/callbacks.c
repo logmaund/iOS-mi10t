@@ -309,8 +309,10 @@ static int gone(Thread *t) {
 
 int callbacks_intact(void) {
     Thread *t=current();
-#ifdef LAB_SYSTEM
-    const unsigned expected=10;
+#ifdef LAB_OBJC_RUNTIME
+    const unsigned expected=14,typed=10;
+#elif defined(LAB_SYSTEM)
+    const unsigned expected=10,typed=6;
 #elif defined(LAB_STRINGS)
     const unsigned expected=5; // Includes two duplicate strings.
 #else
@@ -318,7 +320,10 @@ int callbacks_intact(void) {
 #endif
 #ifdef APPLE_LIBS
 #ifdef LAB_SYSTEM
-    if(t->small!=9 || t->large!=1 || t->failed!=1 || t->typed!=6) return 0;
+    if(t->small!=expected-1 || t->large!=1 || t->failed!=1 || t->typed!=typed) return 0;
+#ifdef LAB_OBJC_RUNTIME
+    if(t->native.pools.depth || t->native.pools.used) return 0;
+#endif
 #else
     if(t->small!=expected || t->large) return 0;
 #endif
@@ -397,6 +402,11 @@ int run_callbacks(void) {
        main_thread.allocs!=5 || main_thread.typed!=2 || main_thread.failed) fail(244);
     main_thread.accept_type_ids=true;
     run_system_lab();
+#ifdef LAB_OBJC_RUNTIME
+    if(main_thread.allocs!=10 || main_thread.frees!=10 || main_thread.typed!=6) fail(248);
+    extern void run_objc_lab(void);
+    run_objc_lab();
+#endif
 #endif
 #endif
     return callbacks_intact() ? 0 : 217;

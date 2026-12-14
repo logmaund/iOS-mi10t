@@ -155,7 +155,7 @@ def error_table():
             'static const unsigned short error_offsets[]={'+','.join(map(str,offsets))+'};\n')
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -229,7 +229,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
             for unit,flags in [
                 ('main_client.m',['-fobjc-arc','-fno-objc-exceptions','-fno-exceptions',
                                   '-Xclang','-fsmall-block-descriptors']),
-                ('main_helpers.S',[])]:
+                ('main_helpers.S',['-DLAB_OBJC_RUNTIME'] if objc_runtime else [])]:
                 obj=Path(unit).stem+'.o'
                 subprocess.run(['/usr/bin/clang',*common,*flags,'-c',here/'libs'/unit,'-o',obj],
                                cwd=out,check=True)
@@ -277,11 +277,18 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         if syscalls:
             if not strings: raise ValueError('System tests require strings')
             opts.append('-DLAB_SYSTEM')
+        if objc_runtime:
+            if not syscalls: raise ValueError('Objective-C runtime needs system tests')
+            opts.append('-DLAB_OBJC_RUNTIME')
+            subprocess.run(['/usr/bin/clang',*common,'-fno-objc-arc','-fno-objc-exceptions','-fno-exceptions',
+                            '-c',here/'libs/objc_client.m','-o','objc_client.o'],cwd=out,check=True)
+            archive_objects.append('objc_client.o')
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
         if strings: sources.extend([here/'libs/byte_strings.c',here/'libs/byte_strings_lab.c'])
         if syscalls: sources.extend([here/'libs/system_api.c',here/'libs/system_lab.c'])
+        if objc_runtime: sources.extend([here/'libs/objc_runtime.c',here/'libs/objc_lab.c'])
         for unit in sources:
             obj=unit.stem+'.o'
             flags=['-DLAB_MALLOC'] if unit.name=='arena.c' else []
@@ -302,7 +309,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*archive_objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -405,6 +412,15 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
         if syscalls:
             required.add('_run_system_lab')
             members.extend(['system_api.o','system_lab.o'])
+        if objc_runtime:
+            required.update(('_run_objc_lab','_objc_client','_objc_msgSend','_objc_msgSendSuper2'))
+            members.extend(['objc_runtime.o','objc_lab.o','objc_client.o'])
+            client=set(subprocess.check_output([lab/'bin/llvm-nm','-u',out/'objc_client.o'],
+                                               text=True).split())
+            expected={'_objc_msgSend$advance:','_objc_msgSend$total','_objc_autorelease',
+                      '_objc_autoreleasePoolPush','_objc_autoreleasePoolPop'}
+            if client!=expected: raise ValueError(('Objective-C client imports',client^expected))
+            required.update(client|{'_objc_release_x9','_objc_vectors'})
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():
