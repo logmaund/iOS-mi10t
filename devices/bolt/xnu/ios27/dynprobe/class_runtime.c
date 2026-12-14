@@ -21,7 +21,7 @@ typedef struct {
 struct ClassRecord {
     ClassRecord * CLASS_FIELD(0x6ae1) isa;
     ClassRecord * CLASS_FIELD(0xb5ab) parent;
-    uint64_t unused[2];
+    uint64_t cache_address,cache_state;
     const ReadOnly * CLASS_FIELD(0x61f8) ro;
 };
 typedef struct { ClassRecord *receiver,*current; } Super;
@@ -190,8 +190,13 @@ __attribute__((constructor)) static void class_init(void) {
     int error=register_classes(registered,nonlazy_classes);
     if(error) syscall6(SYS_exit,error,0,0,0,0,0);
 }
-__attribute__((visibility("default"))) int run_probe(int (*inspect)(void *,void *)) {
+__attribute__((visibility("default"))) int run_probe(int (*inspect)(void *,void *),
+        ProbeRegister probe,AllocateInstance allocate,const void *cache) {
     if(loaded!=7 || sequence!=312 || !inspect) return 133;
+    if(!probe || allocate!=class_createInstance || cache!=_objc_empty_cache ||
+       cache!=(const void *)base_class->cache_address) return 135;
+    call_register=probe;
+    app_allocator=allocate;
     inspect_objects=inspect;
 #endif
     int result=exercise_classes();

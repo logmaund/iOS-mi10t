@@ -1,0 +1,15 @@
+// Operation number, operation, object register. Keep the app probe and
+// dylib entry points in sync. The host independently checks the import set.
+RR(0, retain, x19)
+RR(1, retain, x20)
+RR(2, retain, x21)
+RR(3, retain, x23)
+RR(4, retain, x25)
+RR(5, release, x8)
+RR(6, release, x19)
+RR(7, release, x20)
+RR(8, release, x21)
+RR(9, release, x22)
+RR(10, release, x23)
+RR(11, release, x24)
+RR(12, release, x25)

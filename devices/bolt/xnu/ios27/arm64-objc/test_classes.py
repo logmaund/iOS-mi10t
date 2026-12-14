@@ -44,7 +44,10 @@ def expected(label):
         else:
             rows.extend(['DYN Child +load','DYN main entered','DYN class and metaclass graph verified',
                          'DYN override super and inheritance',
-                         'DYN two pools three weak slots','DYN live instances agree on class self and ancestry',
+                         'DYN two pools three weak slots',
+                         'DYN 13 register helpers passed on parent child and nil',
+                         'DYN live instances agree on class self and ancestry',
+                         'DYN app superclass and ordinary ownership calls passed',
                          'DYN app changed and restored child ivar'])
             if label=='held': rows.append('DYN strong owner outlives inner pool')
             rows.append('DYN child dealloc')
@@ -71,7 +74,7 @@ def check(text,label):
 
 
 def run(lab):
-    work=lab/'storage-lab/pac-kernel/introspection-arm64'
+    work=lab/'storage-lab/pac-kernel/registers-arm64'
     out=work/'build'
     build(lab,out)
     results=[f'{name} SHA-256 {digest(out/name)}' for name in ['classes','dyld',*[x+'.dylib' for x in BUILDS]]]

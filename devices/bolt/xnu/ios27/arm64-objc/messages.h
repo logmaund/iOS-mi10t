@@ -1,14 +1,17 @@
 // The exported names share prefixes in ld64.lld's export trie.
 // This fixture has one- and two-byte ULEB child offsets and regular
-// leaves with three-byte ULEB addresses. No aliases or re-exports.
+// exports with three-byte ULEB addresses. No aliases or re-exports.
 static unsigned class_export(const byte *start,unsigned size,const char *name) {
     const byte *end=start+size,*p=start;
     while(p<end) {
         unsigned terminal=*p++;
         if(terminal) {
-            if(*name || terminal!=4 || end-p<5 || p[0] || p[4] ||
+            // A terminal may also have children, e.g. _objc_retain_x19
+            // shares an entire exported prefix with _objc_retain.
+            if(terminal!=4 || end-p<5 || p[0] ||
                !(p[1]&128) || !(p[2]&128) || (p[3]&128)) return 0;
-            return (p[1]&127) | ((p[2]&127)<<7) | (p[3]<<14);
+            if(!*name) return (p[1]&127) | ((p[2]&127)<<7) | (p[3]<<14);
+            p+=terminal;
         }
         if(p==end || !*name) return 0;
         unsigned count=*p++,next=0;
@@ -49,10 +52,11 @@ static byte *class_binding(byte *lib,const byte *exports,unsigned size,
     if(!off || off>=4*PAGE) return 0;
     byte **classes=(byte **)(lib+2*PAGE);
     byte *object=0;
-    if(slot==5) object=*(byte **)classes[0]; // NSObject metaclass
-    else if(slot==10) object=classes[1];
-    else if(slot==11) object=classes[2];
-    else if(slot==12) object=classes[0];
+    if(slot==SLOT_CACHE) object=((byte **)classes[0])[2];
+    else if(slot==SLOT_META) object=*(byte **)classes[0]; // NSObject metaclass
+    else if(slot==SLOT_ROOT) object=classes[1];
+    else if(slot==SLOT_CHILD) object=classes[2];
+    else if(slot==SLOT_BASE) object=classes[0];
     else return off>=PAGE && off<2*PAGE && !(off&3) ? lib+off : 0;
     return lib+off==object ? object : 0;
 }

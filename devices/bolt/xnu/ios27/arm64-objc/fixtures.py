@@ -6,15 +6,34 @@ here=Path(__file__).resolve().parent
 dyn=here.parent/'dynprobe'
 usb=here.parents[1]/'usb-log'
 LIB='/usr/lib/libClasses.dylib'
-IMPORTS=('_objc_msgSend','_objc_opt_class','_objc_opt_self','_object_getClass',
-         '_class_getSuperclass','_OBJC_METACLASS_$_NSObject','_class_isMetaClass',
-         '_class_getName','_objc_getClass','_run_probe','_OBJC_CLASS_$_BoltRoot',
-         '_OBJC_CLASS_$_BoltChild','_OBJC_CLASS_$_NSObject')
+RETAIN=(19,20,21,23,25)
+RELEASE=(8,19,20,21,22,23,24,25)
+HELPERS=tuple(f'_objc_retain_x{r}' for r in RETAIN)+tuple(f'_objc_release_x{r}' for r in RELEASE)
+IMPORTS=('_objc_msgSend','__objc_empty_cache','_class_createInstance','_objc_opt_class',
+         '_objc_opt_self','_object_getClass','_class_getSuperclass','_OBJC_METACLASS_$_NSObject',
+         '_class_isMetaClass','_class_getName','_objc_getClass','_objc_release',
+         '_objc_retain','_objc_msgSendSuper2',*reversed(HELPERS),'_run_probe',
+         '_OBJC_CLASS_$_BoltRoot','_OBJC_CLASS_$_BoltChild','_OBJC_CLASS_$_NSObject')
 SELECTORS={b'probe:',b'bias:',b'class',b'self',b'isKindOfClass:'}
 BUILDS={'base':(2,0,0),'changed':(4,0,0),'held':(2,3,0),'early':(2,4,0),'badload':(2,0,1)}
 
 def need(ok,message):
     if not ok: raise ValueError(message)
+
+
+def check_helper_code(data,symbols):
+    # Verify the linked ARM64 code against the register in each symbol's
+    # name independently of registers.def, which also generates the caller.
+    for name in HELPERS:
+        operation,register=name.rsplit('_x',1)
+        pos=symbols[name]
+        need(16384<=pos<=32768-8 and not pos%4,'Helper address '+name)
+        move,branch=struct.unpack_from('<II',data,pos)
+        # MOV x0,xN (ORR x0,xzr,xN), then an unconditional tail branch.
+        need(move==(0xaa0003e0 | (int(register)<<16)),'Object register '+name)
+        distance=symbols[operation]-(pos+4)
+        need(distance%4==0 and branch==(0x14000000 | ((distance//4)&0x3ffffff)),
+             'Ownership target '+name)
 
 
 def inspect(path,tools):
@@ -82,7 +101,9 @@ def inspect(path,tools):
         need(method in listing,method)
     need(sections[b'__objc_selrefs']==(0xc310,96) and
          all(off in records for off in range(0xc310,0xc370,8)), 'Library selector table')
-    need(set(exports(path))==set(IMPORTS),'Exports')
+    symbols=exports(path)
+    need(set(symbols)==set(IMPORTS),'Exports')
+    check_helper_code(data,symbols)
     return info,sites
 
 
@@ -94,9 +115,9 @@ def exports(path):
 def inspect_client(path,tools):
     listing=subprocess.check_output(['/usr/bin/dyld_info','-segments','-fixups',path],text=True)
     fixes=re.findall(r'__DATA\s+(\w+)\s+(0x\w+)\s+(bind|rebase)\s+(\S+)',listing)
-    need([row[0] for row in fixes]==['__got']*9+['__data']+['__objc_classrefs']*3+['__objc_selrefs']*5
-         and [int(row[1],16) for row in fixes]==list(range(0x100008000,0x100008090,8)),
-         'Eighteen adjacent application fixups')
+    need([row[0] for row in fixes]==['__got']*27+['__data']+['__objc_classrefs']*3+['__objc_selrefs']*5
+         and [int(row[1],16) for row in fixes]==list(range(0x100008000,0x100008120,8)),
+         '36 adjacent application fixups')
     need([row[2:] for row in fixes[:len(IMPORTS)]]==[('bind','libClasses/'+name) for name in IMPORTS],
          'Expected runtime functions, classes and root metaclass')
     data=path.read_bytes()
@@ -106,9 +127,11 @@ def inspect_client(path,tools):
         need(kind=='rebase' and 16384<=off<32768,'Application selector')
         names.append(data[off:data.index(b'\0',off,32768)])
     need(set(names)==SELECTORS,'Application selector names')
-    stub=re.search(r'(0x\w+)\s+__stubs\s+96\b',listing)
+    stub=re.search(r'(0x\w+)\s+__stubs\s+288\b',listing)
     code=subprocess.check_output([tools/'llvm-objdump','--macho','-d',path],text=True)
     need(stub and len(re.findall(r'\bbl\s+'+stub[1].lower()+r'\b',code))==28,'Compiler message sends')
+    calls=re.findall(r'\bbl\s+0x\w+\s+; symbol stub for: (_objc_(?:retain|release)_x\d+)',code)
+    need(tuple(calls)==HELPERS,'Expected one call through every helper stub in order')
     headers=subprocess.check_output([tools/'llvm-objdump','--macho','--private-headers',path],text=True)
     chain=re.findall(r'cmd LC_DYLD_CHAINED_FIXUPS\s+cmdsize 16\s+dataoff 49152\s+datasize (\d+)',headers)
     need(len(chain)==1,'Chained application imports')
@@ -126,14 +149,17 @@ def build(lab,out):
     classic=[*ld,'-no_fixup_chains']
     flags=['-DBOLT_CLASS_LIBRARY','-DOBJECT_TEST','-DPOOL_TEST']
     cc(dyn/'pools.m','pools.o',*flags,'-fvisibility=hidden','-O0','-fobjc-arc','-fno-objc-exceptions','-fno-exceptions')
-    cc(dyn/'class_runtime.c','runtime.o',*flags,'-fvisibility=hidden','-Oz')
+    # The export list below controls visibility for the runtime and helpers.
+    cc(dyn/'class_runtime.c','runtime.o',*flags,'-Oz')
+    cc(here/'helpers.S','helpers.o')
+    cc(here/'register_client.S','register_client.o')
     (out/'exports').write_text('\n'.join(IMPORTS)+'\n')
     files=[]
     layouts=[]
     for name,(extra,mode,bad) in BUILDS.items():
         path=out/(name+'.dylib')
         cc(dyn/'classes.m','classes.o',*flags,f'-DEXTRA={extra}',f'-DTEST_MODE={mode}',f'-DBAD_LOAD={bad}')
-        call(*classic,'-dylib','-install_name',LIB,'classes.o','pools.o','runtime.o','-exported_symbols_list','exports','-o',path)
+        call(*classic,'-dylib','-install_name',LIB,'classes.o','pools.o','runtime.o','helpers.o','-exported_symbols_list','exports','-o',path)
         layouts.append(inspect(path,tools))
         data=path.read_bytes()
         files.append((len(data),zlib.crc32(data)))
@@ -149,9 +175,13 @@ def build(lab,out):
              f'#define CLASS_POINTERS {len(sites)}u',f'#define CLASS_SITE_HASH {checksum}u']
     header += [f'#define APP_BINDS {len(IMPORTS)}u',f'#define APP_SELECTORS {len(SELECTORS)}u',
                '#define APP_NAMES { '+', '.join(f'"{name}"' for name in IMPORTS)+' }']
+    for key,import_name in [('CACHE','__objc_empty_cache'),('META','_OBJC_METACLASS_$_NSObject'),
+                            ('BASE','_OBJC_CLASS_$_NSObject'),('ROOT','_OBJC_CLASS_$_BoltRoot'),
+                            ('CHILD','_OBJC_CLASS_$_BoltChild')]:
+        header.append(f'#define SLOT_{key} {IMPORTS.index(import_name)}u')
     (out/'class_layout.h').write_text('\n'.join(header)+'\n')
     cc(here/'client.m','client.o',*flags)
-    call(*ld,'-fixup_chains','-no_data_const','-o','classes','client.o','base.dylib')
+    call(*ld,'-fixup_chains','-no_data_const','-o','classes','client.o','register_client.o','base.dylib')
     inspect_client(out/'classes',tools)
     cc(usb/'multi/linker.c','linker.o','-DBOLT_CLASS_LIBRARY','-I',here,'-I',out)
     call(*classic,'-pagezero_size','0','-headerpad','400','-e','_start','linker.o','-o','linker.lld')

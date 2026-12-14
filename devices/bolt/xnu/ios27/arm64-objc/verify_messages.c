@@ -1,4 +1,4 @@
-// Host verification of the guest's 18-slot binding operation. Operates
+// Host verification of the guest's 36-slot binding operation. Operates
 // entirely on heap copies of the project fixtures and never calls their code.
 #include <stdint.h>
 #include <stdio.h>
@@ -59,8 +59,8 @@ int main(int argc,char **argv) {
             case 5: slots[APP_SLOTS-1]=slots[APP_BINDS]&0xfffffffffULL; break; // duplicate selector
             case 6: bytes=SYMBOLS+(fix[20+APP_BINDS-1]>>9)+1; break;             // truncated final name
             case 7: extent=3; break;            // truncated export trie
-            case 8: slots[5]=slots[12]; break;  // class instead of metaclass
-            case 9: slots[10]=slots[11]; break; // child in parent slot
+            case 8: slots[SLOT_META]=slots[SLOT_BASE]; break;  // class instead of metaclass
+            case 9: slots[SLOT_ROOT]=slots[SLOT_CHILD]; break; // child in parent slot
         }
         byte before[8*APP_SLOTS];
         memcpy(before,slots,sizeof(before));

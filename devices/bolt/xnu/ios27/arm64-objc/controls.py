@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import sys
 from test_classes import BUILDS, CODES, CPUS, OLD, LIBS, check, digest, need
-from fixtures import IMPORTS, here, inspect, inspect_client, exports
+from fixtures import HELPERS, IMPORTS, check_helper_code, here, inspect, inspect_client, exports
 
 
 def compare_names(lab,library):
@@ -12,16 +12,30 @@ def compare_names(lab,library):
     report=json.loads((lab/'storage-lab/userspace/audit.json').read_text())
     providers={'/usr/lib/libobjc.A.dylib','/usr/lib/objc/libobjcMsgSend.dylib'}
     wanted={row['symbol'] for row in report['imports'] if row['provider'] in providers}
-    listing=subprocess.check_output([lab/'bin/llvm-nm',library],text=True)
-    defined={line.split()[-1] for line in listing.splitlines() if len(line.split())==3}
-    common=defined & wanted
     need(len(wanted)==23 and report['startup']['classes']==70,'Revisit iOS startup inventory')
-    need(common=={'_class_createInstance','_objc_retain','_objc_release',
-                  '_objc_msgSendSuper2','__objc_empty_cache','_object_getClass',
-                  '_OBJC_CLASS_$_NSObject','_OBJC_METACLASS_$_NSObject',
-                  '_objc_opt_self','_objc_opt_class'},'Check changed project symbol inventory')
-    print('Local symbol names shared with the inventory:',', '.join(sorted(common)))
-    print('Names absent from this fixture:',', '.join(sorted(wanted-defined)))
+    need({n for n in wanted if re.fullmatch(r'_objc_(retain|release)_x[0-9]+',n)}==set(HELPERS),
+         'Register helpers differ from the local inventory')
+    need(wanted<=set(IMPORTS) and wanted<=set(exports(library)),'Missing Objective-C imports or exports')
+    print('PASS 23 Objective-C names imported and exported, including all 13 register helpers')
+
+
+def check_registers(library):
+    # A caller and a callee generated from the same list could agree on a
+    # typo. Exercise the independent code checker on in-memory copies.
+    symbols=exports(library)
+    original=library.read_bytes()
+    check_helper_code(original,symbols)
+    for name in HELPERS:
+        for byte in (2,4):  # change register or branch destination
+            changed=bytearray(original)
+            changed[symbols[name]+byte]^=1
+            try:
+                check_helper_code(changed,symbols)
+            except ValueError as error:
+                need(name in str(error),'Unexpected helper check failure')
+            else:
+                raise AssertionError((name,byte))
+    print('PASS all 13 linked register moves and ownership targets, 26 altered helpers rejected')
 
 
 def check_rebases(lab,out):
@@ -60,17 +74,18 @@ def check_messages(lab,out):
                 expected+=matches
             actual=subprocess.check_output([tool,app,path,str(length)],text=True)
             need(list(map(int,actual.splitlines()))==expected,'App and library disagree on binding')
-    print('PASS 13 imports and five shared selectors in five libraries, 50 invalid bindings rejected')
+    print('PASS 31 imports and five shared selectors in five libraries, 50 invalid bindings rejected')
 
 
 def controls(lab):
-    work=lab/'storage-lab/pac-kernel/introspection-arm64'
+    work=lab/'storage-lab/pac-kernel/registers-arm64'
     out=work/'build'
     archive=lab/'known-good/usb-log-test11/payload'
     lines=(work/'summary.log').read_text().splitlines()
     for path in [out/'classes',out/'dyld',*[out/(k+'.dylib') for k in BUILDS]]:
         need(f'{path.name} SHA-256 {digest(path)}' in lines,'File changed')
     compare_names(lab,out/'base.dylib')
+    check_registers(out/'base.dylib')
     check_rebases(lab,out)
     check_messages(lab,out)
     need(len({digest(out/(label+'.dylib')) for label in BUILDS})==len(BUILDS),'Library substitution')

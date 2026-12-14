@@ -49,6 +49,9 @@ void *objc_autorelease(void *object) {
 void defer_release(void *object) {
     objc_autorelease(objc_retain(object));
 }
+#ifdef BOLT_CLASS_LIBRARY
+#include "../arm64-objc/ownership.h"
+#endif
 void objc_autoreleasePoolPop(void *token) {
     if(!depth || token!=marks+depth-1) { invalid++; return; }
     unsigned stop=marks[--depth];
@@ -56,7 +59,14 @@ void objc_autoreleasePoolPop(void *token) {
     while(queued>stop) {
         void *object=pending[--queued];
         pending[queued]=0;
+#ifdef BOLT_CLASS_LIBRARY
+        // x8 releases the child, x25 the parent. In held mode the child
+        // has another strong owner until after the inner pool drains.
+        unsigned op=object==owners[1].object ? release_x8 : release_x25;
+        if(!call_register(op,object,0)) invalid++;
+#else
         objc_release(object);
+#endif
     }
 }
 
@@ -96,7 +106,7 @@ int pool_checkpoint(unsigned next) {
            cleared || freed || reads!=3) return 0;
         STEP("two pools three weak slots");
 #ifdef BOLT_CLASS_LIBRARY
-        if(!inspect_objects(owners[0].object,owners[1].object)) return 0;
+        if(!check_ownership() || !inspect_objects(owners[0].object,owners[1].object)) return 0;
 #endif
     } else if(stage==2) {
         if(depth!=1 || queued!=1 || owners[0].refs!=1 || owners[1].refs!=held ||

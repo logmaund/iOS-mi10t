@@ -1,6 +1,10 @@
-// ARC client for the two-class test. The C helper schedules one extra owner
+// ARC client for two live instances. The C helper schedules one extra owner
 // for release by the innermost pool. All local lifetime operations use ARC.
 #include "classes.h"
+#ifdef BOLT_CLASS_LIBRARY
+// Use the allocation entry bound by the executable.
+#define class_createInstance allocate_from_app
+#endif
 extern id class_createInstance(Class cls,unsigned long extra) __attribute__((ns_returns_retained));
 extern int test_mode(void);
 extern void defer_release(void *object);

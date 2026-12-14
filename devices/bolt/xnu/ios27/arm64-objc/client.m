@@ -11,8 +11,17 @@ extern Class objc_opt_class(id);
 extern id objc_opt_self(id);
 extern char base_meta __asm__("_OBJC_METACLASS_$_NSObject");
 static int check_graph(void);
-extern int run_probe(int (*inspect)(void *,void *));
-static int (*volatile run)(int (*)(void *,void *))=run_probe;
+typedef int (*ProbeRegister)(unsigned,void *,void *);
+typedef void *(*AllocateInstance)(Class,unsigned long);
+typedef struct { void *receiver; Class current; } Super;
+extern unsigned long empty_cache[] __asm__("__objc_empty_cache");
+extern void *allocate_instance(Class,unsigned long) __asm__("_class_createInstance");
+extern void *retain_instance(void *) __asm__("_objc_retain");
+extern void release_instance(void *) __asm__("_objc_release");
+extern int super_probe(const Super *,SEL,int) __asm__("_objc_msgSendSuper2");
+extern int probe_register(unsigned,void *,void *);
+extern int run_probe(int (*)(void *,void *),ProbeRegister,AllocateInstance,const void *);
+static __typeof__(run_probe) *volatile run=run_probe;
 static int inspect(void *a,void *b);
 static int observed;
 
@@ -28,7 +37,7 @@ static inline __attribute__((always_inline)) int app_report(const char *s,unsign
 int main(void) {
     if(!REPORT("main entered")) return 137;
     if(!check_graph() || !REPORT("class and metaclass graph verified")) return 140;
-    int value=run(inspect);
+    int value=run(inspect,probe_register,allocate_instance,empty_cache);
     if(value!=5 && value!=7) return value;
     if([BoltRoot probe:2]!=3 || [BoltChild bias:3]!=5) return 138;
     int from_class=[BoltChild probe:2];
@@ -74,6 +83,10 @@ static int inspect(void *a,void *b) {
     if([inner class]!=child || ![inner isKindOfClass:root] || ![inner isKindOfClass:child] ||
        ![inner isKindOfClass:[NSObject class]] || [inner isKindOfClass:0] ||
        !REPORT("live instances agree on class self and ancestry")) return 0;
+    Super context={b,child};
+    if(super_probe(&context,@selector(probe:),2)!=5 || retain_instance(b)!=b) return 0;
+    release_instance(b);
+    if(!REPORT("app superclass and ordinary ownership calls passed")) return 0;
     observed=[inner probe:0];
     if([inner bias:4]!=7 || [inner probe:0]!=observed+4 || [inner bias:-4]!=3) return 0;
     return (observed==5 || observed==7) && REPORT("app changed and restored child ivar");
