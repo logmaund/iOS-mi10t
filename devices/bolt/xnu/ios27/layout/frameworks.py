@@ -61,15 +61,38 @@ STRING_EXTRA={'CoreFoundation':{'_memset','_strncpy','_strstr'},'libxpc':{'_strc
 STRING_API=set().union(*STRING_SHARED.values(),*STRING_EXTRA.values())
 
 
-def missing_strings(imports,symbols,calls):
-    missing=STRING_API-(symbols & calls)
-    for image,extra in STRING_EXTRA.items():
-        for provider,required in STRING_SHARED.items():
-            expected=required | extra if provider==PLATFORM else required
+KERNEL='/usr/lib/system/libsystem_kernel.dylib'
+MALLOC='/usr/lib/system/libsystem_malloc.dylib'
+SYSTEM_SHARED={
+    PLATFORM:{'_os_unfair_'+suffix for suffix in (
+        'lock_assert_owner','lock_lock','lock_lock_with_options','lock_unlock',
+        'recursive_lock_lock_with_options','recursive_lock_unlock')},
+    MALLOC:{'_free','_malloc_size','_malloc_type_calloc','_malloc_type_malloc','_malloc_type_realloc'},
+    KERNEL:{'_access','_close','_fcntl','_fstat','_fstatat','_open','_read','_stat'}}
+SYSTEM_EXTRA={'CoreFoundation':{
+    PLATFORM:{'_os_unfair_lock_trylock','_os_unfair_lock_assert_not_owner'},
+    MALLOC:{'_malloc','_realloc'},KERNEL:{'_openat'}},'libxpc':{}}
+SYSTEM_API=set().union(*SYSTEM_SHARED.values(),*SYSTEM_EXTRA['CoreFoundation'].values())
+
+
+def missing_api(imports,symbols,calls,api,shared,extras):
+    missing=api-(symbols & calls)
+    for image,extra in extras.items():
+        for provider,required in shared.items():
+            expected=required | extra.get(provider,set())
             actual={row['symbol'] for row in imports[image]['imports']
                     if row['provider']==provider and not row['weak']}
             missing |= expected-actual
     return missing
+
+
+def missing_strings(imports,symbols,calls):
+    return missing_api(imports,symbols,calls,STRING_API,STRING_SHARED,
+                       {image:{PLATFORM:names} for image,names in STRING_EXTRA.items()})
+
+
+def missing_system(imports,symbols,calls):
+    return missing_api(imports,symbols,calls,SYSTEM_API,SYSTEM_SHARED,SYSTEM_EXTRA)
 
 
 QUEUE_TYPES={'__dispatch_source_type_mach_recv','__dispatch_source_type_timer'}
@@ -170,6 +193,17 @@ def compare(lab,work,report,matrix,*,check_objects=None):
                 if check_objects:
                     from framework_controls import check_string_symbols
                     check_string_symbols(name,report['frameworks'],symbols,branches)
+                if report.get('syscalls'):
+                    # A preexisting call in an unrelated fixture cannot stand in
+                    # for a reference from the guest system checks themselves.
+                    refs=subprocess.check_output([lab/'bin/llvm-nm','-u',binary.parent/'system_lab.o'],
+                                                 text=True)
+                    exercised=branches & {line.split()[-1] for line in refs.splitlines() if line.strip()}
+                    missing=missing_system(report['frameworks'],symbols,exercised)
+                    need(not missing,('Missing system imports, definitions or calls',name,sorted(missing)))
+                    if check_objects:
+                        from framework_controls import check_system_symbols
+                        check_system_symbols(name,report['frameworks'],symbols,exercised)
             need(api<=calls,('Missing Mach call sites',name,sorted(api-calls)))
             if report.get('queues'):
                 strong={r['symbol'] for r in report['frameworks']['libxpc']['imports']

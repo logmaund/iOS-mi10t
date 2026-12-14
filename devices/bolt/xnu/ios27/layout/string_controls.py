@@ -25,6 +25,9 @@ def write_shared_report(work,report):
     from frameworks import STRING_SHARED,need
     images=('CoreFoundation','libxpc')
     expected={(lib,symbol) for lib,names in STRING_SHARED.items() for symbol in names}
+    if report.get('syscalls'):
+        from frameworks import SYSTEM_SHARED
+        expected.update((lib,symbol) for lib,names in SYSTEM_SHARED.items() for symbol in names)
     results=[]
     for case,inventory in report['interpreter_names'].items():
         def required(image):
@@ -33,7 +36,7 @@ def write_shared_report(work,report):
         common=required(images[0]) & required(images[1])
         matched=set(inventory[images[0]]['matches']) & set(inventory[images[1]]['matches'])
         missing={(lib,name) for lib,name in common if name not in matched}
-        need(expected<=common and not expected & missing,('Shared byte/string imports',case))
+        need(expected<=common and not expected & missing,('Shared runtime imports',case))
         results.append(missing)
     need(len(results)==2 and results[0]==results[1],'Shared import mismatch between architectures')
     with (work/'shared-missing-imports.tsv').open('w',newline='') as f:

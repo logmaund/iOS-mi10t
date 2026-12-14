@@ -155,7 +155,7 @@ def error_table():
             'static const unsigned short error_offsets[]={'+','.join(map(str,offsets))+'};\n')
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -174,8 +174,19 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         # Only link the ten required Apple wrappers. The rest of this translation
         # unit expects libplatform and voucher tables outside this bootstrap.
         clang=lab/'bin/clang'
+        wrapper_src=src/'wrappers/_libc_funcptr.c'
+        if syscalls:
+            # Only change visibility of these five pinned wrapper definitions.
+            text=wrapper_src.read_text()
+            for func in ('malloc','free','realloc','malloc_type_malloc','malloc_type_realloc'):
+                decl='void' if func=='free' else 'void *'
+                header=f'__attribute__((visibility("hidden")))\n{decl}\n{func}('
+                if text.count(header)!=1: raise ValueError('Unexpected declaration '+func)
+                text=text.replace(header,header.replace('"hidden"','"default"'))
+            wrapper_src=out/'public_alloc.c'
+            wrapper_src.write_text(text)
         subprocess.run([clang,*opts,'-I',src/'wrappers/string','-D_FORTIFY_SOURCE=0',
-                        '-emit-llvm','-c',src/'wrappers/_libc_funcptr.c','-o','wrappers.bc'],cwd=out,check=True)
+                        '-emit-llvm','-c',wrapper_src,'-o','wrappers.bc'],cwd=out,check=True)
         subprocess.run([lab/'bin/llvm-extract',*('--func='+f for f in WRAPPERS),
                         'wrappers.bc','-o','selected.bc'],cwd=out,check=True)
         subprocess.run([clang,*target,'-c','selected.bc','-o','selected.o'],cwd=out,check=True)
@@ -263,10 +274,14 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
             if not registry: raise ValueError('String tests require the cumulative registry suite')
             (out/'darwin_errors.inc').write_text(error_table())
             opts.extend(['-DLAB_STRINGS','-I',str(out)])
+        if syscalls:
+            if not strings: raise ValueError('System tests require strings')
+            opts.append('-DLAB_SYSTEM')
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
         if strings: sources.extend([here/'libs/byte_strings.c',here/'libs/byte_strings_lab.c'])
+        if syscalls: sources.extend([here/'libs/system_api.c',here/'libs/system_lab.c'])
         for unit in sources:
             obj=unit.stem+'.o'
             flags=['-DLAB_MALLOC'] if unit.name=='arena.c' else []
@@ -287,7 +302,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*archive_objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -387,6 +402,9 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
             members.extend(['byte_strings.o','byte_strings_lab.o'])
             if (out/'darwin_errors.inc').read_text()!=error_table():
                 raise ValueError('Darwin error table mismatch')
+        if syscalls:
+            required.add('_run_system_lab')
+            members.extend(['system_api.o','system_lab.o'])
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():

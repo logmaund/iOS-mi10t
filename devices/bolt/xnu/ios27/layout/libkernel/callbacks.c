@@ -34,9 +34,15 @@ typedef struct {
     int error;
     unsigned ready,done,retire,cleared,typed,allocs,frees,failed;
     unsigned char *payload;
+#ifdef LAB_SYSTEM
+    bool accept_type_ids;
+#endif
 } Thread;
 #ifdef LAB_STRINGS
 #include "libs/byte_strings.h"
+#ifdef LAB_SYSTEM
+#include "libs/system_lab.h"
+#endif
 int *__error(void) { return _os_tsd_get_direct(__TSD_ERRNO); }
 char *lab_error_buffer(void) { return pthread_self()->error_text; }
 extern void run_byte_strings(void);
@@ -68,6 +74,11 @@ static void install(Thread *t) {
     if(t->id<=0) fail(191);
     slots(t)[__TSD_THREAD_SELF]=t;
     slots(t)[__TSD_ERRNO]=&t->error;
+#ifdef LAB_SYSTEM
+    if(t==&main_thread) t->port=trap8(-27,0,0,0,0,0,0,0,0);
+    if(!MACH_PORT_VALID(t->port)) fail(243);
+    slots(t)[__TSD_MACH_THREAD_SELF]=(void *)(uintptr_t)t->port;
+#endif
     // ARM64 _thread_set_tsd_base, as in libsyscall/custom/custom.s.
     trap8(0x80000000,(long)slots(t),0,0,2,0,0,0,0);
 #ifdef APPLE_LIBS
@@ -132,23 +143,39 @@ static void release(void *ptr) {
     current()->frees++;
 }
 
+static inline size_t allocation_size(void *ptr) {
+#ifdef APPLE_LIBS
+    if(mfm_claimed_address(ptr)) return mfm_alloc_size(ptr);
+#endif
+    return ((Block *)ptr-1)->size;
+}
+
+#ifdef LAB_SYSTEM
+size_t malloc_size(const void *ptr) {
+    return ptr?allocation_size((void *)ptr):0;
+}
+#endif
+
 static void *resize(void *ptr,size_t size) {
     unsigned char *next=allocate(size);
     if(!next || !ptr) return next;
-    size_t previous;
-#ifdef APPLE_LIBS
-    if(mfm_claimed_address(ptr)) previous=mfm_alloc_size(ptr);
-    else
-#endif
-    previous=((Block *)ptr-1)->size;
+    size_t previous=allocation_size(ptr);
     for(size_t i=0;i<size && i<previous;i++) next[i]=((unsigned char *)ptr)[i];
     release(ptr);
     return next;
 }
 
 static void type_check(malloc_type_id_t type) {
+#ifdef LAB_SYSTEM
+    // The initial callback probe checks its exact tag. Subsequent clients
+    // may supply arbitrary type IDs, which this bounded arena does not bin.
+    Thread *t=current();
+    if(!t->accept_type_ids && type!=tag) fail(195);
+    t->typed++;
+#else
     if(type!=tag) fail(195);
     current()->typed++;
+#endif
 }
 static void *typed_alloc(size_t n,malloc_type_id_t type) {
     type_check(type);
@@ -219,6 +246,9 @@ __attribute__((noreturn)) static void worker(long memory,long port,long fn,Threa
        strcmp(error_message,t==workers?"Unknown error: -7":"Unknown error: -9")) fail(241);
     t->error=0;
 #endif
+#ifdef LAB_SYSTEM
+    system_worker(t==workers?0:1);
+#endif
 
 #ifdef APPLE_LIBS
     if(!keys_live(t) || !mfm_claimed_address(t->payload)) fail(230);
@@ -279,17 +309,27 @@ static int gone(Thread *t) {
 
 int callbacks_intact(void) {
     Thread *t=current();
-#ifdef LAB_STRINGS
-    const unsigned expected=5; // Two extra allocation/free pairs for the duplicates.
+#ifdef LAB_SYSTEM
+    const unsigned expected=10;
+#elif defined(LAB_STRINGS)
+    const unsigned expected=5; // Includes two duplicate strings.
 #else
     const unsigned expected=3;
 #endif
 #ifdef APPLE_LIBS
-    if(t->small!=expected || t->large || t->passes || !arena_last_value(t->owned) || !keys_live(t))
+#ifdef LAB_SYSTEM
+    if(t->small!=9 || t->large!=1 || t->failed!=1 || t->typed!=6) return 0;
+#else
+    if(t->small!=expected || t->large) return 0;
+#endif
+    if(t->passes || !arena_last_value(t->owned) || !keys_live(t))
         return 0;
 #endif
     return t==&main_thread && _libkernel_functions==&services && t->error==57 &&
-        !t->failed && t->allocs==expected && t->frees==expected && t->typed==2;
+#ifndef LAB_SYSTEM
+        !t->failed && t->typed==2 &&
+#endif
+        t->allocs==expected && t->frees==expected;
 }
 
 int run_callbacks(void) {
@@ -325,7 +365,13 @@ int run_callbacks(void) {
     if(pthread_key_delete(temporary) || pthread_key_create(&recycled,NULL) ||
        recycled!=temporary || !keys_live(&main_thread)) return 235;
 #endif
+#ifdef LAB_SYSTEM
+    system_begin();
+#endif
     publish(&start,1);
+#ifdef LAB_SYSTEM
+    system_release();
+#endif
     // Finish all guest allocations before checking either former stack range.
     if(!await_phase(&workers[0].done,1) || !await_phase(&workers[1].done,1)) return 220;
     for(unsigned i=0;i<2;i++) publish(&workers[i].retire,1);
@@ -346,6 +392,12 @@ int run_callbacks(void) {
 #ifdef LAB_STRINGS
     if(main_thread.allocs!=3 || main_thread.frees!=3 || main_thread.error!=57) fail(242);
     run_byte_strings();
+#ifdef LAB_SYSTEM
+    if(main_thread.small!=5 || main_thread.large || main_thread.frees!=5 ||
+       main_thread.allocs!=5 || main_thread.typed!=2 || main_thread.failed) fail(244);
+    main_thread.accept_type_ids=true;
+    run_system_lab();
+#endif
 #endif
     return callbacks_intact() ? 0 : 217;
 }
@@ -353,7 +405,15 @@ int run_callbacks(void) {
 #ifdef APPLE_LIBS
 // The main thread keeps its key through constructors, suspension and the client.
 int finish_libraries(void) {
-    return drain(&main_thread) && !pthread_key_delete(stable) &&
-           !pthread_key_delete(recycled) && arena_empty();
+#ifdef LAB_SYSTEM
+    if((uintptr_t)slots(&main_thread)[__TSD_MACH_THREAD_SELF]!=main_thread.port) return 0;
+#endif
+    int clean=drain(&main_thread) && !pthread_key_delete(stable) &&
+              !pthread_key_delete(recycled) && arena_empty();
+#ifdef LAB_SYSTEM
+    slots(&main_thread)[__TSD_MACH_THREAD_SELF]=NULL;
+    if(trap8(-18,mach_task_self(),main_thread.port,0,0,0,0,0,0)) return 0;
+#endif
+    return clean;
 }
 #endif

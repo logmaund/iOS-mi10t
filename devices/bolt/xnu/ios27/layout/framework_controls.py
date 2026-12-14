@@ -71,16 +71,37 @@ def check_tables():
 
 def check_string_symbols(name,imports,symbols,calls):
     from frameworks import STRING_API,missing_strings
+    check_api(name,imports,symbols,calls,STRING_API,missing_strings,96,'string')
+
+
+def check_system_symbols(name,imports,symbols,calls):
+    from frameworks import SYSTEM_API,missing_system
+    check_api(name,imports,symbols,calls,SYSTEM_API,missing_system,91,'system')
+    rejected=0
+    for key,table in imports.items():
+        for i,row in enumerate(table['imports']):
+            if row['symbol'] not in SYSTEM_API: continue
+            for change in ({'weak':True},{'provider':'/wrong/library.dylib'}):
+                rows=table['imports'].copy()
+                rows[i]={**row,**change}
+                bad={**imports,key:{'imports':rows}}
+                need(missing_system(bad,symbols,calls)=={row['symbol']},(name,key,change,row['symbol']))
+                rejected+=1
+    need(rejected==86,'Unexpected system import metadata count')
+    print(f'PASS {name} {rejected} weak or wrong-provider system imports rejected')
+
+
+def check_api(name,imports,symbols,calls,api,missing,expected,label):
     cases=0
-    for symbol in sorted(STRING_API):
-        need(missing_strings(imports,symbols-{symbol},calls)=={symbol},('definition',name,symbol))
-        need(missing_strings(imports,symbols,calls-{symbol})=={symbol},('branch',name,symbol))
+    for symbol in sorted(api):
+        need(missing(imports,symbols-{symbol},calls)=={symbol},('definition',name,symbol))
+        need(missing(imports,symbols,calls-{symbol})=={symbol},('branch',name,symbol))
         cases+=2
         for key,table in imports.items():
             rows=[row for row in table['imports'] if row['symbol']!=symbol]
             if len(rows)==len(table['imports']): continue
             change={**imports,key:{'imports':rows}}
-            need(missing_strings(change,symbols,calls)=={symbol},('import',key,name,symbol))
+            need(missing(change,symbols,calls)=={symbol},('import',key,name,symbol))
             cases+=1
-    need(cases==96,'Unexpected number of memory and string checks')
-    print(f'PASS {name} {cases} missing string imports, definitions or calls detected')
+    need(cases==expected,'Unexpected number of '+label+' checks')
+    print(f'PASS {name} {cases} missing {label} imports, definitions or calls detected')

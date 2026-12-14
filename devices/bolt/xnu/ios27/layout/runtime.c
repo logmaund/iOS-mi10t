@@ -159,6 +159,11 @@ int layout_begin(void) {
     say("LIBKERNEL strings 16640 overlap cases, unsigned bytes and guarded page edges\n");
     say("LIBKERNEL strings bounded copies, search, tokens and two independent duplicates\n");
     say("LIBKERNEL strings LP64 conversions, overflow end pointers and thread-local errors\n");
+#ifdef LAB_SYSTEM
+    say("LIBKERNEL system two contending workers, owner checks and recursive release\n");
+    say("LIBKERNEL system typed allocation, zero fill, resize preservation and overflow\n");
+    say("LIBKERNEL system launchd metadata, shared descriptor offset and error paths\n");
+#endif
 #endif
 #endif
 #endif
