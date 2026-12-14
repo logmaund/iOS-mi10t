@@ -1,10 +1,11 @@
 """Small, synthetic Mach-O tables for host parser controls."""
 from struct import pack_into
 from frameworks import (undefined,need,missing_objects,XPC_OBJECT_CALLS,
-                        XPC_OBJECT_TYPES,XPC_LOCAL_TYPES,XPC_TRANSFER_CALLS,XPC_TRANSFER_GLOBALS)
+                        XPC_OBJECT_TYPES,XPC_LOCAL_TYPES,XPC_TRANSFER_CALLS,XPC_TRANSFER_GLOBALS,
+                        BOOTSTRAP_CALLS)
 
 
-def check_object_symbols(name,strong,symbols,calls,transfer):
+def check_object_symbols(name,strong,symbols,calls,transfer,registry):
     """Remove one requirement at a time from this interpreter's measured sets."""
     imports=XPC_OBJECT_CALLS | XPC_OBJECT_TYPES
     local=XPC_LOCAL_TYPES
@@ -13,17 +14,20 @@ def check_object_symbols(name,strong,symbols,calls,transfer):
         imports=imports | XPC_TRANSFER_CALLS | XPC_TRANSFER_GLOBALS
         local=local | {'__xpc_type_fd'}
         functions=functions | XPC_TRANSFER_CALLS
+    if registry:
+        imports=imports | BOOTSTRAP_CALLS
+        functions=functions | BOOTSTRAP_CALLS
     cases=0
     for symbol in sorted(imports | local):
-        need(missing_objects(strong,symbols-{symbol},calls,transfer)=={symbol},('definition',name,symbol))
+        need(missing_objects(strong,symbols-{symbol},calls,transfer,registry)=={symbol},('definition',name,symbol))
         cases+=1
         if symbol in imports:
-            need(missing_objects(strong-{symbol},symbols,calls,transfer)=={symbol},('import',name,symbol))
+            need(missing_objects(strong-{symbol},symbols,calls,transfer,registry)=={symbol},('import',name,symbol))
             cases+=1
         if symbol in functions:
-            need(missing_objects(strong,symbols,calls-{symbol},transfer)=={symbol},('call',name,symbol))
+            need(missing_objects(strong,symbols,calls-{symbol},transfer,registry)=={symbol},('call',name,symbol))
             cases+=1
-    need(cases==(60 if transfer else 42),'Unexpected number of XPC object controls')
+    need(cases==(78 if registry else 60 if transfer else 42),'Unexpected number of XPC object controls')
     print(f'PASS {name} {cases} missing XPC imports, definitions or calls detected')
 
 

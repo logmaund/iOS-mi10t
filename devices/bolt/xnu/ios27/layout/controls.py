@@ -12,8 +12,8 @@ from startup import inspect, ALPHA, BETA
 from fixture import SYSTEM
 
 
-def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False):
-    _,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer)
+def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False):
+    _,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry)
     if frameworks:
         from framework_controls import check_object_symbols,check_tables
         fw.compare(lab,work,report,MATRIX,check_objects=check_object_symbols if objects else None)
@@ -24,7 +24,7 @@ def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,thre
         case=work/name
         out=case/'build'
         app,libs,_=payload(name)
-        if apple: apple_build.verify(lab,out,name,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer)
+        if apple: apple_build.verify(lab,out,name,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry)
         if name=='baseline':
             inspect_client(out/app,lab/'bin')
         else:
@@ -87,8 +87,15 @@ def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,thre
                             '-I',lab/'hakios/tools/qemu-init',Path(__file__).with_name('value_controls.c'),
                             '-o',binary],check=True)
             subprocess.run([binary],check=True)
+            if registry:
+                bootstrap_binary=Path(tmp)/'bootstrap-check'
+                subprocess.run(['/usr/bin/clang','-O2','-Wall','-Wextra','-Werror',
+                                '-I',lab/'hakios/tools/qemu-init',Path(__file__).with_name('bootstrap_controls.c'),
+                                '-o',bootstrap_binary],check=True)
+                subprocess.run([bootstrap_binary],check=True)
+                print('PASS bootstrap names, receive descriptors and transaction drain controls')
         print('PASS typed dictionary grammar, truncations, UTF-8 and size limits')
-    mode=list(MODES)[sum((reuse,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer))].lstrip('-') or 'layout'
+    mode=list(MODES)[sum((reuse,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry))].lstrip('-') or 'layout'
     print(f'PASS {boots} {mode} boots, {rejected} altered transcripts rejected')
 
 

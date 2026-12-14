@@ -151,6 +151,11 @@ int layout_begin(void) {
     say("LIBKERNEL XPC transfer typed interruption, reconnect and terminal invalidation\n");
     say("LIBKERNEL XPC transfer fileport round trip, two duplicates and shared offset 8\n");
     say("LIBKERNEL XPC transfer deferred one-shot reply and peer shutdown notice\n");
+#ifdef LAB_REGISTRY
+    say("LIBKERNEL bootstrap two jobs queued before check-in, dynamic callback reached\n");
+    say("LIBKERNEL bootstrap duplicate, unknown, active and unsupported requests rejected\n");
+    say("LIBKERNEL bootstrap drain 2 then 1 then 0, late job refused, worker reaped\n");
+#endif
 #endif
 #endif
 #endif

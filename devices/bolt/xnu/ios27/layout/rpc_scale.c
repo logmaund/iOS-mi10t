@@ -5,6 +5,9 @@
 #include "data_provider.h"
 #endif
 #include "../xpc/provider.h"
+#ifdef LAB_REGISTRY
+#include "bootstrap_service.h"
+#endif
 
 static void first_generation(void) {
     Port reply=reply_port(),directory=0,server=allocate_port();
@@ -38,6 +41,9 @@ static void first_generation(void) {
 }
 
 __attribute__((noreturn)) void probe(uint64_t *stack) {
+#ifdef LAB_REGISTRY
+    if(stack[0]==4) finish(bs_worker());
+#endif
     if(stack[0]==2) first_generation();
 #ifdef LAB_ENDPOINTS
     if(stack[0]==3) {

@@ -49,6 +49,8 @@ XPC_LOCAL_TYPES={'__xpc_type_uint64','__xpc_type_endpoint'}
 XPC_TRANSFER_CALLS={'_xpc_dictionary_'+suffix for suffix in ('set_fd','dup_fd','handoff_reply')}
 XPC_TRANSFER_GLOBALS={'__xpc_type_error','__xpc_error_connection_interrupted',
                       '__xpc_error_connection_invalid','__xpc_error_termination_imminent'}
+BOOTSTRAP_CALLS={'_bootstrap_check_in','_bootstrap_register2','_bootstrap_look_up2',
+                 '_bootstrap_strerror','_os_transaction_create','_xpc_copy_bootstrap'}
 QUEUE_TYPES={'__dispatch_source_type_mach_recv','__dispatch_source_type_timer'}
 TARGETS={'libxpc':(XPC,20,328,2),'CoreFoundation':(CF,5,885,0)}
 need=audit.need
@@ -113,12 +115,13 @@ def inventory(cache):
     return result
 
 
-def missing_objects(strong,symbols,calls,transfer=False):
+def missing_objects(strong,symbols,calls,transfer=False,registry=False):
     extra=set()
     if transfer:
         extra=XPC_TRANSFER_CALLS-(strong & symbols & calls)
         extra|=XPC_TRANSFER_GLOBALS-(strong & symbols)
         extra|={'__xpc_type_fd'}-symbols
+    if registry: extra|=BOOTSTRAP_CALLS-(strong & symbols & calls)
     return ((XPC_OBJECT_CALLS-(strong & symbols & calls)) |
             (XPC_OBJECT_TYPES-(strong & symbols)) |
             (XPC_LOCAL_TYPES-symbols) | extra)
@@ -138,7 +141,7 @@ def compare(lab,work,report,matrix,*,check_objects=None):
             need(len(api)==16 and api<=symbols,'Missing Mach channel definition '+name)
             disasm=subprocess.check_output([lab/'bin/llvm-objdump','-d','--no-show-raw-insn',binary],
                                           text=True)
-            calls=set(re.findall(r'\s(?:bl|b)\s+[^\n<]*<(_(?:dispatch|xpc)_[\w$]+)>',disasm))
+            calls=set(re.findall(r'\s(?:bl|b)\s+[^\n<]*<(_(?:dispatch|xpc|bootstrap|os_transaction)_[\w$]+)>',disasm))
             need(api<=calls,('Missing Mach call sites',name,sorted(api-calls)))
             if report.get('queues'):
                 strong={r['symbol'] for r in report['frameworks']['libxpc']['imports']
@@ -169,10 +172,11 @@ def compare(lab,work,report,matrix,*,check_objects=None):
                     need(not missing,('Missing XPC endpoint imports, definitions or calls',name,sorted(missing)))
                 if report.get('objects'):
                     transfer=report.get('transfer',False)
-                    missing=missing_objects(cf,symbols,calls,transfer)
+                    registry=report.get("registry",False)
+                    missing=missing_objects(cf,symbols,calls,transfer,registry)
                     need(not missing,('Missing XPC object imports, definitions or calls',name,sorted(missing)))
                     if check_objects:
-                        check_objects(name,cf,symbols,calls,transfer)
+                        check_objects(name,cf,symbols,calls,transfer,registry)
         detail=report['interpreter_names'][name]={}
         for key,image in report['frameworks'].items():
             matches=[]

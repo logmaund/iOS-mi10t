@@ -13,6 +13,9 @@ __attribute__((noreturn)) static void finish(int status) {
 #define LOG(s) do { if(!fd_transfer(console_fd,"REUSE " s "\n",sizeof("REUSE " s),1)) finish(90); } while(0)
 #ifdef LAB_RPC
 #include "rpc_directory.h"
+#ifdef LAB_REGISTRY
+#include "bootstrap_directory.h"
+#endif
 #endif
 static void drop(int fd) {
     if(syscall6(SYS_close,fd,0,0,0,0,0)) finish(91);
@@ -41,6 +44,9 @@ static Worker launch(Worker *other,Snapshot *view) {
     uint64_t ready;
     if(!fd_transfer(report[0],&ready,sizeof(ready),0) || ready!=pack(LOOKUP,pid)) finish(128);
     serve_lookups(pid);
+#ifdef LAB_REGISTRY
+    bs_directory(pid);
+#endif
 #endif
     if(!pid || (other && other->pid==pid) || !fd_transfer(report[0],view,sizeof(*view),0) ||
        view->pid!=(uint64_t)pid) finish(97);
@@ -101,7 +107,9 @@ __attribute__((noreturn)) void supervise(void) {
     LOG("fresh exec matched after teardown and exited 57");
 #ifdef LAB_RPC
     if(drop_receive(directory)) finish(127);
-#ifdef LAB_ENDPOINTS
+#ifdef LAB_REGISTRY
+    LOG("15 providers reaped and directory closed");
+#elif defined(LAB_ENDPOINTS)
     LOG("12 providers reaped and directory closed");
 #else
     LOG("three service pairs reaped and directory closed");

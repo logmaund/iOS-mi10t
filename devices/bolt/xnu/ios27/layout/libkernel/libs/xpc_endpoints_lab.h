@@ -118,6 +118,9 @@ static void xe_listener_trial(XETrial *t,xpc_connection_t named,dispatch_queue_t
 #include "xpc_objects_lab.h"
 #ifdef LAB_TRANSFER
 #include "xpc_transfer_lab.h"
+#ifdef LAB_REGISTRY
+#include "bootstrap_lab.h"
+#endif
 #endif
 #endif
 void run_xpc_endpoints(RpcClient *rpc) {
@@ -187,5 +190,8 @@ void run_xpc_endpoints(RpcClient *rpc) {
 #endif
     xe_cancel_peer(named,q);
     CHECK(t->canceled==5 && t->interrupted==1);
+#ifdef LAB_REGISTRY
+    run_bootstrap_lab(rpc);
+#endif
     dispatch_release(q);
 }
