@@ -10,12 +10,22 @@ SOURCES={
     'wrappers/_libkernel_init.h':'24d596eb5bb48b918d3ce2c3b8e411a6528af010a2e5ea7da868e0d88f57671a',
 }
 
-def provenance(lab):
+CALLBACK_SOURCES={
+    'wrappers/_libc_funcptr.c':'15f4140a70b2a09b0ed3575cdda1d1f26653c0eb5c87e5f52b064db58dd27309',
+    'wrappers/string/strings.h':'d13e51b7dede0d3f67d625853d9b4ecc8337c9d51aa51e6392c1f60afe2abb52',
+    'os/tsd.h':'c4db9e6399fb21de1e7368c53b6b22efc5325eff9976f2b5574efae18aec1164',
+}
+WRAPPERS=('malloc','free','realloc','reallocf','malloc_type_malloc','malloc_type_realloc',
+          'malloc_type_free','_pthread_set_self','pthread_current_stack_contains_np','_pthread_clear_qos_tsd')
+
+
+def provenance(lab,callbacks=False):
     source=lab/'xnu-12377-hakios/libsyscall'
-    for file,expected in SOURCES.items():
+    inputs=SOURCES|CALLBACK_SOURCES if callbacks else SOURCES
+    for file,expected in inputs.items():
         if hashlib.sha256((source/file).read_bytes()).hexdigest()!=expected:
             raise ValueError('Changed XNU libkernel input '+file)
-    return SOURCES
+    return inputs
 
 def cache_reference(cache,audit):
     system='/usr/lib/libSystem.B.dylib'
@@ -37,30 +47,58 @@ def cache_reference(cache,audit):
     return dict(images=queue,metadata=meta,provider=kernel,exports=names)
 
 
-def build(lab,out,name):
+def build(lab,out,name,callbacks=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
     arch='arm64' if name=='baseline' else 'arm64e'
-    opts=['-target',arch+'-apple-ios16.5','-isysroot',sdk,'-ffreestanding','-O2',
+    target=['-target',arch+'-apple-ios16.5','-isysroot',sdk]
+    opts=[*target,'-ffreestanding','-O2',
           '-fno-stack-protector','-fno-builtin','-DPRIVATE','-DLIBSYSCALL_INTERFACE',
           '-idirafter',xnu/'osfmk','-idirafter',xnu/'bsd','-include',here/'abi.h',
           '-I',src/'wrappers/spawn','-I',src/'wrappers','-I',lab/'hakios/tools/qemu-init']
     objects=[]
-    for unit in [*(src/f for f in provenance(lab) if f.endswith('.c')),here/'bridge.c']:
+    provenance(lab,callbacks)
+    units=[*(src/f for f in SOURCES if f.endswith('.c')),here/'bridge.c']
+    if callbacks:
+        opts.append('-DAPPLE_CALLBACKS')
+        units.append(here/'callbacks.c')
+        # Only link the ten required Apple wrappers. The rest of this translation
+        # unit expects libplatform and voucher tables outside this bootstrap.
+        clang=lab/'bin/clang'
+        subprocess.run([clang,*opts,'-I',src/'wrappers/string','-D_FORTIFY_SOURCE=0',
+                        '-emit-llvm','-c',src/'wrappers/_libc_funcptr.c','-o','wrappers.bc'],cwd=out,check=True)
+        subprocess.run([lab/'bin/llvm-extract',*('--func='+f for f in WRAPPERS),
+                        'wrappers.bc','-o','selected.bc'],cwd=out,check=True)
+        subprocess.run([clang,*target,'-c','selected.bc','-o','selected.o'],cwd=out,check=True)
+        objects.append('selected.o')
+    for unit in units:
         obj=unit.stem+'.o'
         # The upstream PFZ parser assigns uintptr_t to a pointer. Our apple vector is empty.
         flags=['-Wno-error=int-conversion'] if unit.name=='_libkernel_init.c' else ['-Werror']
         subprocess.run([lab/'bin/clang',*opts,*flags,'-c',unit,'-o',obj],cwd=out,check=True)
         objects.append(obj)
+    # Rebuild from an empty archive so a prior mode cannot supply extra members.
+    (out/'libkernel-start.a').unlink(missing_ok=True)
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name):
+def verify(lab,out,name,callbacks=False):
     binary=out/('linker.lld' if name=='baseline' else 'dyld')
     lines=subprocess.check_output([lab/'bin/llvm-nm','--defined-only',binary],text=True)
     symbols={s.split()[-1] for s in lines.splitlines() if s.strip()}
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
               '_host_page_size','__init_cpu_capabilities','_apple_begin','_apple_fork_check'}
+    if callbacks:
+        wrappers={'_'+s for s in WRAPPERS}
+        required.update(wrappers)
+        selected=out/'selected.o'
+        table=subprocess.check_output([lab/'bin/llvm-nm','-g','--format=posix',selected],text=True)
+        actual={tuple(line.split()[:2]) for line in table.splitlines() if line}
+        if actual!={(s,'T') for s in wrappers}|{('__libkernel_functions','U')}:
+            raise ValueError('Unexpected Apple wrapper interface')
+        if subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',selected.name])!=selected.read_bytes():
+            raise ValueError('Wrapper archive mismatch')
+        required.update(('_startup_callbacks','_run_callbacks','_callbacks_intact'))
     if required-symbols:
         raise ValueError(('Missing libkernel symbols',required-symbols))

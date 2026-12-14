@@ -14,6 +14,10 @@ static void log_line(const char *s,unsigned n) {
 int apple_begin(void);
 int apple_fork_check(void);
 int apple_intact(void);
+#ifdef APPLE_CALLBACKS
+int run_callbacks(void);
+int callbacks_intact(void);
+#endif
 #endif
 
 static int intact(void) {
@@ -61,12 +65,19 @@ int layout_begin(void) {
         say("LIBKERNEL Mach ports verified, pages 16384, repeat init stable\n");
         code=apple_fork_check();
     }
+#ifdef APPLE_CALLBACKS
+    if(!code) code=run_callbacks();
+#endif
     if(code) {
         say("LIBKERNEL failed "); say_number(code); say("\n");
         release_layout();
         return code;
     }
     say("LIBKERNEL fork child refreshed, parent verified\n");
+#ifdef APPLE_CALLBACKS
+    say("LIBKERNEL v5 ordinary and typed allocation, 9 mappings balanced\n");
+    say("LIBKERNEL 2 workers, 3 TSD bases, 4 allocation failures, 10 stack pages released\n");
+#endif
 #endif
     return 0;
 }
@@ -102,6 +113,10 @@ int layout_ready(void) {
 int layout_finish(int code) {
     int verified=intact();
 #ifdef APPLE_INIT
+#ifdef APPLE_CALLBACKS
+    if(!callbacks_intact()) return 218;
+    say("LIBKERNEL main thread storage intact after client\n");
+#endif
     if(!apple_intact()) return 188;
     say("LIBKERNEL cached ports live after client\n");
 #endif

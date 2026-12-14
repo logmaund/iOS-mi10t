@@ -1,5 +1,5 @@
 // Test-only surroundings for Apple's source-built libkernel startup code.
-// No pointers into the cache. No malloc or dlsym clients in this experiment.
+// No pointers into the cache. No dlsym clients in this experiment.
 #include "_libkernel_init.h"
 #include "init.h"
 #include "../../mach/ports.h"
@@ -15,7 +15,12 @@ extern vm_size_t vm_kernel_page_size,vm_kernel_page_mask,vm_page_size,vm_page_ma
 mach_port_t _task_reply_port;
 void (*update_tpidr)(uint64_t);
 static unsigned task_count,reply_count,self_count;
+#ifdef APPLE_CALLBACKS
+extern _libkernel_functions_t startup_callbacks(void);
+#else
 static const struct _libkernel_functions minimal={.version=1};
+#endif
+static _libkernel_functions_t installed;
 static mach_port_t original_task,original_reply;
 
 mach_port_t task_self_trap(void) {
@@ -26,10 +31,13 @@ mach_port_t mach_reply_port(void) {
     reply_count++;
     return reply_port();
 }
+#ifndef APPLE_CALLBACKS
 // Apple's _libc_funcptr.c hook is empty. Count the null call for the test.
 void _pthread_set_self(void *ptr) {
     self_count+=ptr ? 100 : 1;
 }
+
+#endif
 
 // Ask this task about one of its own rights using the initialized reply port.
 static int query(mach_port_t name,unsigned right) {
@@ -48,8 +56,11 @@ static int query(mach_port_t name,unsigned right) {
 
 static int live(unsigned times) {
     vm_size_t page=0;
-    return _libkernel_functions==&minimal && !update_tpidr &&
-        task_count==times && reply_count==times && self_count==times &&
+    return _libkernel_functions==installed && !update_tpidr &&
+        task_count==times && reply_count==times &&
+#ifndef APPLE_CALLBACKS
+        self_count==times &&
+#endif
         mach_task_self_ && mach_task_self_==self_task() && _task_reply_port &&
         _task_reply_port!=mach_task_self_ &&
         vm_page_shift==14 && vm_kernel_page_shift==14 &&
@@ -64,7 +75,12 @@ int apple_begin(void) {
     if(_libkernel_functions || mach_task_self_ || _task_reply_port || vm_page_size ||
        vm_kernel_page_size || task_count || reply_count || self_count) return 181;
     const char *empty[]={NULL};
-    __libkernel_init(&minimal,empty,empty,NULL);
+#ifdef APPLE_CALLBACKS
+    installed=startup_callbacks();
+#else
+    installed=&minimal;
+#endif
+    __libkernel_init(installed,empty,empty,NULL);
     if(!live(1)) return 182;
     original_task=mach_task_self_;
     original_reply=_task_reply_port;

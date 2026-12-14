@@ -8,7 +8,7 @@ The [combined boot and data experiment](storage/README.md) adds an EFI partition
 
 See the [paired startup comparison](compat/README.md) for the guest runtime and import inventory. The [service configuration reader](config/README.md) tests the original launch catalog and daemon files on Apollo and Bolt.
 
-The [paired cache test](cache/README.md) reads the original system cryptex, checks every cached image header and locates the SpringBoard framework export in each guest. The [runtime layout test](layout/README.md) keeps those regions at their relative offsets throughout a project client launch. The [independent launch test](layout/README.md#independent-launches) compares two live clients and a restart against the same cache files. The [libkernel test](layout/libkernel/README.md) runs Apple’s open-source Mach initialization and verifies its ports on both profiles.
+The [paired cache test](cache/README.md) reads the original system cryptex, checks every cached image header and locates the SpringBoard framework export in each guest. The [runtime layout test](layout/README.md) keeps those regions at their relative offsets throughout a project client launch. The [independent launch test](layout/README.md#independent-launches) compares two live clients and a restart against the same cache files. The [libkernel test](layout/libkernel/README.md) runs Apple’s open-source Mach initialization and verifies its ports on both profiles. The [callback workload](layout/libkernel/callbacks.md) tests Apple’s allocation and thread wrappers in the same interpreters.
 
 ## Measurements
 

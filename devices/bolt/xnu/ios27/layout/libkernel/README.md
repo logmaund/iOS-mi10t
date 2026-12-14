@@ -28,7 +28,7 @@ The [guest metadata reader](cache_check.h) and the independent Mac reader start 
 
 ## Scope
 
-The [SDK declarations](abi.h) fill gaps in the lab headers. The bridge supplies Mach trap wrappers, two storage slots and an instrumented empty pthread hook. The callback table has no allocator or lookup service. Environment and Apple vectors are empty. The compiler warns about an upstream integer-to-pointer assignment in the PFZ parser, which these inputs leave unused. This covers early Mach initialization only. The prebuilt iOS libSystem initializer, full threading and allocation services, Objective-C registration of Apple classes and SpringBoard remain untested.
+The [SDK declarations](abi.h) fill gaps in the lab headers. The bridge supplies Mach trap wrappers, two storage slots and an instrumented empty pthread hook. The original callback table has no allocator or lookup service. The separate [allocation and thread workload](callbacks.md) adds version 5 callbacks and two XNU workers. Environment and Apple vectors are empty. The compiler warns about an upstream integer-to-pointer assignment in the PFZ parser, which these inputs leave unused. This covers early Mach initialization only. The prebuilt iOS libSystem initializer, full threading and allocation services, Objective-C registration of Apple classes and SpringBoard remain untested.
 
 ## Reproduce
 
