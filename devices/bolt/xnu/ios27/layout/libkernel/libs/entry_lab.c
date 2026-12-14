@@ -28,7 +28,14 @@ static bool enabled;
 static Counter *observed;
 
 #ifdef LAB_DEFAULTS
+#ifdef LAB_USERS
+enum { passes=4, handoffs=5, expected_objects=6 };
+extern int lab_user_begin(unsigned),lab_user_result(unsigned,unsigned,unsigned);
+extern int lab_user_drained(void),lab_user_finish(void);
+extern void lab_user_report(void);
+#else
 enum { passes=4, handoffs=3, expected_objects=5 };
+#endif
 extern int lab_defaults_begin(unsigned);
 extern int lab_defaults_result(unsigned,unsigned);
 extern int lab_defaults_drained(void);
@@ -71,22 +78,36 @@ int lab_kdebug_trace(unsigned code,uintptr_t a,uintptr_t b,uintptr_t c,uintptr_t
 int lab_pool_checkpoint(void *pool,uintptr_t guard,int argc,const char **argv
 #ifdef LAB_DEFAULTS
                         ,unsigned value
+#ifdef LAB_USERS
+                        ,unsigned branch,unsigned multi
+#endif
 #endif
                         ) {
 #ifdef LAB_DEFAULTS
     REQUIRE(lab_defaults_result(stops,value));
+#ifdef LAB_USERS
+    REQUIRE(lab_user_result(stops,branch,multi));
+#endif
 #ifdef LAB_PRIORITY
     extern int lab_priority_checkpoint(unsigned);
     REQUIRE(lab_priority_checkpoint(stops));
 #endif
 #endif
     REQUIRE(pool && guard==guard_value && argc==1 && argv==arguments);
-    REQUIRE(!bad && traces==stops+1 && observed && lab_retain_count(observed)==2);
+    REQUIRE(!bad && traces==stops+1 && observed);
+#ifdef LAB_USERS
+    REQUIRE(lab_retain_count(observed)==3);
+#else
+    REQUIRE(lab_retain_count(observed)==2);
+#endif
     // Exercise the returned token before unwinding the synthetic boundary.
-    REQUIRE(objc_autorelease(objc_retain(observed))==observed && lab_retain_count(observed)==3);
+    REQUIRE(objc_autorelease(objc_retain(observed))==observed && lab_retain_count(observed)==(handoffs==5?4:3));
     objc_autoreleasePoolPop(pool);
 #ifdef LAB_DEFAULTS
     REQUIRE(lab_defaults_drained());
+#ifdef LAB_USERS
+    REQUIRE(lab_user_drained());
+#endif
 #endif
     REQUIRE(lab_retain_count(observed)==2);
     stops++;
@@ -132,6 +153,9 @@ int lab_entry_test(void) {
     for(unsigned i=0;i<passes;i++) {
 #ifdef LAB_DEFAULTS
         REQUIRE(lab_defaults_begin(i));
+#ifdef LAB_USERS
+        REQUIRE(lab_user_begin(i));
+#endif
 #endif
         enabled=i==0;
         void *outer=objc_autoreleasePoolPush();
@@ -143,6 +167,9 @@ int lab_entry_test(void) {
     }
 #ifdef LAB_DEFAULTS
     REQUIRE(lab_defaults_finish());
+#ifdef LAB_USERS
+    REQUIRE(lab_user_finish());
+#endif
 #endif
     objc_release(lab_log_value);
     lab_log_value=NULL;
@@ -152,7 +179,10 @@ int lab_entry_test(void) {
 }
 void lab_entry_report(void) {
 #ifdef LAB_DEFAULTS
-#ifdef LAB_PRIORITY
+#ifdef LAB_USERS
+    say("LIBKERNEL SB defaults 105");
+    say(" instructions, ");
+#elif defined(LAB_PRIORITY)
     say("LIBKERNEL SB defaults 63 instructions, ");
 #else
     say("LIBKERNEL SB defaults 61 instructions, ");
@@ -165,6 +195,9 @@ void lab_entry_report(void) {
 #ifdef LAB_PRIORITY
     extern void lab_priority_report(void);
     lab_priority_report();
+#ifdef LAB_USERS
+    lab_user_report();
+#endif
 #endif
 #else
     say("LIBKERNEL SB relocated prefix, project logging, "); say_number(stops);

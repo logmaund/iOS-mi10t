@@ -108,6 +108,11 @@ def assembly(values,parts=None):
             lines[i]=('bl ' if words[i]>>31 else 'b ')+target
         for i,(symbol,reg,load) in data.items():
             lines[i]=f'adrp x{reg}, {symbol}@PAGE'
+            if load in ('read_byte','write_byte','mark_byte'):
+                pos=i+2 if load=='mark_byte' else i+1
+                op={'read_byte':'ldrb w0','write_byte':'strb w0','mark_byte':'strb w9'}[load]
+                lines[pos]=f'{op}, [x{reg}, {symbol}@PAGEOFF]'
+                continue
             if load=='offset':
                 lines[i+1]=f'ldrsw x{reg}, [x{reg}, {symbol}@PAGEOFF]'
                 continue
@@ -129,7 +134,19 @@ def assembly(values,parts=None):
                       if key!='_lab_sb_prefix')
         if '_proc_setthread_cpupercent' in parts:
             extra+='b _lab_ui_invalid\n'
+        if '_lab_is_multi' in parts:
+            for reg in (19,20):
+                extra+=f'.globl _lab_mode_release{reg}\n_lab_mode_release{reg}:\nmov x0, x{reg}\nb _lab_mode_release\n'
         extra+='.globl _lab_release_x1\n_lab_release_x1:\nmov x0, x1\nb _objc_release\n'
+    landing=''
+    if parts and '_lab_is_multi' in parts:
+        # CBZ at index 97 lands at 114. Stop the fallthrough after trace 104.
+        landing="""mov w5, #1
+b 1f
+.space 28
+mov w5, #0
+1: mov w6, w20
+"""
     # Return at the selected checkpoint with a live pool. Check the frame
     # before restoring the exact callee-saved register set and stack pointer.
     return f""".text
@@ -142,7 +159,7 @@ _lab_sb_prefix:
 {prefix}
 .globl _lab_sb_stop
 _lab_sb_stop:
-ldr x0, [sp, #80]
+{landing}ldr x0, [sp, #80]
 ldr x1, [x29, #-120]
 ldr w2, [sp, #92]
 ldr x3, [sp, #96]
@@ -220,16 +237,21 @@ def verify_binary(lab,binary,values,parts=None):
                     sym,reg,load=refs[i]
                     op=actual[i+1]
                     need((word&0x9f00001f)==(0x90000000|reg),'Page register')
-                    if load=='offset': base=0xb9800000|reg<<5|reg
+                    if load in ('read_byte','write_byte','mark_byte'):
+                        if load=='mark_byte':
+                            need(op==words[i+1],'Ephemeral flag value')
+                            op=actual[i+2]
+                        base={'read_byte':0x39400000,'write_byte':0x39000000,'mark_byte':0x39000009}[load]|reg<<5
+                    elif load=='offset': base=0xb9800000|reg<<5|reg
                     elif load=='flags': base=0xfd400000|reg<<5
                     elif load=='replace':
                         base=0xf9400001|reg<<5
                         need(actual[i+2]==(0xf9000000|reg<<5|(op&0x3ffc00)),'Replacement store')
                     else: base=(0x91000000|reg<<5|reg) if load is None else (0xf9400000|reg<<5|load)
                     need(op&~(4095<<10)==base,'Data reference')
-                    scale=1 if load is None else 4 if load=='offset' else 8
+                    scale=1 if load in (None,'read_byte','write_byte','mark_byte') else 4 if load=='offset' else 8
                     need(page(pc,word)+(op>>10&4095)*scale==symbols[sym],'Data binding')
-                elif i-1 not in refs and not (i-2 in refs and refs[i-2][2]=='replace'):
+                elif i-1 not in refs and not (i-2 in refs and refs[i-2][2] in ('replace','mark_byte')):
                     need(word==words[i],'Changed startup instruction')
         actual=list(struct.unpack('<%dI'%len(words),raw))
         validate(actual)
@@ -241,6 +263,12 @@ def verify_binary(lab,binary,values,parts=None):
             raise AssertionError((name,i,'Altered instruction accepted'))
     if parts:
         for label,spec in parts.items(): check(label,*spec)
+        if '_lab_is_multi' in parts:
+            landing=struct.unpack('<11I',section('_lab_sb_stop',44))
+            need(landing==(0x52800025,0x14000009,*([0]*7),0x52800005,0x2a1403e6),'User branch landing')
+            for sym,value in [('_lab_startup_name',b'SB_STARTUP'),('_lab_startup_format',b' enableTelemetry=YES '),
+                              ('_lab_init_name',b'init')]:
+                need(section(sym,len(value)+1)==value+b'\0','UserManagement literal '+sym)
         if '_proc_setthread_cpupercent' in parts:
             cpu='_proc_setthread_cpupercent'
             tail=audit.u32(section(cpu,36),32)
@@ -329,4 +357,24 @@ def next_messages(lab,work,report):
         result['priority_call']=result.pop('next_call')
         result['priority_call'].update(executed=True,mode='relocated, guest XNU policies, local diagnostics')
         result['next_call']=dict(symbol='_SBLogTelemetrySignposts',executed=False)
+    if 'users' in report:
+        result['startup_log']=result.pop('next_call')
+        result['startup_log'].update(executed=True,event='SB_STARTUP',sink='local')
+        result['user_manager']=dict(selectors=['sharedManager','isMultiUser'],mode='controlled inputs',
+                                    single_stop=114,multi_stop=105)
+        call=audit.u32(cache.read(entry+117*4,4),0)
+        need(call>>26==37 and resolve(cache,entry+117*4,call)==export(cache,'/usr/lib/system/libsystem_kernel.dylib','_setiopolicy_np'),'Single-user continuation')
+        result['next_single_user_call']=dict(symbol='_setiopolicy_np',executed=False)
+        queued=[]
+        for index,symbol in [(107,'_dispatch_get_global_queue'),(112,'_dispatch_async')]:
+            pc=entry+4*index
+            op=audit.u32(cache.read(pc,4),0)
+            stub=branch(pc,op)
+            a,b,c,d=struct.unpack('<4I',cache.read(stub,16))
+            need(op>>26==37 and a&0x9f00001f==0x90000011 and b&0xffc003ff==0x91000231 and
+                 (c,d)==(0xf9400230,0xd71f0a11) and
+                 cell(page(stub,a)+(b>>10&4095))==export(cache,'/usr/lib/system/libdispatch.dylib',symbol),
+                 'Multi-user continuation '+symbol)
+            queued.append(dict(symbol=symbol,executed=False))
+        result['next_multi_user_calls']=queued
     return result

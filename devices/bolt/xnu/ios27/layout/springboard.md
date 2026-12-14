@@ -2,6 +2,50 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Startup signpost and user mode
+
+The paired `--sb-users` test runs the second logging call and the first user-mode decision in `_SBSystemAppMain` from build 24A446. The relocated prefix contains 105 instructions. The original conditional branch at index 97 jumps to index 114 on the single-user path. The multi-user path runs an extra trace through index 104. Two project checkpoints record which path ran and return to the harness. The original SpringBoard process and UI have yet to launch.
+
+The [host reader](user_model.py) checks original code hashes, method encodings, class references, call destinations, cached mode byte and dictionary strings. The guest checks the source ranges against the read-only mapping. The [runtime bindings](libkernel/libs/user_lab.c) work with the following parts of the original code.
+
+* The signpost uses the `SB_STARTUP` name and the format string from SpringBoard. Local callbacks validate the payload, enabled and disabled paths, the ordinary trace and the additional multi-user trace. No system telemetry is sent.
+* `+[UMUserManager sharedManager]` returns the same object on four passes. ARM64e runs the copied getter with a signed stack block. ARM64 uses a borrowed capture with `dispatch_once_f`. Both run the copied allocation callback and initializer. The project supplies a 40-byte class model and checks that the initializer clears the switch flag after calling its superclass. The model reserves space for its ownership counter and does not implement the user list.
+* `-[UMUserManager isMultiUser]` reaches the mode getter. The workload retains the frame and device-mode portion of `+[UMMobileKeyBag initialize]`, omitting notification registration. The lab supplies a small dictionary and string operations with borrowed lifetimes. The original code compares the values and writes the cached bytes. No device account, keybag service or actual user switch is involved.
+* Only the modeled mode cache is reset between fixtures. The second read in each fixture must keep the same value after changing the source, with no new dictionary lookup. The manager must survive each pool drain and its weak reference must clear on teardown.
+
+| Supplied mode | Multi-user result | Ephemeral flag | Extra trace |
+| --- | ---: | ---: | ---: |
+| Missing mode key | 0 | 0 | 0 |
+| Single user | 0 | 0 | 0 |
+| Multi-user, regular | 1 | 0 | 1 |
+| Multi-user, ephemeral | 1 | 1 | 1 |
+
+The input spells the last constant `MKBUserTypeEphimeral`. The test checks that exact spelling. The guest interpreter now keeps its local symbol strings in a separate bounded buffer. The previous 32 KiB workspace could no longer fit both the symbol records and their names.
+
+### Paired results for user mode
+
+Each row uses the same guest kernel and RAM disk for both profiles. Both builds launch two concurrent clients and one fresh client per boot.
+
+| Interpreter | Bolt CPU | Apollo CPU | Bolt decisions over two builds | Apollo decisions over two builds |
+| --- | --- | --- | ---: | ---: |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+In 16 QEMU boots, 48 clients made 192 decisions and checked 192 repeated reads. Each branch ran 96 times. Both builds matched on interpreters, RAM disks, catalogs and runtime records. Host checks rejected 860 altered instruction words and 3,036 altered transcripts per build.
+
+From the fork root with the [paired inputs](../../../../paired-qemu.md), run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-users
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-users
+```
+
+The paired runner includes this test in `--startup`. Private outputs stay under `storage-lab/pac-kernel/apple-sb-users`. On the single-user path the host resolves the next call to `_setiopolicy_np`. The multi-user path first calls `_dispatch_get_global_queue` and `_dispatch_async`. These continuations have only been resolved statically.
+
 ## UI thread priority in guest XNU
 
 The paired `--sb-priority` test reaches the call to `_BSSetMainThreadPriorityFixedForUI(1)` and returns to the harness before the second `_SBLogTelemetrySignposts` call. Both guest kernels reported a real change from timesharing to fixed priority. The client then called the same routine with zero and verified that timesharing resumed. These results cover the startup sequence in the project interpreter. Full SpringBoard launch and rendering remain open.
@@ -36,7 +80,7 @@ suite=devices/bolt/xnu/ios27/layout
 "$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-priority
 ```
 
-The paired runner includes the workload in `--startup`. The private build and logs live in `storage-lab/pac-kernel/apple-sb-priority` under the lab directory. The next startup section includes the `SB_STARTUP` signpost and the `UMUserManager` messages `sharedManager` and `isMultiUser`. Those are static findings only.
+The paired runner includes the workload in `--startup`. The private build and logs live in `storage-lab/pac-kernel/apple-sb-priority` under the lab directory. The separate `--sb-users` workload continues from this point.
 
 ## Defaults and the first conditional transaction request
 

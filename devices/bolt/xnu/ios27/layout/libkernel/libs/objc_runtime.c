@@ -12,7 +12,12 @@ static ClassRecord probe,probe_meta,child,child_meta;
 static ClassRecord immediate,immediate_meta;
 #ifdef LAB_DEFAULTS
 static ClassRecord local_provider,local_meta,misc_provider,misc_meta;
+#ifdef LAB_USERS
+static ClassRecord manager,manager_meta;
+enum { records=14 };
+#else
 enum { records=12 };
+#endif
 #else
 enum { records=8 };
 #endif
@@ -43,6 +48,9 @@ const char *sel_getName(const char *cmd) { return cmd?cmd:"<null selector>"; }
 
 static bool registered(const void *p) {
 #ifdef LAB_DEFAULTS
+#ifdef LAB_USERS
+    if(p==&manager) return true;
+#endif
     if(p==&local_provider || p==&misc_provider) return true;
 #endif
 #ifdef LAB_TAGGED
@@ -58,6 +66,9 @@ bool class_isMetaClass(ClassRecord *cls) {
     if(cls==&immediate_meta) return true;
 #endif
 #ifdef LAB_DEFAULTS
+#ifdef LAB_USERS
+    if(cls==&manager_meta) return true;
+#endif
     if(cls==&local_meta || cls==&misc_meta) return true;
 #endif
     return cls==&lab_meta || cls==&probe_meta || cls==&child_meta;
@@ -73,6 +84,9 @@ ClassRecord *objc_lookUpClass(const char *name) {
     if(name && !strcmp(name,"LabImmediate")) return &immediate;
 #endif
 #ifdef LAB_DEFAULTS
+#ifdef LAB_USERS
+    if(name && manager.ro && !strcmp(name,manager.ro->name)) return &manager;
+#endif
     if(name && local_provider.ro && !strcmp(name,local_provider.ro->name)) return &local_provider;
     if(name && misc_provider.ro && !strcmp(name,misc_provider.ro->name)) return &misc_provider;
 #endif
@@ -123,6 +137,9 @@ size_t class_getInstanceSize(ClassRecord *cls) {
     if(lab_proxy_key(cls)) return (lab_instance_bytes(lab_proxy_key(cls))+7u)&~7u;
 #endif
 #ifdef LAB_DEFAULTS
+#ifdef LAB_USERS
+    if(cls==&manager) return 40;
+#endif
     if(cls==&local_provider) return 376;
     if(cls==&misc_provider) return 48;
 #endif
@@ -286,6 +303,15 @@ void lab_register_defaults(WordMethod misc,WordMethod value) {
     record(11,&misc_meta,&lab_meta,&lab_meta,"SBMiscellaneousDefaults");
     method(8,"miscellaneousDefaults","@16@0:8",misc);
     method(10,"enableDynamicJetsamLimits","B16@0:8",value);
+}
+#endif
+#ifdef LAB_USERS
+void lab_register_user(WordMethod shared,WordMethod init,WordMethod multi) {
+    record(12,&manager,&manager_meta,&lab_root,"UMUserManager");
+    record(13,&manager_meta,&lab_meta,&lab_meta,"UMUserManager");
+    method(13,"sharedManager","@16@0:8",shared);
+    method(12,"init","@16@0:8",init);
+    method(12,"isMultiUser","B16@0:8",multi);
 }
 #endif
 void lab_classes_init(void) {
