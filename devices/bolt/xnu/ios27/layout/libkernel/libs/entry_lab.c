@@ -30,7 +30,13 @@ static Counter *observed;
 #ifdef LAB_DEFAULTS
 #ifdef LAB_USERS
 #ifdef LAB_LANGUAGE
+#ifdef LAB_VERSION
+enum { passes=4, handoffs=7, expected_objects=17 };
+extern int lab_version_begin(unsigned),lab_version_result(unsigned,void **),lab_version_finish(void);
+extern void lab_version_report(void);
+#else
 enum { passes=4, handoffs=5, expected_objects=16 };
+#endif
 extern int lab_language_begin(unsigned),lab_language_result(unsigned);
 extern int lab_language_drained(void),lab_language_finish(void);
 extern void lab_language_report(void);
@@ -87,6 +93,9 @@ int lab_pool_checkpoint(void *pool,uintptr_t guard,int argc,const char **argv
                         ,unsigned value
 #ifdef LAB_USERS
                         ,unsigned branch,unsigned multi
+#ifdef LAB_VERSION
+                        ,void **frame
+#endif
 #endif
 #endif
                         ) {
@@ -101,6 +110,9 @@ int lab_pool_checkpoint(void *pool,uintptr_t guard,int argc,const char **argv
     REQUIRE(lab_sql_result(stops));
 #ifdef LAB_LANGUAGE
     REQUIRE(lab_language_result(stops));
+#ifdef LAB_VERSION
+    REQUIRE(lab_version_result(stops,frame));
+#endif
 #endif
 #endif
 #endif
@@ -119,7 +131,7 @@ int lab_pool_checkpoint(void *pool,uintptr_t guard,int argc,const char **argv
     REQUIRE(lab_retain_count(observed)==2);
 #endif
     // Exercise the returned token before unwinding the synthetic boundary.
-    REQUIRE(objc_autorelease(objc_retain(observed))==observed && lab_retain_count(observed)==(handoffs==5?4:3));
+    REQUIRE(objc_autorelease(objc_retain(observed))==observed && lab_retain_count(observed)==(handoffs>=5?4:3));
     objc_autoreleasePoolPop(pool);
 #ifdef LAB_DEFAULTS
     REQUIRE(lab_defaults_drained());
@@ -184,6 +196,9 @@ int lab_entry_test(void) {
         REQUIRE(lab_sql_begin(i));
 #ifdef LAB_LANGUAGE
         REQUIRE(lab_language_begin(i));
+#ifdef LAB_VERSION
+        REQUIRE(lab_version_begin(i));
+#endif
 #endif
 #endif
 #endif
@@ -198,6 +213,9 @@ int lab_entry_test(void) {
         REQUIRE(lab_retain_count(observed)==1);
     }
 #ifdef LAB_DEFAULTS
+#ifdef LAB_VERSION
+    REQUIRE(lab_version_finish());
+#endif
     REQUIRE(lab_defaults_finish());
 #ifdef LAB_USERS
     REQUIRE(lab_user_finish());
@@ -214,7 +232,9 @@ int lab_entry_test(void) {
 }
 void lab_entry_report(void) {
 #ifdef LAB_DEFAULTS
-#ifdef LAB_LANGUAGE
+#ifdef LAB_VERSION
+    say("LIBKERNEL SB defaults 196 instructions, ");
+#elif defined(LAB_LANGUAGE)
     say("LIBKERNEL SB defaults 152 instructions, ");
 #elif defined(LAB_SQLITE)
     say("LIBKERNEL SB defaults 133 instructions, ");
@@ -246,6 +266,9 @@ void lab_entry_report(void) {
     lab_sql_summary();
 #ifdef LAB_LANGUAGE
     lab_language_report();
+#ifdef LAB_VERSION
+    lab_version_report();
+#endif
 #endif
 #endif
 #endif

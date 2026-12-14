@@ -100,9 +100,13 @@ DATA={12:('_lab_guard_cell',8,8),25:('_lab_image_header',0,None),
 LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 
 
-# Some language routines reuse one ADRP across multiple byte loads or stores.
+# Some routines reuse one ADRP across multiple loads or stores.
 # Each tuple identifies a word relative to that ADRP, its instruction and opcode.
-BYTE_REFS={
+SHARED_REFS={
+    'locals':[(i,'ldr x0',0xf9400000) for i in (1,105)],
+    'builds':[(i,'ldr x0',0xf9400000) for i in (1,17)],
+    'strings':[(i,'ldr x0',0xf9400000) for i in (1,15)],
+    'charsets':[(i,'ldr x0',0xf9400000) for i in (1,48)],
     'center_flags':[(i,'ldrb w8',0x39400008) for i in (1,3,6)],
     'busy':[(1,'ldrb w8',0x39400008),(35,'strb w8',0x39000008)],
 }
@@ -121,9 +125,15 @@ def assembly(values,parts=None):
                 lines[i]=('bl ' if words[i]>>31 else 'b ')+target
         for i,(symbol,reg,load) in data.items():
             lines[i]=f'adrp x{reg}, {symbol}@PAGE'
-            if load in BYTE_REFS:
-                for delta,op,_ in BYTE_REFS[load]:
+            if load in SHARED_REFS:
+                for delta,op,_ in SHARED_REFS[load]:
                     lines[i+delta]=f'{op}, [x{reg}, {symbol}@PAGEOFF]'
+                continue
+            if load=='add1':
+                lines[i+1]=f'add x1, x{reg}, {symbol}@PAGEOFF'
+                continue
+            if load=='store20':
+                lines[i+1]=f'str x20, [x{reg}, {symbol}@PAGEOFF]'
                 continue
             if load=='store_arg64':
                 lines[i+1]=f'str x0, [x{reg}, {symbol}@PAGEOFF]'
@@ -170,11 +180,20 @@ def assembly(values,parts=None):
             for flag,suffix in enumerate(('same','changed')):
                 symbol='_lab_languages_'+suffix
                 extra+=f'.globl {symbol}\n{symbol}:\nmov x0, x19\nmov w1, #{flag}\nb _lab_lang_decision\n'
+        if '_lab_build_init' in parts:
+            # Preserve the two earlier observations before x20 and x21 are reused.
+            extra+='.globl _lab_version_local\n_lab_version_local:\nstp w21, w20, [sp, #200]\nb _lab_send_local\n'
+            extra+='.globl _lab_vhold2\n_lab_vhold2:\nmov x0, x2\nb _lab_vhold\n'
+            for reg in (8,19,20,21,22,23,24,25):
+                extra+=f'.globl _lab_vdrop{reg}\n_lab_vdrop{reg}:\nmov x0, x{reg}\nb _lab_vdrop\n'
         extra+='.globl _lab_release_x1\n_lab_release_x1:\nmov x0, x1\nb _objc_release\n'
     landing=''
     if parts and '_lab_setup_entry' in parts:
         # Both paths meet here. Track the actual submission separately from w20.
         landing='adrp x8, _lab_submitted@PAGE\nldr w5, [x8, _lab_submitted@PAGEOFF]\nmov w6, w20\n'
+        if '_lab_build_init' in parts:
+            landing=landing.replace('mov w6, w20','ldr w6, [sp, #204]')
+            checkpoint='ldr w4, [sp, #200]\nmov x7, sp\n'
     elif parts and '_lab_is_multi' in parts:
         # CBZ at index 97 lands at 114. Stop the fallthrough after trace 104.
         landing="""mov w5, #1
@@ -264,8 +283,8 @@ def verify_binary(lab,binary,values,parts=None):
     def check(name,words,calls,refs):
         a=symbols[name]
         raw=section(name,4*len(words))
-        byte_words={i+d for i,(_,_,load) in refs.items() if load in BYTE_REFS
-                    for d,_,_ in BYTE_REFS[load]}
+        shared_words={i+d for i,(_,_,load) in refs.items() if load in SHARED_REFS
+                    for d,_,_ in SHARED_REFS[load]}
         def validate(actual):
             for i,word in enumerate(actual):
                 pc=a+i*4
@@ -279,11 +298,12 @@ def verify_binary(lab,binary,values,parts=None):
                     sym,reg,load=refs[i]
                     op=actual[i+1]
                     need((word&0x9f00001f)==(0x90000000|reg),'Page register')
-                    if load in BYTE_REFS:
-                        for delta,_,base in BYTE_REFS[load]:
+                    if load in SHARED_REFS:
+                        for delta,_,base in SHARED_REFS[load]:
                             op=actual[i+delta]
+                            scale=8 if base==0xf9400000 else 1
                             need(op&~(4095<<10)==base|reg<<5 and
-                                 page(pc,word)+(op>>10&4095)==symbols[sym],'Language flag reference')
+                                 page(pc,word)+(op>>10&4095)*scale==symbols[sym],'Shared data reference')
                         continue
                     if load in ('read_byte','write_byte','mark_byte'):
                         if load=='mark_byte':
@@ -294,15 +314,17 @@ def verify_binary(lab,binary,values,parts=None):
                     elif load=='store_arg': base=0xb9000000|reg<<5
                     elif load=='offset': base=0xb9800000|reg<<5|reg
                     elif load=='flags': base=0xfd400000|reg<<5
+                    elif load=='store20': base=0xf9000014|reg<<5
+                    elif load=='add1': base=0x91000001|reg<<5
                     elif load=='store_arg64': base=0xf9000000|reg<<5
                     elif load in ('replace','replace9'):
                         base=0xf9400000|reg<<5|(9 if load=='replace9' else 1)
                         need(actual[i+2]==(0xf9000000|reg<<5|(op&0x3ffc00)),'Replacement store')
                     else: base=(0x91000000|reg<<5|reg) if load is None else (0xf9400000|reg<<5|load)
                     need(op&~(4095<<10)==base,'Data reference')
-                    scale=1 if load in (None,'read_byte','write_byte','mark_byte') else 4 if load in ('offset','read_word','store_arg') else 8
+                    scale=1 if load in (None,'add1','read_byte','write_byte','mark_byte') else 4 if load in ('offset','read_word','store_arg') else 8
                     need(page(pc,word)+(op>>10&4095)*scale==symbols[sym],'Data binding')
-                elif i not in byte_words and i-1 not in refs and not (i-2 in refs and refs[i-2][2] in ('replace','replace9','mark_byte')):
+                elif i not in shared_words and i-1 not in refs and not (i-2 in refs and refs[i-2][2] in ('replace','replace9','mark_byte')):
                     need(word==words[i],'Changed startup instruction')
         actual=list(struct.unpack('<%dI'%len(words),raw))
         validate(actual)
@@ -325,7 +347,7 @@ def verify_binary(lab,binary,values,parts=None):
         if '_lab_is_multi' in parts:
             if '_lab_setup_entry' in parts:
                 x,y,z=struct.unpack('<3I',section('_lab_sb_stop',12))
-                need(x&0x9f00001f==0x90000008 and y&0xffc003ff==0xb9400105 and z==0x2a1403e6 and
+                need(x&0x9f00001f==0x90000008 and y&0xffc003ff==0xb9400105 and z==(0xb940cfe6 if '_lab_build_init' in parts else 0x2a1403e6) and
                      page(symbols['_lab_sb_stop'],x)+4*(y>>10&4095)==symbols['_lab_submitted'] and
                      symbols['_lab_io_resume']==symbols['_lab_sb_prefix']+125*4,'I/O landing')
                 from io_model import FORMAT
@@ -472,5 +494,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'language' in report:
         from language_model import continuation
+        continuation(cache,entry,result)
+    if 'version' in report:
+        from version_model import continuation
         continuation(cache,entry,result)
     return result

@@ -14,7 +14,12 @@ static ClassRecord immediate,immediate_meta;
 static ClassRecord local_provider,local_meta,misc_provider,misc_meta;
 #ifdef LAB_USERS
 static ClassRecord manager,manager_meta;
+#ifdef LAB_VERSION
+static ClassRecord boot_provider,boot_meta;
+enum { records=16 };
+#else
 enum { records=14 };
+#endif
 #else
 enum { records=12 };
 #endif
@@ -49,6 +54,9 @@ const char *sel_getName(const char *cmd) { return cmd?cmd:"<null selector>"; }
 static bool registered(const void *p) {
 #ifdef LAB_DEFAULTS
 #ifdef LAB_USERS
+#ifdef LAB_VERSION
+    if(p==&boot_provider) return true;
+#endif
     if(p==&manager) return true;
 #endif
     if(p==&local_provider || p==&misc_provider) return true;
@@ -67,6 +75,9 @@ bool class_isMetaClass(ClassRecord *cls) {
 #endif
 #ifdef LAB_DEFAULTS
 #ifdef LAB_USERS
+#ifdef LAB_VERSION
+    if(cls==&boot_meta) return true;
+#endif
     if(cls==&manager_meta) return true;
 #endif
     if(cls==&local_meta || cls==&misc_meta) return true;
@@ -85,6 +96,9 @@ ClassRecord *objc_lookUpClass(const char *name) {
 #endif
 #ifdef LAB_DEFAULTS
 #ifdef LAB_USERS
+#ifdef LAB_VERSION
+    if(name && boot_provider.ro && !strcmp(name,boot_provider.ro->name)) return &boot_provider;
+#endif
     if(name && manager.ro && !strcmp(name,manager.ro->name)) return &manager;
 #endif
     if(name && local_provider.ro && !strcmp(name,local_provider.ro->name)) return &local_provider;
@@ -138,6 +152,9 @@ size_t class_getInstanceSize(ClassRecord *cls) {
 #endif
 #ifdef LAB_DEFAULTS
 #ifdef LAB_USERS
+#ifdef LAB_VERSION
+    if(cls==&boot_provider) return 48;
+#endif
     if(cls==&manager) return 40;
 #endif
     if(cls==&local_provider) return 376;
@@ -312,6 +329,15 @@ void lab_register_user(WordMethod shared,WordMethod init,WordMethod multi) {
     method(13,"sharedManager","@16@0:8",shared);
     method(12,"init","@16@0:8",init);
     method(12,"isMultiUser","B16@0:8",multi);
+}
+#endif
+#ifdef LAB_VERSION
+void lab_register_boot(WordMethod getter,WordMethod read) {
+    record(14,&boot_provider,&boot_meta,&lab_root,"SBBootDefaults");
+    record(15,&boot_meta,&lab_meta,&lab_meta,"SBBootDefaults");
+    method(8,"bootDefaults","@16@0:8",getter);
+    method(14,"lastSystemBuildVersion","@16@0:8",read);
+    method(14,"lastRestoreIdentifier","@16@0:8",read);
 }
 #endif
 void lab_classes_init(void) {

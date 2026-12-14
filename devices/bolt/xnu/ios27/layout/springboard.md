@@ -2,6 +2,48 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Boot defaults and system version
+
+The paired `--sb-version` workload continues from word 152 through 195 of `_SBSystemAppMain`. It reaches the saved restore identifier and stops before the following path lookup. The guest checks the actual values in the startup frame at byte offsets 72 (dictionary), 104 (boot defaults), 152 (previous build), 160 (current build) and 168 (restore identifier). The harness saves the earlier Boolean and user-mode results separately before their registers are reused.
+
+* [Version code selection and validation](version_model.py) pins eleven source ranges from the private 24A446 cache. The boot getter and allocation callback both use a signed 32-bit ivar offset load. Scaling those loads by four locates the same offset cell as the `_lazy_bootDefaults` ivar table entry. Its value is 56. The earlier value of 32 came from incorrectly scaling the load by eight.
+* The relocated getter creates one 48-byte `SBBootDefaults` provider through the project runtime. The first two registrations in `_bindAndRegisterDefaults` bind `lastSystemBuildVersion` to `SBLastSystemVersion` and `lastRestoreIdentifier` to `SBLastRestoreIdentifier`. The test returns there. ARM64e uses the signed stack block, while baseline uses a borrowed capture and a function callback.
+* The host extracts the original `/System/Library/CoreServices/SystemVersion.plist` from the private APFS image with 7-Zip. It verifies SHA-256 and the three expected fields using plistlib. The guest receives the original XML bytes. The relocated `_CFCopySystemVersionDictionary` and its initialization path use a [local read-only provider](libkernel/libs/version_lab.c) for those three string fields. Four copies share one cached dictionary. The guest verifies iPhone OS 27.0.1, build `24A446`.
+* Both initializer sends use Apple's relocated `SBFBuildVersion initWithString:` body. Project adapters supply allocation, superclass initialization, ASCII string operations and lifetime management. The 48-byte layout has separate reference accounting. At the checkpoint the harness calls the five original getters and the precision comparator. Destruction runs the relocated cleanup routine. Each client checks all eight allocations, including the failed initializer for the absent saved build.
+
+| Controlled previous build | Restore identifier | Current compared with previous at precision 0 / 1 / 2 |
+| --- | --- | --- |
+| Absent | Absent | Previous initializer returns nil, comparison skipped |
+| `24A446` | Absent | Equal / equal / equal |
+| `23Z99` | `lab-restore` | Greater / greater / greater |
+| `24A446b` | `lab-restore` | Equal / equal / less |
+
+The comparison is an extra check at the stopping point. The saved preferences are fixtures. This workload does not read a device's preferences, launch the SpringBoard UI, or provide general Foundation string and file support.
+
+### Paired results
+
+Each row counts four startup cases per client and three clients per boot. Both profiles used the same kernel and RAM disk within each pair. Results include the independent rebuild.
+
+| Build | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across 16 boots, 48 clients ran 192 startup cases and 432 comparisons. Each build rejected 11 altered code ranges, 3 changed plist inputs, 3,692 altered instruction words and 3,276 modified transcripts. The independent builds matched on interpreter, RAM disk, runtime records and catalogs.
+
+Run from the fork root with the [private inputs](../../../../paired-qemu.md), 7-Zip (`7zz`) and the raw APFS image at `$lab/ios-inputs/24A446/images/system.dmg`.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-version
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-version
+```
+
+The paired runner includes this workload in `--startup`. Private results stay under `storage-lab/pac-kernel/apple-sb-version`. The static continuation in `next-messages.json` starts with `NSSearchPathForDirectoriesInDomains(5,1,1)` and appends `SpringBoard/SBLastRestoreIdentifier` before the file read. These calls have not run in this workload.
+
 ## Language notification and preferred languages
 
 The paired `--sb-language` workload reaches instruction offset 152 of `_SBSystemAppMain`. Each pass registers for `com.apple.language.changed`, asks `NSLocale` for the preferred languages and replaces the saved list. The harness posts a matching notification inside the guest and drains the main queue. It stops at the comparison decision. There is no change to the Mac or phone language.
@@ -36,7 +78,7 @@ suite=devices/bolt/xnu/ios27/layout
 "$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-language
 ```
 
-The paired runner includes this workload in `--startup`. Private results stay under `storage-lab/pac-kernel/apple-sb-language`. The next main-thread sends resolve to `localDefaults` and `bootDefaults`. Separate cache inspection shows that the boot defaults getter uses a once block to allocate a 48-byte `SBBootDefaults` instance and stores it at offset 32 in the local defaults object. This test stops before those sends and does not render SpringBoard.
+The paired runner includes this workload in `--startup`. Private results stay under `storage-lab/pac-kernel/apple-sb-language`. The next main-thread sends resolve to `localDefaults` and `bootDefaults`. Separate cache inspection shows that the boot defaults getter uses a once block to allocate a 48-byte `SBBootDefaults` instance and stores it at offset 56 in the local defaults object. This test stops before those sends and does not render SpringBoard.
 
 ## SQLite configuration and AppSupport defaults
 

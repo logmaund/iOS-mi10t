@@ -17,7 +17,12 @@ ClassRecord *lab_defaults_class,*lab_local_class,*lab_misc_class;
 uintptr_t lab_local_once,lab_misc_once;
 Counter *lab_local_object;
 int32_t lab_misc_offset;
-#ifdef __arm64e__
+#ifdef LAB_VERSION
+enum { local_sends=2 };
+#else
+enum { local_sends=1 };
+#endif
+#if defined(__arm64e__) || defined(LAB_VERSION)
 void *lab_stack_class;
 uint64_t lab_block_flags;
 uintptr_t lab_descriptor[3];
@@ -70,7 +75,7 @@ static uintptr_t miscellaneous(void *obj,const char *cmd,uintptr_t arg) {
     return (uintptr_t)result;
 }
 static uintptr_t dynamic_limit(void *obj,const char *cmd,uintptr_t arg) {
-    if(!obj || obj!=weak_misc || strcmp(cmd,limit_selector) || reads+1!=miscs || locals!=miscs) {
+    if(!obj || obj!=weak_misc || strcmp(cmd,limit_selector) || reads+1!=miscs || locals!=reads*local_sends+1) {
         errors++;
         return 0;
     }
@@ -86,7 +91,7 @@ int lab_defaults_setup(const char *suite,const char *name,const char *sel,int of
     domain=suite; key=name; limit_selector=sel; registered_value=value;
     CHECK(offset==176 && registered_value);
     lab_misc_offset=offset;
-#ifdef __arm64e__
+#if defined(__arm64e__) || defined(LAB_VERSION)
     lab_stack_class=_NSConcreteStackBlock;
     lab_block_flags=0xc0000000;
     lab_descriptor[0]=0xc0008000;
@@ -117,9 +122,9 @@ int lab_defaults_begin(unsigned pass) {
 }
 int lab_defaults_result(unsigned pass,unsigned value) {
     CHECK(!errors && pass<4 && value==(pass!=1));
-    CHECK(requests==previous_requests+value && reads==pass+1 && locals==reads && miscs==reads);
+    CHECK(requests==previous_requests+value && reads==pass+1 && locals==reads*local_sends && miscs==reads);
     CHECK(lab_local_once==UINTPTR_MAX && lab_misc_once==UINTPTR_MAX);
-    CHECK(weak_local && weak_misc && lab_retain_count(weak_local)==2 && lab_retain_count(weak_misc)==2);
+    CHECK(weak_local && weak_misc && lab_retain_count(weak_local)==1+local_sends && lab_retain_count(weak_misc)==2);
     return 1;
 }
 int lab_defaults_drained(void) {

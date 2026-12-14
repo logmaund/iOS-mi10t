@@ -67,6 +67,15 @@ static int defaults_setup(void) {
     }
     MUST(lab_user_setup(fields));
 #endif
+#ifdef LAB_VERSION
+    extern int lab_version_setup(const char *);
+    for(W i=0;i<sizeof(version_ranges)/sizeof(version_ranges[0]);i++) {
+        const Q *row=version_ranges[i];
+        const U *bytes=view_at(row[0],row[1]);
+        MUST(bytes && mix(FNV_SEED,bytes,row[1])==row[2]);
+    }
+    MUST(lab_version_setup(version_plist));
+#endif
 #ifdef LAB_LANGUAGE
     extern int lab_language_setup(void);
     for(W i=0;i<sizeof(language_ranges)/sizeof(language_ranges[0]);i++) {
