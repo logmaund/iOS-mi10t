@@ -17,6 +17,11 @@ struct dispatch_queue_s {
     struct dispatch_object_s base;
     dispatch_continuation_t items_head,items_tail;
     unsigned width,active,barrier;
+#ifdef LAB_QUEUES
+    unsigned suspended;
+    void *context;
+    char label[48];
+#endif
 };
 typedef struct dispatch_group_s {
     struct dispatch_object_s base;

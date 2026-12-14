@@ -1,5 +1,5 @@
 // Project implementation of the libdispatch-1415 Mach SPI subset. One
-// serialized owner, copied simple messages, one asynchronous waiter.
+// serialized owner, copied simple messages, bounded asynchronous waiters.
 #define DM_API __attribute__((noinline,used))
 typedef unsigned long DMReason;
 enum { dm_connected=1,dm_received,dm_sent,dm_failed,dm_unsent,dm_barrier,
@@ -18,12 +18,24 @@ typedef struct {
     void (*reply)(void *,DMReason,DMMessage);
     bool (*sigterm)(void *);
 } DMHooks;
+#ifdef LAB_QUEUES
+enum { dm_capacity=4 };
+#else
+enum { dm_capacity=1 };
+#endif
+typedef struct {
+    Port port;
+    void *context;
+    dispatch_queue_t queue;
+} DMWaiter;
 typedef struct {
     EventLoop events;
-    dispatch_queue_t queue,reply_queue;
+    dispatch_queue_t queue;
     DMHandler handler;
-    void *context,*reply_context;
-    Port send,waiter,checkin_port;
+    void *context;
+    Port send,checkin_port;
+    DMWaiter waiters[dm_capacity];
+    unsigned workers;
     DMMessage checkin;
     unsigned fences,pending,queued;
     bool active,canceled;
@@ -110,19 +122,38 @@ DM_API void dispatch_mach_connect(DMChannel c,Port receive,Port send,DMMessage c
 DM_API Port dispatch_mach_get_checkin_port(DMChannel c) {
     return c->canceled?UINT32_MAX:c->checkin_port;
 }
+static DMWaiter *dm_find(DMChannel c,Port p) {
+    for(unsigned i=0;i<dm_capacity;i++) if(c->waiters[i].port==p) return c->waiters+i;
+    return NULL;
+}
 static void dm_complete(DMChannel c,DMReason reason,DMMessage m) {
-    Port p=c->waiter;
-    CHECK(p && m->packet.buf.h.local==p);
+    Port p=m->packet.buf.h.local;
+    DMWaiter *w=dm_find(c,p);
+    CHECK(p && w);
     loop_change(&c->events,p,EVFILT_MACHPORT,EV_DELETE,0,0);
-    c->waiter=0;
-    m->context=c->reply_context;
-    c->reply_context=NULL;
-    dispatch_queue_t q=c->reply_queue;
-    c->reply_queue=NULL;
+    m->context=w->context;
+    dispatch_queue_t q=w->queue;
+    *w=(DMWaiter){0};
     if(!q) {
         dm_notify(c,reason==dm_lost?dm_disconnected:dm_received,m,0);
         return;
     }
+#ifdef LAB_QUEUES
+    if(q!=&main_lane) {
+        // Keep ownership changes on the original lane. The worker borrows
+        // the message until the hook returns. Cancellation must wait for it.
+        c->workers++;
+        dispatch_async(q,^{
+            dm_hooks->reply(c->context,reason,m);
+            dispatch_async(c->queue,^{
+                dm_release(m);
+                CHECK(c->workers);
+                if(!--c->workers && c->canceled) dm_notify(c,dm_canceled,NULL,0);
+            });
+        });
+        return;
+    }
+#endif
     c->pending++;
     dispatch_async(q,^{
         dm_hooks->reply(c->context,reason,m);
@@ -132,7 +163,10 @@ static void dm_complete(DMChannel c,DMReason reason,DMMessage m) {
 }
 static void dm_disconnect(DMChannel c) {
     CHECK(!c->fences && !c->queued);
-    if(c->waiter) dm_complete(c,dm_lost,dm_right(0,c->waiter));
+    for(unsigned i=0;i<dm_capacity;i++) {
+        Port p=c->waiters[i].port;
+        if(p) dm_complete(c,dm_lost,dm_right(0,p));
+    }
     if(c->checkin) {
         DMMessage m=c->checkin;
         c->checkin=NULL;
@@ -157,10 +191,11 @@ DM_API void dispatch_mach_cancel(DMChannel c) {
         c->events.inbox=0;
         dm_notify(c,dm_disconnected,dm_right(0,p),0);
     }
-    dm_notify(c,dm_canceled,NULL,0);
+    if(!c->workers) dm_notify(c,dm_canceled,NULL,0);
 }
 static void dm_destroy(DMChannel c) {
-    CHECK(c->canceled && !c->pending && !c->queued && !c->fences && !c->waiter && !c->checkin);
+    CHECK(c->canceled && !c->pending && !c->queued && !c->fences && !c->workers && !c->checkin);
+    for(unsigned i=0;i<dm_capacity;i++) CHECK(!c->waiters[i].port);
     loop_empty(&c->events);
     CHECK(!syscall6(SYS_close,c->events.fd,0,0,0,0,0));
     mfm_free(c);
@@ -188,13 +223,14 @@ static void dm_send_now(DMChannel c,DMMessage m,DMReason *result,int *error) {
 }
 // A queued submission owns a message reference until its disposition
 // has reached the direct hook or the queued handler. The caller registers
-// the one reply port before this lane can drain the queued submission.
+// the request’s reply port before this lane can drain the queued submission.
 static void dm_submit(DMChannel c,DMMessage m,unsigned opts,unsigned long flags,
                       DMReason *result,int *error,bool async_reply) {
     CHECK(c->active && !opts && !flags && result && error);
     *error=0;
     if(c->canceled) { *result=dm_unsent; return; }
     if(c->fences || c->queued) {
+        Port reply=m->packet.buf.h.local;
         m->refs++;
         c->queued++;
         *result=dm_deferred;
@@ -203,7 +239,7 @@ static void dm_submit(DMChannel c,DMMessage m,unsigned opts,unsigned long flags,
             int err;
             dm_send_now(c,m,&status,&err);
             c->queued--;
-            if(async_reply && status!=dm_sent) dm_complete(c,dm_lost,dm_right(0,c->waiter));
+            if(async_reply && status!=dm_sent) dm_complete(c,dm_lost,dm_right(0,reply));
             dm_notify(c,status,m,err);
         });
         return;
@@ -237,24 +273,34 @@ DM_API DMMessage dispatch_mach_send_with_result_and_wait_for_reply(DMChannel c,D
 DM_API void dispatch_mach_send_with_result_and_async_reply_4libxpc(DMChannel c,DMMessage m,
         unsigned opts,unsigned long flags,DMReason *result,int *error) {
     Header *h=&m->packet.buf.h;
-    CHECK(!c->waiter && h->local && h->local!=c->events.inbox && ((h->bits>>8)&31)==MAKE_ONCE);
+    Port port=h->local;
+    CHECK(port && port!=c->events.inbox && ((h->bits>>8)&31)==MAKE_ONCE);
+    DMWaiter *slot=dm_find(c,0);
+    if(!slot || dm_find(c,port)) {
+        *result=dm_unsent;
+        *error=0;
+        return;
+    }
     dispatch_queue_t q=dm_hooks->queue(m->context);
+#ifdef LAB_QUEUES
+    CHECK(!q || q==&main_lane || mq_serial(q));
+#else
     CHECK(!q || q==&main_lane);
+#endif
     dm_submit(c,m,opts,flags,result,error,true);
     if(*result!=dm_sent && *result!=dm_deferred) return;
-    c->reply_context=m->context;
-    c->reply_queue=q;
-    c->waiter=h->local;
-    loop_change(&c->events,c->waiter,EVFILT_MACHPORT,EV_ADD,0,0);
+    *slot=(DMWaiter){port,m->context,q};
+    loop_change(&c->events,port,EVFILT_MACHPORT,EV_ADD,0,0);
 }
 static void dm_poll(DMChannel c) {
     CHECK(c->active && !c->canceled);
     struct kevent e=loop_wait(&c->events);
     CHECK(e.filter==EVFILT_MACHPORT && e.ident && e.ident==e.data);
     Port p=e.ident;
-    CHECK(p==c->waiter || p==c->events.inbox);
+    bool waiting=dm_find(c,p)!=NULL;
+    CHECK(waiting || p==c->events.inbox);
     DMMessage m=dm_receive(p);
-    if(p==c->waiter) dm_complete(c,m->packet.buf.h.id==rpc_abandoned?dm_lost:dm_received,m);
+    if(waiting) dm_complete(c,m->packet.buf.h.id==rpc_abandoned?dm_lost:dm_received,m);
     else dm_notify(c,dm_received,m,0);
 }
 

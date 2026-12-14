@@ -1,7 +1,11 @@
 // Exercise the scale process, then reconnect to a local peer so the test
 // controls exactly when a right is handed off, replied to or abandoned.
 enum { peer_first=8171, peer_question, peer_answer, peer_hold };
+// A batch and its first job may share an address. Use a common leading
+// field and select the callback by queue, never by pointer identity.
+typedef struct { dispatch_queue_t target; } DMRoute;
 typedef struct {
+    DMRoute route;
     RpcClient *rpc;
     DMChannel channel;
     Port peer,reply,held;
@@ -51,15 +55,20 @@ static bool dm_direct(void *ctx,DMReason reason,DMMessage m,int error) {
     return true;
 }
 static dispatch_queue_t dm_reply_queue(void *ctx) {
-    DMTrial *t=ctx;
-    CHECK(t && t->reply && t->channel);
-    return &main_lane;
+    CHECK(ctx);
+    return ((DMRoute *)ctx)->target;
 }
 static bool dm_no_signal(void *ctx) {
     CHECK(ctx);
     return false;
 }
+#ifdef LAB_QUEUES
+#include "queue_sources_lab.h"
+#endif
 static void dm_async_answer(void *ctx,DMReason reason,DMMessage m) {
+#ifdef LAB_QUEUES
+    if(dm_reply_queue(m->context)!=&main_lane) { mq_answer(ctx,reason,m); return; }
+#endif
     DMTrial *t=ctx;
     Header *h=dispatch_mach_msg_get_msg(m,NULL);
     CHECK(main_running && m->context==t && t->reply && h->local==t->reply);
@@ -157,7 +166,7 @@ static void dm_request(DMTrial *t,unsigned id) {
     DMReason result;
     int err;
     dispatch_mach_send_with_result_and_async_reply_4libxpc(t->channel,m,0,0,&result,&err);
-    CHECK(result==(id==7?dm_deferred:dm_sent) && !err && t->channel->waiter==t->reply);
+    CHECK(result==(id==7?dm_deferred:dm_sent) && !err && dm_find(t->channel,t->reply));
     dm_release(m);
 }
 
@@ -165,7 +174,7 @@ void run_mach_channel(RpcClient *rpc) {
     static DMHooks hooks;
     hooks=(DMHooks){3,dm_direct,dm_reply_queue,dm_async_answer,dm_no_signal};
     dispatch_mach_hooks_install_4libxpc(&hooks);
-    DMTrial trial={.rpc=rpc,.peer=allocate_port()};
+    DMTrial trial={.route={&main_lane},.rpc=rpc,.peer=allocate_port()};
     DMTrial *t=&trial;
     CHECK(t->peer && !dm_live && !dispatch_mach_msg_create(NULL,sizeof(Header)-1,0,NULL));
     CHECK(!dispatch_mach_msg_create(NULL,sizeof(Packet)+1,0,NULL));
@@ -219,7 +228,7 @@ void run_mach_channel(RpcClient *rpc) {
     // Hold the peer's send-once right across cancel. No timer race.
     dm_request(t,peer_hold);
     dm_poll(c);
-    CHECK(loop_drain()==1 && t->held && c->waiter && !t->lost);
+    CHECK(loop_drain()==1 && t->held && dm_find(c,t->reply) && !t->lost);
     dispatch_mach_cancel(c);
     dispatch_mach_cancel(c);
     CHECK(dispatch_mach_get_checkin_port(c)==UINT32_MAX && !t->lost);
@@ -230,4 +239,7 @@ void run_mach_channel(RpcClient *rpc) {
     CHECK(loop_drain()==4 && t->lost==1 && t->canceled==1 && t->async==2);
     CHECK(!drop_send(t->held) && !dm_live && !dm_handoff_port);
     dm_destroy(c);
+#ifdef LAB_QUEUES
+    run_mach_queues();
+#endif
 }

@@ -7,6 +7,12 @@ from inventory import audit
 
 XPC='/usr/lib/system/libxpc.dylib'
 CF='/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation'
+QUEUE_CALLS={'_dispatch_'+suffix for suffix in (
+    'queue_create','queue_get_label','suspend','resume','retain','release','set_context',
+    'get_context','activate','source_create','source_get_handle','source_set_event_handler',
+    'source_set_event_handler_f','source_set_mandatory_cancel_handler',
+    'source_set_mandatory_cancel_handler_f','source_cancel','source_set_timer')}
+QUEUE_TYPES={'__dispatch_source_type_mach_recv','__dispatch_source_type_timer'}
 TARGETS={'libxpc':(XPC,20,328,2),'CoreFoundation':(CF,5,885,0)}
 need=audit.need
 
@@ -84,8 +90,13 @@ def compare(lab,work,report,matrix):
             need(len(api)==16 and api<=symbols,'Missing Mach channel definition '+name)
             disasm=subprocess.check_output([lab/'bin/llvm-objdump','-d','--no-show-raw-insn',binary],
                                           text=True)
-            calls=set(re.findall(r'\s(?:bl|b)\s+[^\n<]*<(_dispatch_mach_\w+)>',disasm))
+            calls=set(re.findall(r'\s(?:bl|b)\s+[^\n<]*<(_dispatch_\w+)>',disasm))
             need(api<=calls,('Missing Mach call sites',name,sorted(api-calls)))
+            if report.get('queues'):
+                strong={r['symbol'] for r in report['frameworks']['libxpc']['imports']
+                        if not r['weak'] and r['provider']=='/usr/lib/system/libdispatch.dylib'}
+                need(QUEUE_CALLS|QUEUE_TYPES<=strong & symbols,'Missing queue/source symbols '+name)
+                need(QUEUE_CALLS<=calls,('Missing queue call sites',name,sorted(QUEUE_CALLS-calls)))
         detail=report['interpreter_names'][name]={}
         for key,image in report['frameworks'].items():
             matches=[]

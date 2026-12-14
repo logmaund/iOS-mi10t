@@ -122,6 +122,10 @@ int layout_begin(void) {
 #ifdef LAB_CHANNEL
     say("LIBKERNEL Mach channel scale sync 52 async 54, reconnect and checkin verified\n");
     say("LIBKERNEL Mach channel 3 barriers, 2 handoffs, 1 pending waiter canceled, rights returned\n");
+#ifdef LAB_QUEUES
+    say("LIBKERNEL queues 4 pending, duplicate and overflow refused, replies 2 then 1 on 2 workers\n");
+    say("LIBKERNEL queues 2 waiter disconnects before cancel, 4 Mach events, timer cancellation ordered\n");
+#endif
 #endif
 #endif
 #endif

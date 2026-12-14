@@ -9,13 +9,21 @@ static void dx_push(dispatch_queue_t q,dispatch_continuation_t dc,dispatch_qos_t
 
 // Two runtime-owned queues share a two-thread pool. Hold the scheduler lock
 // for selection and bookkeeping only. Client callouts may submit more work.
-static struct dispatch_queue_s lanes[2];
+#ifdef LAB_QUEUES
+enum { lane_count=4 };
+#else
+enum { lane_count=2 };
+#endif
+static struct dispatch_queue_s lanes[lane_count];
 #define serial_q (&lanes[0])
 #define parallel_q (&lanes[1])
 static unsigned shutdown_pool,retired;
 static dispatch_continuation_t pick(dispatch_queue_t *selected) {
-    for(unsigned i=0;i<2;i++) {
+    for(unsigned i=0;i<lane_count;i++) {
         dispatch_queue_t q=&lanes[i];
+#ifdef LAB_QUEUES
+        if(q->suspended) continue;
+#endif
         if(q->active>=q->width || q->barrier || os_mpsc_looks_empty(os_mpsc(q,items))) continue;
         dispatch_continuation_t dc=os_mpsc_get_head(os_mpsc(q,items));
         if(dc->dc_flags&DC_FLAG_BARRIER) {
@@ -121,6 +129,9 @@ static void dispose_semaphore(dispatch_semaphore_t s) {
 #ifdef APPLE_RUNLOOP
 #include "runloop.h"
 #ifdef LAB_RPC
+#ifdef LAB_QUEUES
+#include "queue_sources.h"
+#endif
 #include "rpc_lab.h"
 #endif
 #endif
@@ -199,6 +210,9 @@ void run_dispatch(void) {
         dispatch_queue_t q=&lanes[i];
         CHECK(!q->active && !q->barrier && !q->items_head && !q->items_tail && q->base.refs==1);
     }
+#ifdef LAB_QUEUES
+    for(unsigned i=2;i<lane_count;i++) CHECK(!lanes[i].width && !lanes[i].base.refs);
+#endif
     shutdown_pool=1;
     CHECK(!pthread_cond_broadcast(&changed));
     unlock();

@@ -44,6 +44,8 @@ Two independent builds of the deferred-send test passed on December 14, 2026. Ea
 
 The controls rejected 1,452 altered transcripts per build. A separate Mac check removed each of the 16 definitions or its branch targets in turn from the tool output for each interpreter. All 64 omissions were rejected. The results cover QEMU virtual hardware.
 
+The subsequent [queue and source workload](queue_sources.md) adds a four-request channel, worker-queue callbacks and ordered source cancellation. The limits below describe `--channel`.
+
 ## Scope and reproduction
 
 The adapter runs on a single serialized main lane, with a single asynchronous waiter, copied simple messages, default send options and bounded waits. Drain queued sends and send barriers before reconnecting, canceling or making a synchronous call. The cancellation test covers a request already delivered to the peer. Other targets, concurrent senders, vouchers, descriptor transfer, alternative destructors, kernel priority handoff and signal delivery remain untested or unsupported. Only project clients and providers execute this path. Neither Apple libxpc nor SpringBoard executes.
