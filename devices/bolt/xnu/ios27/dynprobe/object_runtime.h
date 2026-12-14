@@ -9,7 +9,13 @@ typedef struct { Instance *object; unsigned refs; } Owner;
 static Owner owners[2];
 static unsigned allocated,retains,releases,freed,invalid,stage;
 static unsigned instance_sends,nil_sends,instance_super,instance_inherited;
+#ifdef POOL_TEST
+static void finish_instance(void *ptr);
+enum { owner_limit=3 };
+#else
 extern int exercise_objects(ClassRecord *,ClassRecord *);
+enum { owner_limit=2 };
+#endif
 extern int test_mode(void);
 
 static Owner *owner(void *ptr) {
@@ -41,7 +47,7 @@ void *class_createInstance(ClassRecord *cls,unsigned long extra) {
 void *objc_retain(void *ptr) {
     if(!ptr) return 0;
     Owner *slot=owner(ptr);
-    if(!slot || slot->refs>=2) { invalid++; return 0; }
+    if(!slot || slot->refs>=owner_limit) { invalid++; return 0; }
     slot->refs++;
     retains++;
     return ptr;
@@ -52,6 +58,9 @@ void objc_release(void *ptr) {
     if(!slot) { invalid++; return; }
     releases++;
     if(--slot->refs) return;
+#ifdef POOL_TEST
+    finish_instance(ptr);
+#endif
     slot->object=0;
     if(syscall6(73,(long)ptr,16384,0,0,0,0)) { invalid++; return; }
     freed++;
@@ -63,6 +72,7 @@ void objc_storeStrong(void **destination,void *value) {
     objc_release(old);
 }
 
+#ifndef POOL_TEST
 int checkpoint(unsigned next) {
     if(invalid || next!=stage+1 || allocated!=2 || retains!=1) return 0;
     stage=next;
@@ -77,6 +87,8 @@ int checkpoint(unsigned next) {
     }
     return 1;
 }
+
+#endif
 
 static int send_instance(ClassRecord *receiver,const char *cmd,int arg) {
     if(!receiver) { nil_sends++; return 0; }
@@ -101,6 +113,9 @@ static int send_instance_super(const Super *s,const char *cmd,int arg) {
     return invoke(lookup(child->parent,cmd),s->receiver,cmd,arg);
 }
 
+#ifdef POOL_TEST
+#include "pool_runtime.h"
+#else
 static int run_objects(void) {
     int result=exercise_objects(root,child);
     // Check after ARC has cleared all locals, even on an early return.
@@ -120,3 +135,4 @@ static int run_objects(void) {
     STEP("instance dispatch and ARC balanced");
     return result;
 }
+#endif

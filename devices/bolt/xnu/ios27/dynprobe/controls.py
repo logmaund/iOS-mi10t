@@ -23,12 +23,12 @@ def controls(lab,suite):
                                   ('AlphaEdge',ALPHA,BETA),('BetaEdge',BETA,ALPHA),
                                   ('BadBeta',BETA,None)]:
             inspect(out/('lib'+name+'.dylib'),identity,dep,SYSTEM)
-    if suite in ('objc','objects'):
+    if suite in ('objc','objects','pools'):
         from fixture import SYSTEM
-        from class_probe import inspect, BUILDS, OBJECT_BUILDS, check_inventory
+        from class_probe import inspect, BUILDS, OBJECT_BUILDS, POOL_BUILDS, check_inventory
         check_inventory(lab)
-        builds=OBJECT_BUILDS if suite=='objects' else BUILDS
-        layouts=[inspect(out/('Obj'+name+'.dylib'),lab/'bin',SYSTEM,suite=='objects')
+        builds={'objc':BUILDS,'objects':OBJECT_BUILDS,'pools':POOL_BUILDS}[suite]
+        layouts=[inspect(out/('Obj'+name+'.dylib'),lab/'bin',SYSTEM,suite!='objc',suite=='pools')
                  for name,_,_ in builds]
         need(layouts.count(layouts[0])==len(layouts),'Changed class layout')
     rejected=0
@@ -69,7 +69,7 @@ def controls(lab,suite):
                     changes.append(('\n'.join(ordered),'\n'.join(reversed(ordered))))
                     changes.append((alpha,'DYN Alpha second\nDYN Alpha first'))
                     changes.append((f'exited with {status}','exited with 58' if status==57 else 'exited with 57'))
-            if suite in ('objc','objects'):
+            if suite in ('objc','objects','pools'):
                 changes.append(('ARCH finished','DYN Child +load\nARCH finished'))
                 if status<100:
                     changes.extend([('DYN Root +load\nDYN Child +load','DYN Child +load\nDYN Root +load'),
@@ -86,6 +86,16 @@ def controls(lab,suite):
                          'DYN child freed\nDYN root freed while child live')])
                 else:
                     changes.append(('ARCH finished','DYN instance dispatch and ARC balanced\nARCH finished'))
+            if suite=='pools':
+                changes.extend([('DYN child dealloc','DYN root dealloc'),
+                                ('DYN root dealloc','DYN root dealloc\nDYN root dealloc'),
+                                ('ARCH finished','DYN two pools three weak slots\nARCH finished')])
+                if status<100:
+                    changes.extend([('DYN all weak slots nil','DYN inner weak nil outer and moved live'),
+                                    ('DYN child dealloc\nDYN inner weak nil outer and moved live',
+                                     'DYN inner weak nil outer and moved live\nDYN child dealloc')])
+                else:
+                    changes.append(('DYN early return drained both pools','DYN dealloc and pool ownership balanced'))
             for old,new in changes:
                 need(old in text,('Missing control source',label,cpu,old))
                 try:
@@ -100,7 +110,7 @@ def controls(lab,suite):
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     modes=parser.add_mutually_exclusive_group()
-    for mode in ('relay','startup','objc','objects'):
+    for mode in ('relay','startup','objc','objects','pools'):
         modes.add_argument('--'+mode,action='store_const',dest='suite',const=mode)
     parser.add_argument('lab',type=Path)
     args=parser.parse_args()

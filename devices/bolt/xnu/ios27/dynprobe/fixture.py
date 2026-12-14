@@ -79,8 +79,8 @@ def plan(tools,out,profiles,dependency,roots):
     (out/'plan.h').write_text(header)
 
 
-def build(lab,out,*,via_relay=False,initializers=False,classes=False,objects=False):
-    need(sum((via_relay,initializers,classes,objects))<=1,"Separate test suites")
+def build(lab,out,*,via_relay=False,initializers=False,classes=False,objects=False,pools=False):
+    need(sum((via_relay,initializers,classes,objects,pools))<=1,"Separate test suites")
     out.mkdir(parents=True,exist_ok=True)
     tools=lab/'bin'
     def call(*args):
@@ -104,11 +104,13 @@ def build(lab,out,*,via_relay=False,initializers=False,classes=False,objects=Fal
         f'slots->slot{i}={sources[p[:2]]};\n' for i,p in enumerate(profiles)))
     target,dependency,flags=['libProbe2.dylib'],PROBE,[]
     roots=[]
-    if classes or objects:
+    if classes or objects or pools:
         import class_probe
-        flags=['-DCLASS_TEST']+(['-DOBJECT_TEST'] if objects else [])
+        flags=['-DCLASS_TEST']
+        if objects or pools: flags.append('-DOBJECT_TEST')
+        if pools: flags.append('-DPOOL_TEST')
         roots=[class_probe.LIB]
-        target+=class_probe.link(lab,out,here,cc,ld,call,SYSTEM,objects)
+        target+=class_probe.link(lab,out,here,cc,ld,call,SYSTEM,objects or pools,pools)
     if initializers:
         import startup
         flags=['-DSTARTUP_TEST']

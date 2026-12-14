@@ -39,7 +39,9 @@ static int exercise_objc(Byte *app) {
     }
     if(syscall6(PROTECT,addr+2*PAGE,3*PAGE,1,0,0,0) ||
        syscall6(PROTECT,addr+PAGE,PAGE,5,0,0,0)) return 135;
-#ifdef OBJECT_TEST
+#ifdef POOL_TEST
+    REPORT("DYN 42 pool rebases");
+#elif defined(OBJECT_TEST)
     REPORT("DYN 41 object rebases");
 #else
     REPORT("DYN 31 class rebases");

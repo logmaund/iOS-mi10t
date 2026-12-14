@@ -3,6 +3,9 @@
 #include "classes.h"
 
 extern void note_load(unsigned step);
+#ifdef POOL_TEST
+extern void note_dealloc(void *object,int last_value);
+#endif
 #ifdef OBJECT_TEST
 int test_mode(void) { return TEST_MODE; }
 #endif
@@ -10,6 +13,9 @@ int test_mode(void) { return TEST_MODE; }
 #ifdef OBJECT_TEST
 - (int)probe:(int)x { return value+x; }
 - (int)bias:(int)x { value+=x; return value; }
+#ifdef POOL_TEST
+- (void)dealloc { note_dealloc(self,value); }
+#endif
 #endif
 + (void)load { note_load(1); }
 + (int)probe:(int)x { return x+1; }

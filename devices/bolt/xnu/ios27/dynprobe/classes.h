@@ -7,6 +7,9 @@ __attribute__((objc_root_class))
 }
 - (int)probe:(int)x;
 - (int)bias:(int)x;
+#ifdef POOL_TEST
+- (void)dealloc;
+#endif
 #endif
 + (void)load;
 + (int)probe:(int)x;

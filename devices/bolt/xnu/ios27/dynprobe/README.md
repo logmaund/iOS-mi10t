@@ -102,6 +102,23 @@ The two early stops are intentional. The failure cases inject a refusal in the t
 
 The fixture supports two live instances with scalar state and at most two owners per instance. It is single-threaded and has no general-purpose Objective-C allocator, dealloc methods, weak references, autorelease pools or Foundation. It runs project code only. No phone was used for this test.
 
+## Weak references, nested autorelease pools and destruction
+
+The [pool client](pools.m) uses Clang ARC, three weak variables and two nested autorelease pools. The test helper retains each object once and schedules that release in the current pool. The client clears both original strong variables. It moves one weak variable from the child to the root before either object is destroyed. The [project runtime](pool_runtime.h) checks each object's owner count and the pending pool releases at the boundaries.
+
+The root class defines a [compiled Objective-C dealloc method](classes.m) that both objects use. It reports the last integer value while the object is still mapped. The test requires exactly one call per object, child first, then root. After each call the runtime clears the corresponding weak variables and unmaps that object's page. The normal run verifies that both weak variables targeting the root remain usable after child destruction. It checks all three for nil after the outer pool drains.
+
+| Variant | QEMU max | Cortex-A710 | Observation |
+| --- | ---: | ---: | --- |
+| Original | 57 | 57 | The child and root were destroyed at their respective pool boundaries |
+| Changed override | 59 | 59 | Calling through a weak variable returned 7 in place of 5 |
+| Strong owner held | 57 | 57 | The child remained callable after the inner pool drained until its owner was cleared |
+| Early return | 150 | 150 | Returning from inside both pools drained them in order and released both pages |
+
+The early return is intentional. All eight guests returned to the shell. The test checks two pushes and pops, three weak registrations, one reassignment, three cleared weak variables, three weak variable cleanups and balanced reference counts. The host checks all 42 metadata references, including 15 authenticated references. It verifies the generated pool and weak reference calls against the expected fixture layout. The checker accepted the eight original reports and rejected 250 altered ones. Logs are in storage-lab/pac-kernel/pools/full.
+
+This subset of the [Clang ARC operations](https://clang.llvm.org/docs/AutomaticReferenceCounting.html) uses fixed storage for two objects, three weak variables and two pending releases on a single thread. It tests ordinary returns with exceptions disabled for this client. It does not implement thread-safe weak references, exception unwinding, a general Objective-C runtime or Apple frameworks. The iOS files remain data-only inputs.
+
 ## Reproduce on the development Mac
 
 Use the [ARM64e kernel build and matrix reference](../pac-kernel/README.md), the existing [iOS inspection inputs](../userspace/README.md), and the local Apple and LLVM toolchains. From this directory run the commands below. The test starts the pair of QEMU models concurrently per case. The existing guest root builder emits Mac SDK warnings while cross-compiling.
@@ -120,6 +137,8 @@ py="$lab/.venv/bin/python"
 "$py" -B controls.py --objc "$lab"
 "$py" -Bu test.py --objects "$lab"
 "$py" -B controls.py --objects "$lab"
+"$py" -Bu test.py --pools "$lab"
+"$py" -B controls.py --pools "$lab"
 ```
 
 The private output directory is storage-lab/pac-kernel/dynprobe/full. It contains summary.log, eight serial logs, the generated layout and the fixture images. [controls.py](controls.py) checks the files in each of the four packaged disks, verifies each original report and rejects 84 altered reports. Rebuilding the prior static test with the shared RAM disk helper reproduced its original SHA-256.

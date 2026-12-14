@@ -4,6 +4,7 @@ from profiles import compare, decode, imports, macho, need
 from audit import cut, string, u32
 
 LIB='/usr/lib/libObjProbe.dylib'
+POOL_BUILDS=[('Base',2,0),('Changed',4,0),('Held',2,3),('Early',2,4)]
 OBJECT_BUILDS=[('Base',2,0),('Changed',4,0),('Declined',2,1),('Held',2,2)]
 BUILDS=[('Base',2,0),('Changed',4,0),('BadLoad',2,1)]
 
@@ -21,7 +22,7 @@ def check_inventory(lab):
     print('PASS read-only inventory of 23 Objective-C imports, 134 binding sites and 70 non-lazy entries')
 
 
-def inspect(path,tools,system,objects=False):
+def inspect(path,tools,system,objects=False,pools=False):
     data=path.read_bytes()
     meta=macho(data)
     need(meta['kind']==6 and meta['id']==LIB and meta['dependencies']==[system] and
@@ -54,6 +55,7 @@ def inspect(path,tools,system,objects=False):
     need(text<=entry<=text+size-4 and entry%4==0,'Class test entry')
     listing=subprocess.check_output(['/usr/bin/dyld_info','-fixups','-objc',path],text=True)
     records={}
+    common,length=sections[b'__common']
     for site,kind,target in re.findall(r'\s(0x\w+)\s+(auth-rebase|rebase)\s+(0x\w+)',listing):
         site,target=int(site,16),int(target,16)
         need(32768<=site<(81952 if objects else 81944) and site%8==0 and site not in records,'Class fixup')
@@ -65,9 +67,9 @@ def inspect(path,tools,system,objects=False):
                  tag in (0xc310,0x6ae1,0xb5ab,0x61f8),'Metadata policy')
         else:
             need(raw>>62==0 and raw&((1<<51)-1)==target,'Plain rebase')
-        need(16384<=target<(82096 if objects else 82000),'Fixture target')
+        need(16384<=target<common+length,'Fixture target')
         records[site]=(target,tag,raw)
-    need(len(records)==(41 if objects else 31) and not auth,'Fixup count')
+    need(len(records)==(42 if pools else 41 if objects else 31) and not auth,'Fixup count')
 
     def ref(site): return records[site][0]
     def relative(site): return site+struct.unpack_from('<i',data,site)[0]
@@ -86,7 +88,8 @@ def inspect(path,tools,system,objects=False):
                  u32(data,ref(row))==offset and u32(data,row+28)==width,'Ivar layout')
     lists=[(root,'BoltRoot','+',['load','probe:','bias:']),(child,'BoltChild','+',['load','probe:'])]
     if objects:
-        lists.extend([(root,'BoltRoot','-',['probe:','bias:']),(child,'BoltChild','-',['probe:'])])
+        selectors=['probe:','bias:']+(['dealloc'] if pools else [])
+        lists.extend([(root,'BoltRoot','-',selectors),(child,'BoltChild','-',['probe:'])])
     for cls,name,kind,selectors in lists:
         ro=ref((ref(cls) if kind=='+' else cls)+32)
         need(string(data,ref(ro+24))==name and string(data,ref(ref(cls+32)+24))==name,'Class name')
@@ -97,12 +100,17 @@ def inspect(path,tools,system,objects=False):
             imp=relative(row+8)
             need(text<=imp<=text+size-4 and imp%4==0 and string(data,ref(relative(row)))==selector,
                  'Class selector')
-            need(string(data,relative(row+4))==('v16@0:8' if selector=='load' else 'i20@0:8i16'),
+            need(string(data,relative(row+4))==('v16@0:8' if selector in ('load','dealloc') else 'i20@0:8i16'),
                  'Method signature')
             need(f'0x{imp:08X}  {kind}[{name} {selector}]' in listing,'Method disagreement')
     disassembly=subprocess.check_output([tools/'llvm-objdump','-d',path],text=True)
     calls_expected=[('_objc_msgSend',3),('_objc_msgSendSuper2',2 if objects else 1)]
-    if objects:
+    if pools:
+        calls_expected.extend([('_class_createInstance',2),('_pool_checkpoint',4),('_defer_release',2),
+                               ('_objc_autoreleasePoolPush',2),('_objc_autoreleasePoolPop',2),
+                               ('_objc_storeWeak',4),('_objc_loadWeakRetained',10),('_objc_destroyWeak',3),
+                               ('_objc_storeStrong',7)])
+    elif objects:
         calls_expected.extend([('_class_createInstance',2),('_checkpoint',4),('_objc_storeStrong',6)])
     for symbol,count in calls_expected:
         calls=re.findall(r'\bbl\s+0x[0-9a-f]+ <'+symbol+r'>',disassembly)
@@ -110,26 +118,30 @@ def inspect(path,tools,system,objects=False):
     return entry,records
 
 
-def link(lab,out,here,cc,ld,call,system,objects=False):
+def link(lab,out,here,cc,ld,call,system,objects=False,pools=False):
     flags=['-fvisibility=hidden','-I',lab/'hakios/tools/qemu-init']
     arc=[]
     if objects:
         flags.append('-DOBJECT_TEST')
-        cc(here/'lifetime.m','lifetime.o',*flags,'-O0','-fobjc-arc')
+        if pools: flags.append('-DPOOL_TEST')
+        unit='pools.m' if pools else 'lifetime.m'
+        options=['-fno-exceptions','-fno-objc-exceptions'] if pools else []
+        cc(here/unit,'lifetime.o',*flags,'-O0','-fobjc-arc',*options)
         arc=['lifetime.o']
         reloc=subprocess.check_output([lab/'bin/llvm-objdump','-r',out/'lifetime.o'],text=True)
-        for symbol,count in [('_objc_retain',1),('_objc_msgSend',7)]:
+        refs=[('_objc_release',10),('_objc_msgSend',8)] if pools else [('_objc_retain',1),('_objc_msgSend',7)]
+        for symbol,count in refs:
             need(len(re.findall('ARM64_RELOC_GOT_LOAD_PAGE21 +'+symbol+'$',reloc,re.M))==count,
                  'ARC object references '+symbol)
     cc(here/'class_runtime.c','class_runtime.o',*flags)
     layout=None
     builds=[]
-    for name,extra,mode in (OBJECT_BUILDS if objects else BUILDS):
+    for name,extra,mode in (POOL_BUILDS if pools else OBJECT_BUILDS if objects else BUILDS):
         file='Obj'+name+'.dylib'
         cc(here/'classes.m','classes.o',*flags,f'-DEXTRA={extra}',f'-DBAD_LOAD={0 if objects else mode}',f'-DTEST_MODE={mode}')
         call(*ld,'-L.','-lSystem','-dylib','-install_name',LIB,'classes.o',*arc,'class_runtime.o','-o',file)
         data=(out/file).read_bytes()
-        current=inspect(out/file,lab/'bin',system,objects)
+        current=inspect(out/file,lab/'bin',system,objects,pools)
         if layout is None: layout=current
         need(layout==current,'Class layout changed')
         builds.append((len(data),zlib.crc32(data)))
@@ -174,3 +186,19 @@ def object_scenarios():
     return {'base':case('Base',57,success),'changed':case('Changed',59,success),
             'declined':case('Declined',140,['DYN second allocation declined','DYN allocation rollback clean']),
             'held':case('Held',143,alias+['DYN extra owner detected and cleaned up'])}
+
+
+def pool_scenarios():
+    start=['DYN resolved original','DYN 42 pool rebases','DYN two classes registered',
+           'DYN Root +load','DYN Child +load','DYN override super and inheritance',
+           'DYN two pools three weak slots']
+    normal=['DYN child dealloc','DYN inner weak nil outer and moved live','DYN root dealloc',
+            'DYN all weak slots nil','DYN dealloc and pool ownership balanced',
+            'DYN 10 binds 202 rebases read-only']
+    def case(name,code,steps):
+        return ({'libProbe.dylib':'libProbe2.dylib','libObjProbe.dylib':'Obj'+name+'.dylib'},
+                code,start+steps)
+    return {'base':case('Base',57,normal),'changed':case('Changed',59,normal),
+            'held':case('Held',57,['DYN strong owner outlives inner pool',*normal]),
+            'early':case('Early',150,['DYN child dealloc','DYN root dealloc',
+                                     'DYN early return drained both pools'])}
