@@ -105,12 +105,16 @@ def targets(cpus):
                  for cpu in cpus for phone in PHONES)
 
 
-def run_profiles(lab,efi,work,label,cpus,validate):
+def run_profiles(lab,efi,work,label,cpus,validate,*,disk=None):
     from concurrent.futures import ThreadPoolExecutor
     from experiment import boot
     before=digest(efi)
     images={}
     results=[]
+    if disk is not None:
+        need(disk.is_file() and not disk.is_symlink(),'Expected a regular config image')
+        disk_hash=digest(disk)
+        results.append(f'{label} disk SHA-256 {disk_hash}')
     for phone in PHONES:
         image=prepare(lab,efi,phone,work/'profiles'/label/phone.name)
         images[phone]=(image,digest(image))
@@ -120,7 +124,7 @@ def run_profiles(lab,efi,work,label,cpus,validate):
         phone,cpu=target
         image,sha=images[phone]
         log=work/f'{label}-{phone.name}-{cpu}.log'
-        text=boot(lab,image,cpu,log,memory=phone.memory)
+        text=boot(lab,image,cpu,log,memory=phone.memory,disk=disk)
         memory=check_profile(text,phone)
         outcome=validate(text)
         need(digest(image)==sha,'Changed profile EFI')
@@ -130,6 +134,7 @@ def run_profiles(lab,efi,work,label,cpus,validate):
         for row in pool.map(exercise,targets(cpus)):
             print(row,flush=True)
             results.append(row)
+    if disk is not None: need(digest(disk)==disk_hash,'Changed config image')
     need(digest(efi)==before,'Source EFI changed')
     return results
 

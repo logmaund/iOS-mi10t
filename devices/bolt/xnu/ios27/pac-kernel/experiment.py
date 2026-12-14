@@ -21,7 +21,7 @@ def quiet_loader(path):
         text=text[:i]+replacement+text[end:]
     path.write_text(text)
 
-def package(lab,work,name,root):
+def package(lab,work,name,root,*,virtio_disk=False):
     vm=work/name
     vm.mkdir(parents=True,exist_ok=True)
     for d in ('bin','hakios'):
@@ -39,6 +39,8 @@ def package(lab,work,name,root):
     need(digest(script)=='e9eddb0f9b8da835e84485a05bd9b660ef4d21f923aa92a97c556fdb1200a0d1','Review packaging')
     text=replace(script.read_text(),'here=Path(__file__).resolve().parent','here=Path('+repr(str(src))+')')
     text=replace(text,"for name in ['qemu','bolt']:","for name in ['qemu']:")
+    if virtio_disk:
+        text=replace(text,"gpu=0 ufs=0'","gpu=0 ufs=0 virtio_blk=1'")
     hook="shutil.copytree(src/'src',out/'src',dirs_exist_ok=True)"
     text=replace(text,hook,hook+"\nfrom experiment import quiet_loader\nquiet_loader(out/'src/pac.c')")
     (vm/'package.py').write_text(text)
@@ -46,10 +48,17 @@ def package(lab,work,name,root):
     subprocess.run([sys.executable,'-B',vm/'package.py',vm],cwd=vm,env=env,check=True)
     return vm/'standalone/qemu/EFI/BOOT/BOOTAA64.EFI'
 
-def boot(lab,efi,cpu,log,*,memory=3072):
+def boot(lab,efi,cpu,log,*,memory=3072,disk=None):
+    extra=[]
+    if disk is not None:
+        # bolt-test.sh assembles --disk in an unused devices array. Its
+        # --qemu argument is forwarded to the actual standalone VM.
+        need(disk.is_file() and not disk.is_symlink() and not re.search(r'[\s,]',str(disk)),
+             'Expected a regular image with a QEMU-compatible path')
+        extra=['--qemu',f'-global virtio-mmio.force-legacy=false -drive file={disk},format=raw,if=none,id=policy,readonly=on -device virtio-blk-device,drive=policy']
     log.unlink(missing_ok=True)
     subprocess.run(['bash',lab/'hakios/tools/bolt-test.sh','--until',r'panic\(|a shell on the console|XNU returned|ROUNDTRIP-FAIL',
-                    '--seconds','42','--log',log,efi],cwd=lab,check=True,timeout=75,
+                    '--seconds','42','--log',log,*extra,efi],cwd=lab,check=True,timeout=75,
                    env=dict(os.environ,QEMU_CPU=cpu,QEMU_MEMORY=f'{memory}M',QEMU_ACCEL='tcg,tb-size=384'))
     return log.read_text(errors='replace').replace('\r','')
 
