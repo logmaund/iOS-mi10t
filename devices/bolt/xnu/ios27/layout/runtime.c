@@ -15,6 +15,9 @@ static void log_line(const char *s,unsigned n) {
 #include "frameworks.h"
 #ifdef LAB_TAGGED
 #include "cache_classes.h"
+#ifdef LAB_METHODS
+#include "method_index.h"
+#endif
 #endif
 #endif
 int apple_begin(void);
@@ -79,6 +82,13 @@ int layout_begin(void) {
 #ifdef LAB_TAGGED
     if(!lab_index_classes()) {
         say("LIBKERNEL class index failure "); say_number(failure); say("\n");
+        release_layout();
+        return 180;
+    }
+#endif
+#ifdef LAB_METHODS
+    if(!index_methods()) {
+        say("LIBKERNEL methods failure "); say_number(failure); say("\n");
         release_layout();
         return 180;
     }
@@ -181,6 +191,9 @@ int layout_begin(void) {
     class_report();
     say("LIBKERNEL tagged 263 slots, signed and unsigned payloads, reserved tag rejected\n");
     say("LIBKERNEL tagged sends, weak slots and pool drains without allocation\n");
+#ifdef LAB_METHODS
+    method_report();
+#endif
 #endif
 #endif
 #endif

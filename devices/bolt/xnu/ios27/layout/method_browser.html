@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Objective-C method browser · 24A446</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10141a;color:#edf3fb;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1380px;margin:auto;padding:clamp(16px,4vw,54px)}
+header,nav,.bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px}header,.bar{justify-content:space-between}
+small,th{color:#90dacc;font-weight:600;letter-spacing:.09em;font-size:12px;text-transform:uppercase}
+h1{letter-spacing:-.04em;font-size:clamp(28px,4vw,43px);margin:4px 0 0}p{color:#abbbcf;margin:8px 0 20px}
+input,select,button{font:inherit;background:#1c2530;color:inherit;padding:9px 13px;border:1px solid #405064;border-radius:7px}
+button,select{cursor:pointer}button:hover,button:focus,input:focus,select:focus{border-color:#83dece;outline:1px solid #83dece}
+input{flex:1;min-width:190px}#clear{background:#9ee8d6;color:#102722;font-weight:600}
+#details{border-left:3px solid #91daca;padding:12px 18px;background:#19222d;margin:22px 0;overflow-wrap:anywhere}
+#chain{margin-top:8px}#chain button{margin:2px 0}.bar{margin:18px 0}.bar button{padding:4px 11px}button:disabled{opacity:.4;cursor:default}
+.table{overflow:auto;border-radius:9px;border:1px solid #323f4e}table{border-collapse:collapse;width:100%;text-align:left;background:#151b24}
+th,td{padding:10px 14px;border-bottom:1px solid #2a3544;vertical-align:top}th{background:#202b39}
+td{font-size:13px}td:nth-child(2),td:nth-child(3){font:13px/1.55 ui-monospace,monospace;overflow-wrap:anywhere;min-width:160px}
+td:nth-child(2){min-width:260px}td:nth-child(3){color:#a6b9cf}tr:hover{background:#1a2532}
+.link{border:0;background:none;padding:0;color:#9ed4ff;text-align:left;overflow-wrap:anywhere}
+</style>
+<main>
+<header><div><small>Darwin · Apollo + Bolt</small><h1>Objective-C method browser</h1></div><small>iOS 27 · 24A446</small></header>
+<p id="summary"></p>
+<nav>
+<input type="search" id="search" aria-label="Search selectors, classes or images" placeholder="Search selectors, classes or images">
+<select id="kind" aria-label="Method kind"><option value="">All methods</option><option value="-">− Instance</option><option value="+">+ Class</option></select>
+<select id="scope" aria-label="Class origin"><option value="">All classes</option><option value="direct">118 direct parents</option><option value="ancestor">27 further ancestors</option><option value="SpringBoard">SpringBoard classes</option></select>
+<button id="clear">Show all</button>
+</nav>
+<section id="details"><strong id="title"></strong><nav id="chain"></nav></section>
+<div class="bar"><span id="count" aria-live="polite"></span><nav><button id="prev">Previous</button><button id="next">Next</button></nav></div>
+<div class="table"><table><thead><tr><th>Class</th><th>Selector</th><th>Type encoding</th><th>Class image</th><th>List image</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p>Read-only cache metadata. Select a class to explore its ancestry. Each row is one method entry. Multiple lists may contain the same selector. This view does not establish which implementation runs.</p>
+</main>
+<script type="application/json" id="catalog">__CATALOG__</script>
+<script>
+const $=id=>document.getElementById(id)
+const [classes,methods]=JSON.parse($('catalog').textContent)
+const byName=new Map(classes.map(row=>[row[0],row]))
+let active='SBIconController',page=0,filtered=[]
+const limit=80,fmt=n=>n.toLocaleString('en-US')
+$('summary').textContent=fmt(classes.length)+' classes · '+fmt(methods.length)+' method entries · 4 seed images'
+function link(name){
+ const b=document.createElement('button')
+ b.textContent=name;b.className='link';b.onclick=()=>selectClass(name);return b
+}
+function selectClass(name){
+ active=name;$('search').value='';$('scope').value='';$('kind').value='';filter()
+}
+function filter(){
+ const q=$('search').value.trim().toLowerCase(),kind=$('kind').value,scope=$('scope').value
+ page=0
+ filtered=methods.filter(([i,k,s,t,src])=>{
+   const [name,parent,image,origin]=classes[i]
+   if(active && active!==name || kind && kind!==k) return false
+   if(scope && (scope==='SpringBoard'?image!==scope:origin!==scope)) return false
+   return !q || [name,s,image,src].some(x=>x.toLowerCase().includes(q))
+ })
+ $('chain').replaceChildren()
+ if(active){
+   const [name,parent,image,origin,bytes]=byName.get(active)
+   $('title').textContent=name+' · '+image+' · '+bytes+' instance bytes'
+   let current=active
+   while(byName.has(current)){
+     if(current!==active) $('chain').append(' → ')
+     $('chain').append(link(current));current=byName.get(current)[1]
+   }
+ }else $('title').textContent='Browsing all images · choose a class name to follow its parents'
+ show()
+}
+function show(){
+ const first=page*limit,end=Math.min(first+limit,filtered.length)
+ $('count').textContent=filtered.length?fmt(first+1)+'–'+fmt(end)+' of '+fmt(filtered.length)+' entries':'No matching entries'
+ $('prev').disabled=!page;$('next').disabled=end===filtered.length
+ $('rows').replaceChildren()
+ for(const [i,k,s,t,src] of filtered.slice(first,end)){
+   const tr=document.createElement('tr'),[name,parent,image]=classes[i]
+   for(const value of [link(name),k+' '+s,t,image,src]){
+     const td=document.createElement('td');td.append(value);tr.append(td)
+   }
+   $('rows').append(tr)
+ }
+}
+$('search').oninput=()=>{active='';filter()}
+$('scope').onchange=()=>{active='';filter()}
+$('kind').onchange=filter
+$('clear').onclick=()=>selectClass('')
+$('prev').onclick=()=>{if(page){page--;show()}}
+$('next').onclick=()=>{if((page+1)*limit<filtered.length){page++;show()}}
+filter()
+</script>
+</html>

@@ -4,6 +4,9 @@ typedef struct { const char *name; Q address,parent; } CacheClass;
 static CacheClass class_index[4096];
 static W indexed_count,spring_count;
 static Q class_digest;
+#ifdef LAB_METHODS
+static Q method_addresses[3500];
+#endif
 
 static Q class_target(const U *p) {
     Q encoded=wide(p);
@@ -38,6 +41,10 @@ static int index_one_class(Q address) {
     CacheClass *entry=class_slot(name);
     MUST(entry && !entry->name);
     *entry=(CacheClass){name,address,parent};
+#ifdef LAB_METHODS
+    MUST(indexed_count<3500);
+    method_addresses[indexed_count]=address;
+#endif
     indexed_count++;
     Q fields[]={address,isa,parent,word(ro+8)};
     class_digest=mix(fw_string(class_digest,name),(const U *)fields,sizeof(fields));

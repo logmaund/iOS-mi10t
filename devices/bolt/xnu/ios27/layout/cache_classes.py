@@ -4,7 +4,7 @@ from inventory import audit
 from frameworks import OBJC,XPC,CF,need
 
 
-def class_list(cache,path):
+def class_list(cache,path,*,optional=False):
     base=cache.images[path]
     header=cache.read(base,32)
     count,length=struct.unpack_from('<II',header,16)
@@ -21,9 +21,10 @@ def class_list(cache,path):
             for i in range(at+72,at+size,80):
                 if commands[i:i+16].rstrip(b'\0')!=b'__objc_classlist': continue
                 addr,n=struct.unpack_from('<QQ',commands,i+32)
-                need(start<=addr and addr+n<=start+span and 0<n<=4096*8 and not n%8,'Class list bounds')
+                need(start<=addr and addr+n<=start+span and 0<n<=(32768 if optional else 4096)*8 and not n%8,'Class list bounds')
                 found.append(cache.read(addr,n))
         at+=size
+    if optional and at==length and not found: return ()
     need(at==length and len(found)==1,'Expected one class list')
     return struct.iter_unpack('<Q',found[0])
 
