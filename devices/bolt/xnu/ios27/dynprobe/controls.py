@@ -23,12 +23,12 @@ def controls(lab,suite):
                                   ('AlphaEdge',ALPHA,BETA),('BetaEdge',BETA,ALPHA),
                                   ('BadBeta',BETA,None)]:
             inspect(out/('lib'+name+'.dylib'),identity,dep,SYSTEM)
-    if suite in ('objc','objects','pools'):
+    if suite in ('objc','objects','pools','threads'):
         from fixture import SYSTEM
-        from class_probe import inspect, BUILDS, OBJECT_BUILDS, POOL_BUILDS, check_inventory
+        from class_probe import inspect, VARIANTS, check_inventory
         check_inventory(lab)
-        builds={'objc':BUILDS,'objects':OBJECT_BUILDS,'pools':POOL_BUILDS}[suite]
-        layouts=[inspect(out/('Obj'+name+'.dylib'),lab/'bin',SYSTEM,suite!='objc',suite=='pools')
+        builds=VARIANTS[suite]
+        layouts=[inspect(out/('Obj'+name+'.dylib'),lab/'bin',SYSTEM,suite)
                  for name,_,_ in builds]
         need(layouts.count(layouts[0])==len(layouts),'Changed class layout')
     rejected=0
@@ -69,7 +69,7 @@ def controls(lab,suite):
                     changes.append(('\n'.join(ordered),'\n'.join(reversed(ordered))))
                     changes.append((alpha,'DYN Alpha second\nDYN Alpha first'))
                     changes.append((f'exited with {status}','exited with 58' if status==57 else 'exited with 57'))
-            if suite in ('objc','objects','pools'):
+            if suite in ('objc','objects','pools','threads'):
                 changes.append(('ARCH finished','DYN Child +load\nARCH finished'))
                 if status<100:
                     changes.extend([('DYN Root +load\nDYN Child +load','DYN Child +load\nDYN Root +load'),
@@ -96,6 +96,17 @@ def controls(lab,suite):
                                      'DYN inner weak nil outer and moved live\nDYN child dealloc')])
                 else:
                     changes.append(('DYN early return drained both pools','DYN dealloc and pool ownership balanced'))
+            if suite=='threads':
+                changes.extend([('two XNU thread IDs','one XNU thread ID'),
+                                ('seven batch barriers','six batch barriers'),
+                                ('one dealloc','two deallocs'),('two nil reads','one nil read')])
+                if status==57:
+                    changes.extend([('1024 updates','1023 updates'),('1026 promotions','1025 promotions'),
+                                    ('1027 releases','1026 releases')])
+                    wrong='main released last' if label=='worker' else 'worker released last'
+                    changes.append((steps[8],'DYN '+wrong))
+                else:
+                    changes.append(('short count rejected','1024 updates 1026 promotions 1027 releases'))
             for old,new in changes:
                 need(old in text,('Missing control source',label,cpu,old))
                 try:
@@ -110,7 +121,7 @@ def controls(lab,suite):
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     modes=parser.add_mutually_exclusive_group()
-    for mode in ('relay','startup','objc','objects','pools'):
+    for mode in ('relay','startup','objc','objects','pools','threads'):
         modes.add_argument('--'+mode,action='store_const',dest='suite',const=mode)
     parser.add_argument('lab',type=Path)
     args=parser.parse_args()

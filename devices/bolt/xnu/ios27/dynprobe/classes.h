@@ -7,7 +7,7 @@ __attribute__((objc_root_class))
 }
 - (int)probe:(int)x;
 - (int)bias:(int)x;
-#ifdef POOL_TEST
+#if defined(POOL_TEST) || defined(THREAD_TEST)
 - (void)dealloc;
 #endif
 #endif

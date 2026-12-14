@@ -119,6 +119,23 @@ The early return is intentional. All eight guests returned to the shell. The tes
 
 This subset of the [Clang ARC operations](https://clang.llvm.org/docs/AutomaticReferenceCounting.html) uses fixed storage for two objects, three weak variables and two pending releases on a single thread. It tests ordinary returns with exceptions disabled for this client. It does not implement thread-safe weak references, exception unwinding, a general Objective-C runtime or Apple frameworks. The iOS files remain data-only inputs.
 
+## Two threads sharing one Objective-C object
+
+The [thread client](thread_client.m) uses one weak slot and two ARC strong locals, one on each thread. The worker takes ownership before the main thread releases its original reference. Both participants then use a weak load for every update. Seven barriers, spaced 64 updates apart, require both threads to advance through the loop. Each participant reads the final value via a child override that calls its superclass.
+
+The [thread runtime](thread_runtime.h) uses the project's XNU bsdthread interface with a typed ARM64e entry function. It checks for distinct thread IDs. A single lock protects temporary strong references, the final reference transition, the shared weak slot and the counter updates. At zero owners the runtime clears the slot while holding the lock. It then calls the compiled dealloc method outside the lock and releases the instance page. Both participants check that the weak load returns nil after the final releases. The worker stack remains mapped until the short-lived test process exits.
+
+| Final release schedule | QEMU max | Cortex-A710 | Observation |
+| --- | ---: | ---: | --- |
+| Worker last | 57 | 57 | Worker ran dealloc |
+| Main last | 57 | 57 | Main thread ran dealloc |
+| Either thread last | 57 | 57 | One dealloc and two nil reads |
+| One update deliberately omitted | 173 | 173 | Both readers saw the short count and the check rejected it after cleanup |
+
+Each complete run required 1,024 updates, 1,026 successful weak-to-strong loads including both initial local owners, and 1,027 releases including the original allocation. The negative case required exactly 1,023 updates. All eight guests returned to the shell and the checker rejected 254 changed reports. Repeating the unordered case twice per CPU model gave four more successful boots with the same EFI file. The logs are in storage-lab/pac-kernel/threads/full in the private lab.
+
+XNU reported one processor in each guest. This test exercises interleaving on one processor with two threads and a fixed class layout. It leaves simultaneous multicore execution, concurrent autorelease pools, and weak reads during the final release unverified. No iOS library ran and neither phone was connected to the test.
+
 ## Reproduce on the development Mac
 
 Use the [ARM64e kernel build and matrix reference](../pac-kernel/README.md), the existing [iOS inspection inputs](../userspace/README.md), and the local Apple and LLVM toolchains. From this directory run the commands below. The test starts the pair of QEMU models concurrently per case. The existing guest root builder emits Mac SDK warnings while cross-compiling.
@@ -139,6 +156,8 @@ py="$lab/.venv/bin/python"
 "$py" -B controls.py --objects "$lab"
 "$py" -Bu test.py --pools "$lab"
 "$py" -B controls.py --pools "$lab"
+"$py" -Bu test.py --threads "$lab"
+"$py" -B controls.py --threads "$lab"
 ```
 
 The private output directory is storage-lab/pac-kernel/dynprobe/full. It contains summary.log, eight serial logs, the generated layout and the fixture images. [controls.py](controls.py) checks the files in each of the four packaged disks, verifies each original report and rejects 84 altered reports. Rebuilding the prior static test with the shared RAM disk helper reproduced its original SHA-256.

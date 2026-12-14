@@ -1,4 +1,4 @@
-// Two-class, single-threaded experiment. Compiled into the project dylib.
+// Two-class experiment. Compiled into the project dylib.
 // Only two int(int) selectors and void +load are supported.
 #include "init.h"
 #include <ptrauth.h>
@@ -64,7 +64,9 @@ static int invoke(const RelativeMethod *m,ClassRecord *receiver,const char *cmd,
     return fn(receiver,cmd,arg);
 }
 
-#ifdef OBJECT_TEST
+#ifdef THREAD_TEST
+#include "thread_runtime.h"
+#elif defined(OBJECT_TEST)
 #include "object_runtime.h"
 #endif
 

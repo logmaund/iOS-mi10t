@@ -4,9 +4,20 @@ from profiles import compare, decode, imports, macho, need
 from audit import cut, string, u32
 
 LIB='/usr/lib/libObjProbe.dylib'
+THREAD_BUILDS=[('Worker',2,0),('Main',2,1),('Race',2,2),('Short',2,3)]
 POOL_BUILDS=[('Base',2,0),('Changed',4,0),('Held',2,3),('Early',2,4)]
 OBJECT_BUILDS=[('Base',2,0),('Changed',4,0),('Declined',2,1),('Held',2,2)]
 BUILDS=[('Base',2,0),('Changed',4,0),('BadLoad',2,1)]
+
+VARIANTS={'objc':BUILDS,'objects':OBJECT_BUILDS,'pools':POOL_BUILDS,'threads':THREAD_BUILDS}
+
+
+def compile_flags(suite):
+    need(suite in VARIANTS,'Unknown class suite')
+    flags=[] if suite=='objc' else ['-DOBJECT_TEST']
+    if suite=='pools': flags.append('-DPOOL_TEST')
+    if suite=='threads': flags.append('-DTHREAD_TEST')
+    return flags
 
 
 def check_inventory(lab):
@@ -22,7 +33,9 @@ def check_inventory(lab):
     print('PASS read-only inventory of 23 Objective-C imports, 134 binding sites and 70 non-lazy entries')
 
 
-def inspect(path,tools,system,objects=False,pools=False):
+def inspect(path,tools,system,suite):
+    objects=suite!='objc'
+    destructor=suite in ('pools','threads')
     data=path.read_bytes()
     meta=macho(data)
     need(meta['kind']==6 and meta['id']==LIB and meta['dependencies']==[system] and
@@ -69,7 +82,7 @@ def inspect(path,tools,system,objects=False,pools=False):
             need(raw>>62==0 and raw&((1<<51)-1)==target,'Plain rebase')
         need(16384<=target<common+length,'Fixture target')
         records[site]=(target,tag,raw)
-    need(len(records)==(42 if pools else 41 if objects else 31) and not auth,'Fixup count')
+    need(len(records)==(42 if destructor else 41 if objects else 31) and not auth,'Fixup count')
 
     def ref(site): return records[site][0]
     def relative(site): return site+struct.unpack_from('<i',data,site)[0]
@@ -88,7 +101,7 @@ def inspect(path,tools,system,objects=False,pools=False):
                  u32(data,ref(row))==offset and u32(data,row+28)==width,'Ivar layout')
     lists=[(root,'BoltRoot','+',['load','probe:','bias:']),(child,'BoltChild','+',['load','probe:'])]
     if objects:
-        selectors=['probe:','bias:']+(['dealloc'] if pools else [])
+        selectors=['probe:','bias:']+(['dealloc'] if destructor else [])
         lists.extend([(root,'BoltRoot','-',selectors),(child,'BoltChild','-',['probe:'])])
     for cls,name,kind,selectors in lists:
         ro=ref((ref(cls) if kind=='+' else cls)+32)
@@ -105,7 +118,11 @@ def inspect(path,tools,system,objects=False,pools=False):
             need(f'0x{imp:08X}  {kind}[{name} {selector}]' in listing,'Method disagreement')
     disassembly=subprocess.check_output([tools/'llvm-objdump','-d',path],text=True)
     calls_expected=[('_objc_msgSend',3),('_objc_msgSendSuper2',2 if objects else 1)]
-    if pools:
+    if suite=='threads':
+        calls_expected.extend([('_class_createInstance',1),('_participate',2),('_sync_phase',4),
+                               ('_launch_worker',1),('_collect_worker',1),('_sync_batch',1),
+                               ('_objc_storeWeak',1),('_objc_loadWeakRetained',3),('_objc_storeStrong',4)])
+    elif suite=='pools':
         calls_expected.extend([('_class_createInstance',2),('_pool_checkpoint',4),('_defer_release',2),
                                ('_objc_autoreleasePoolPush',2),('_objc_autoreleasePoolPop',2),
                                ('_objc_storeWeak',4),('_objc_loadWeakRetained',10),('_objc_destroyWeak',3),
@@ -118,30 +135,31 @@ def inspect(path,tools,system,objects=False,pools=False):
     return entry,records
 
 
-def link(lab,out,here,cc,ld,call,system,objects=False,pools=False):
-    flags=['-fvisibility=hidden','-I',lab/'hakios/tools/qemu-init']
+def link(lab,out,here,cc,ld,call,system,suite):
+    flags=['-fvisibility=hidden','-I',lab/'hakios/tools/qemu-init',*compile_flags(suite)]
     arc=[]
-    if objects:
-        flags.append('-DOBJECT_TEST')
-        if pools: flags.append('-DPOOL_TEST')
-        unit='pools.m' if pools else 'lifetime.m'
-        options=['-fno-exceptions','-fno-objc-exceptions'] if pools else []
+    if suite!='objc':
+        unit={'objects':'lifetime.m','pools':'pools.m','threads':'thread_client.m'}[suite]
+        options=[] if suite=='objects' else ['-fno-exceptions','-fno-objc-exceptions']
         cc(here/unit,'lifetime.o',*flags,'-O0','-fobjc-arc',*options)
         arc=['lifetime.o']
         reloc=subprocess.check_output([lab/'bin/llvm-objdump','-r',out/'lifetime.o'],text=True)
-        refs=[('_objc_release',10),('_objc_msgSend',8)] if pools else [('_objc_retain',1),('_objc_msgSend',7)]
+        refs={'objects':[('_objc_retain',1),('_objc_msgSend',7)],
+              'pools':[('_objc_release',10),('_objc_msgSend',8)],
+              'threads':[('_objc_release',2),('_objc_msgSend',2)]}[suite]
         for symbol,count in refs:
             need(len(re.findall('ARM64_RELOC_GOT_LOAD_PAGE21 +'+symbol+'$',reloc,re.M))==count,
                  'ARC object references '+symbol)
     cc(here/'class_runtime.c','class_runtime.o',*flags)
     layout=None
     builds=[]
-    for name,extra,mode in (POOL_BUILDS if pools else OBJECT_BUILDS if objects else BUILDS):
+    variants=VARIANTS[suite]
+    for name,extra,mode in variants:
         file='Obj'+name+'.dylib'
-        cc(here/'classes.m','classes.o',*flags,f'-DEXTRA={extra}',f'-DBAD_LOAD={0 if objects else mode}',f'-DTEST_MODE={mode}')
+        cc(here/'classes.m','classes.o',*flags,f'-DEXTRA={extra}',f'-DBAD_LOAD={mode if suite=="objc" else 0}',f'-DTEST_MODE={mode}')
         call(*ld,'-L.','-lSystem','-dylib','-install_name',LIB,'classes.o',*arc,'class_runtime.o','-o',file)
         data=(out/file).read_bytes()
-        current=inspect(out/file,lab/'bin',system,objects,pools)
+        current=inspect(out/file,lab/'bin',system,suite)
         if layout is None: layout=current
         need(layout==current,'Class layout changed')
         builds.append((len(data),zlib.crc32(data)))
@@ -153,7 +171,7 @@ def link(lab,out,here,cc,ld,call,system,objects=False,pools=False):
     for site,(target,tag,raw) in sorted(records.items()):
         lines.append(f'    {{{site}u,{target}u,{tag}u,{raw}ULL}},')
     (out/'class_plan.h').write_text('\n'.join(lines)+'\n};\n')
-    return ['-needed_library','ObjBase.dylib']
+    return ['-needed_library','Obj'+variants[0][0]+'.dylib']
 
 
 def scenarios():
@@ -202,3 +220,18 @@ def pool_scenarios():
             'held':case('Held',57,['DYN strong owner outlives inner pool',*normal]),
             'early':case('Early',150,['DYN child dealloc','DYN root dealloc',
                                      'DYN early return drained both pools'])}
+
+
+def thread_scenarios():
+    start=['DYN resolved original','DYN 42 thread rebases','DYN two classes registered',
+           'DYN Root +load','DYN Child +load','DYN override super and inheritance',
+           'DYN two XNU thread IDs and seven batch barriers','DYN one dealloc and two nil reads']
+    def case(name,event,code=57):
+        steps=start+['DYN '+event]
+        if code==57:
+            steps+=['DYN 1024 updates 1026 promotions 1027 releases','DYN 10 binds 202 rebases read-only']
+        return ({'libProbe.dylib':'libProbe2.dylib','libObjProbe.dylib':'Obj'+name+'.dylib'},code,steps)
+    return {'worker':case('Worker','worker released last'),
+            'main':case('Main','main released last'),
+            'race':case('Race','unordered final releases'),
+            'short':case('Short','short count rejected',173)}

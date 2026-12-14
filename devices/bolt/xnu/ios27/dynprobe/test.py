@@ -9,6 +9,9 @@ from build import digest, kernel
 from experiment import boot, package, CPUS
 
 def scenarios(suite):
+    if suite=='threads':
+        import class_probe
+        return class_probe.thread_scenarios()
     if suite=='pools':
         import class_probe
         return class_probe.pool_scenarios()
@@ -31,6 +34,7 @@ def scenarios(suite):
 
 
 def paths(work,suite):
+    if suite=='threads': return work/'threads/full','threads212-'
     if suite=='pools': return work/'pools/full','pools212-'
     if suite=='objects': return work/'objects/full','objects212-'
     if suite=='objc': return work/'objc/full','objc212-'
@@ -52,7 +56,7 @@ def check(text,label,suite=None):
     rows=[re.sub(r'^fork: child \d+ ','fork: child ',line) for line in text.splitlines()
           if line.startswith(('ARCH ','DYN ','fork: '))]
     expected=['ARCH probe','DYN format 12 verified',*steps]
-    if suite not in ('startup','objc','objects','pools') and code in (57,61):
+    if suite not in ('startup','objc','objects','pools','threads') and code in (57,61):
         expected.append('DYN resolved original' if label=='base' else 'DYN resolved reordered')
         expected.append('DYN 10 binds 202 rebases read-only')
     expected.extend([f'fork: child ran it and exited with {code}','ARCH finished'])
@@ -68,7 +72,7 @@ def run(lab,labels,suite):
     need(all(label in cases for label in labels),'Unknown test case')
     need(digest(work/'xnu'/kernel)==digest(work/'matrix/bolt.macho'),'Expected tested ARM64e kernel')
     compile_fixture(lab,out,via_relay=suite=='relay',initializers=suite=='startup',classes=suite=='objc',
-                    objects=suite=='objects',pools=suite=='pools')
+                    objects=suite=='objects',pools=suite=='pools',threads=suite=='threads')
     def stage(bindir,call):
         shutil.copy2(out/'app',bindir/'probe')
     providers=sorted({name for files,_,_ in cases.values() for name in files.values()})
@@ -103,7 +107,7 @@ if __name__=='__main__':
     os.umask(0o077)
     parser=argparse.ArgumentParser()
     modes=parser.add_mutually_exclusive_group()
-    for mode in ('relay','startup','objc','objects','pools'):
+    for mode in ('relay','startup','objc','objects','pools','threads'):
         modes.add_argument('--'+mode,action='store_const',dest='suite',const=mode)
     parser.add_argument('lab',type=Path)
     parser.add_argument('cases',nargs='*')
