@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Objective-C lookup · Bolt and Apollo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10151b;color:#edf3fb;font:15px/1.52 system-ui,sans-serif}
+main{max-width:1100px;padding:clamp(16px,4vw,50px);margin:auto}header,form,nav,.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+header{justify-content:space-between}small,label{color:#91dcca;font-size:12px;letter-spacing:.08em;font-weight:650}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.16;letter-spacing:-.04em;margin:20px 0 8px}
+p{color:#adbdce;margin:8px 0 20px}form{align-items:end;margin:28px 0 16px}
+input,button,select{font:15px system-ui;color:#edf3fb;border:1px solid #415267;background:#1a2532;border-radius:8px;padding:10px;max-width:100%}
+input,select{display:block;width:100%;margin-top:6px}label.wide{flex:1;min-width:min(230px,100%)}
+button{cursor:pointer;color:#c2fff0}button:hover,:focus-visible{outline:1px solid #91dcca}
+nav button{font-size:13px;padding:6px 10px}form button{background:#99e9d5;color:#10222a;font-weight:700}
+#result{padding:20px;background:#182431;border-left:3px solid #91dcca;margin:28px 0 20px;overflow-wrap:anywhere}
+#title{font-weight:600;font-size:21px}#chain{color:#acc3d9;margin-top:8px}
+article{border:1px solid #334353;border-radius:10px;margin:12px 0;padding:14px 18px;overflow-wrap:anywhere}
+article.selected{border-color:#80cbba;background:#132923}.row{justify-content:space-between}
+code{font-size:13px;color:#c4d4e9;white-space:pre-wrap}article p{font-size:14px;margin:6px 0}
+strong{color:#9ae4d3}footer{border-top:1px solid #334353;margin-top:28px;padding-top:12px}
+</style>
+<main>
+<header><small>APOLLO + BOLT &nbsp; / &nbsp; DARWIN</small><small>iOS 27 &nbsp; · &nbsp; 24A446</small></header>
+<h1>Objective-C lookup</h1>
+<p>Trace a selector through the method lists and parent classes in the local shared cache.</p>
+<form id="form">
+<label class="wide">CLASS<input id="cls" list="names" value="SBIconController" required></label>
+<label>METHOD<select id="side"><option value="-">− Instance</option><option value="+">+ Class</option></select></label>
+<label class="wide">SELECTOR<input id="sel" list="suggestions" value="description" required></label>
+<label>START<select id="start"><option value="normal">At class</option><option value="super">At super</option></select></label>
+<button>Trace</button>
+</form>
+<datalist id="names"></datalist><datalist id="suggestions"></datalist>
+<nav id="examples" aria-label="Example lookups"></nav>
+<section id="result" aria-live="polite"><div id="title"></div><div id="chain"></div></section>
+<div id="rows"></div>
+<footer><p>This trace uses the 1,856 images reachable from SpringBoard as a model of loaded images. An eligible list can win even when the dispatcher has no callable implementation. Addresses identify read-only lists in the cache.</p></footer>
+</main>
+<script id="data" type="application/json">__CATALOG__</script>
+<script>
+const $=id=>document.getElementById(id)
+const [classes,images,methods]=JSON.parse($('data').textContent)
+const ids=new Map(classes.map(([name],i)=>[name,i]))
+const tables=Array.from({length:classes.length*2},()=>new Map())
+function add(parent,tag,text){
+ const node=document.createElement(tag);node.textContent=text;parent.append(node);return node
+}
+for(const name of [...ids.keys()].sort())add($('names'),'option',name).value=name
+for(const [k,sel,types,img,table,index] of methods){
+ const group=tables[k]
+ if(!group.has(sel))group.set(sel,[])
+ group.get(sel).push([types,img,table,index])
+}
+function label(k){return (k%2?'+ ':'− ')+classes[k>>1][0]}
+function ancestry(){
+ const id=ids.get($('cls').value.trim())
+ if(id===undefined)return []
+ let key=id*2+Number($('side').value==='+')
+ const keys=[]
+ while(key!==null){
+   keys.push(key)
+   const parent=classes[key>>1][1]
+   key=parent!==null?2*parent+key%2:key%2?key-1:null
+ }
+ return keys
+}
+function suggestions(){
+ const unique=new Set()
+ for(const k of ancestry())for(const s of tables[k].keys())unique.add(s)
+ $('suggestions').replaceChildren()
+ for(const s of [...unique].sort())add($('suggestions'),'option',s).value=s
+}
+function trace(){
+ const keys=ancestry(),sel=$('sel').value.trim(),rows=$('rows')
+ rows.replaceChildren()
+ $('chain').textContent=''
+ if(!keys.length){$('title').textContent='Class missing from the index';return}
+ if($('start').value==='super')keys.shift()
+ $('chain').textContent=keys.map(label).join(' → ')||'No parent table'
+ let winner=''
+ for(const k of keys)for(const [type,img,table,index] of tables[k].get(sel)||[]){
+   const [path,active]=images[img]
+   const card=add(rows,'article',''),heading=add(card,'div','')
+   heading.className='row'
+   const state=!active?'Skipped · image outside graph':winner?'Shadowed':'Selected'
+   if(active&&!winner){winner=label(k)+' · '+path.split('/').pop();card.className='selected'}
+   add(heading,'b',label(k)+'  '+sel);add(heading,'strong',state)
+   add(card,'p',path);add(card,'code',type+'   ·   '+table+'   ·   entry '+index)
+ }
+ $('title').textContent=winner||'No eligible method'
+}
+function refresh(){suggestions();trace()}
+$('form').onsubmit=e=>{e.preventDefault();trace()}
+$('cls').onchange=$('side').onchange=refresh
+$('sel').onchange=$('start').onchange=trace
+for(const [title,cls,side,sel,start] of [
+ ['Override','SBIconController','-','description','normal'],
+ ['Super lookup','SBIconController','-','description','super'],
+ ['Category','SBIconView','-','__isKindOfUIView','normal'],
+ ['Skipped image','NSData','-','gzipInflate','normal'],
+ ['Class method','SBIconController','+','sharedInstance','normal']]){
+ add($('examples'),'button',title).onclick=()=>{
+   $('cls').value=cls;$('side').value=side;$('sel').value=sel;$('start').value=start;refresh()
+ }
+}
+refresh()
+</script>
+</html>

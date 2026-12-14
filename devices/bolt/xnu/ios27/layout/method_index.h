@@ -27,6 +27,10 @@ static W method_id(Q addr,int insert) {
     return address_table[pos]=++method_count;
 }
 
+#ifdef LAB_LOOKUP
+#include "cache_lookup.h"
+#endif
+
 static int collect_parents(void) {
     for(W i=0;i<indexed_count;i++) MUST(method_id(method_addresses[i],1)==i+1);
     // Appending unseen parents after the seeds keeps direct parents ahead
@@ -173,6 +177,9 @@ static int one_method_list(W index,W side,Q table,W image) {
         MUST(delta && !(target&3) && view_at(target,4));
         method_hash=mix(method_hash,(const U *)&target,sizeof(target));
     }
+#ifdef LAB_LOOKUP
+    MUST(dispatch_add(index,side,source,table,rows,count));
+#endif
     return 1;
 }
 

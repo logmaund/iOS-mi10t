@@ -93,6 +93,13 @@ int layout_begin(void) {
         return 180;
     }
 #endif
+#ifdef LAB_LOOKUP
+    if(!lookup_check()) {
+        say("LIBKERNEL lookup failure "); say_number(failure); say("\n");
+        release_layout();
+        return 181;
+    }
+#endif
     int code=apple_begin();
     if(!code) {
         say("LIBKERNEL Mach ports verified, pages 16384, repeat init stable\n");
@@ -100,6 +107,9 @@ int layout_begin(void) {
     }
 #ifdef APPLE_CALLBACKS
     if(!code) code=run_callbacks();
+#endif
+#ifdef LAB_LOOKUP
+    if(!code && !lab_dispatch_test()) code=182;
 #endif
     if(code) {
         say("LIBKERNEL failed "); say_number(code); say("\n");
@@ -193,6 +203,9 @@ int layout_begin(void) {
     say("LIBKERNEL tagged sends, weak slots and pool drains without allocation\n");
 #ifdef LAB_METHODS
     method_report();
+#ifdef LAB_LOOKUP
+    lookup_report();
+#endif
 #endif
 #endif
 #endif

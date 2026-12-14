@@ -43,12 +43,18 @@ static bool registered(const void *p) {
     return p==&lab_root || p==&probe || p==&child;
 }
 bool class_isMetaClass(ClassRecord *cls) {
+#ifdef LAB_LOOKUP
+    if(lab_proxy_key(cls)) return lab_proxy_key(cls)&1;
+#endif
 #ifdef LAB_TAGGED
     if(cls==&immediate_meta) return true;
 #endif
     return cls==&lab_meta || cls==&probe_meta || cls==&child_meta;
 }
 bool lab_class_record(const void *p) {
+#ifdef LAB_LOOKUP
+    if(lab_proxy_key(p)) return false;
+#endif
     return registered(p) || class_isMetaClass((ClassRecord *)p);
 }
 ClassRecord *objc_lookUpClass(const char *name) {
@@ -62,16 +68,34 @@ ClassRecord *objc_lookUpClass(const char *name) {
 ClassRecord *objc_getClass(const char *name) { return objc_lookUpClass(name); }
 ClassRecord *object_getClass(const void *obj) {
     if(!obj) return NULL;
+#ifdef LAB_LOOKUP
+    if(lab_proxy_key(obj)) return ((const ClassRecord *)obj)->isa;
+#endif
 #ifdef LAB_TAGGED
     if(lab_is_tagged(obj)) return lab_tag_class(obj);
 #endif
     if(lab_class_record(obj)) return ((const ClassRecord *)obj)->isa;
     return ((const Counter *)obj)->isa;
 }
-const char *class_getName(ClassRecord *c) { return lab_class_record(c)?c->ro->name:""; }
+const char *class_getName(ClassRecord *c) {
+#ifdef LAB_LOOKUP
+    if(lab_proxy_key(c)) return lab_table_name(lab_proxy_key(c));
+#endif
+    return lab_class_record(c)?c->ro->name:"";
+}
 const char *object_getClassName(const void *obj) { return class_getName(object_getClass(obj)); }
-ClassRecord *class_getSuperclass(ClassRecord *c) { return lab_class_record(c)?c->parent:NULL; }
-ClassRecord *objc_opt_class(void *obj) { return lab_class_record(obj)?obj:object_getClass(obj); }
+ClassRecord *class_getSuperclass(ClassRecord *c) {
+#ifdef LAB_LOOKUP
+    if(lab_proxy_key(c)) return c->parent;
+#endif
+    return lab_class_record(c)?c->parent:NULL;
+}
+ClassRecord *objc_opt_class(void *obj) {
+#ifdef LAB_LOOKUP
+    if(lab_proxy_key(obj)) return obj;
+#endif
+    return lab_class_record(obj)?obj:object_getClass(obj);
+}
 void *objc_opt_self(void *obj) { return obj; }
 bool objc_opt_isKindOfClass(void *obj,ClassRecord *target) {
     for(ClassRecord *c=object_getClass(obj);c;c=class_getSuperclass(c))
@@ -115,6 +139,9 @@ const RelativeMethod *class_getInstanceMethod(ClassRecord *cls,const char *cmd) 
     return NULL;
 }
 bool class_respondsToSelector(ClassRecord *cls,const char *cmd) {
+#ifdef LAB_LOOKUP
+    if(lab_proxy_key(cls)) return lab_proxy_bound(cls,cmd);
+#endif
     return class_getInstanceMethod(cls,cmd)!=NULL;
 }
 bool objc_opt_respondsToSelector(void *obj,const char *cmd) {
@@ -134,6 +161,13 @@ WordMethod object_getMethodImplementation(void *obj,const char *cmd) {
 // This fixture uses x0 through x2 and returns one machine word. Invoke the
 // canonical selector from the method record even for a string lookup.
 static uintptr_t send(void *obj,ClassRecord *start,const char *cmd,uintptr_t arg) {
+#ifdef LAB_LOOKUP
+    if(obj && lab_proxy_key(start)) {
+        uintptr_t result;
+        if(lab_proxy_send(obj,start,cmd,arg,&result)!=LAB_BOUND) __builtin_trap();
+        return result;
+    }
+#endif
     if(!obj) return 0;
     const RelativeMethod *m=class_getInstanceMethod(start,cmd);
     if(!m) __builtin_trap();

@@ -53,3 +53,12 @@ void objc_destroyWeak(Counter **);
 void *objc_autoreleasePoolPush(void);
 void objc_autoreleasePoolPop(void *);
 Counter *objc_autorelease(Counter *);
+
+#ifdef LAB_LOOKUP
+#include "cache_dispatch.h"
+enum { LAB_MISSING, LAB_METADATA, LAB_BOUND };
+uint32_t lab_proxy_key(const void *);
+ClassRecord *lab_proxy_class(const char *);
+bool lab_proxy_bound(ClassRecord *,const char *);
+int lab_proxy_send(void *,ClassRecord *,const char *,uintptr_t,uintptr_t *);
+#endif
