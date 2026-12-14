@@ -13,7 +13,7 @@ def sub(s,before,after):
     need(s.count(before)==1,'Source drift: '+before)
     return s.replace(before,after)
 
-def build_root(lab,work,programs,compile_programs):
+def build_root(lab,work,programs,compile_programs,*,libraries=None):
     hak=lab/'hakios'
     vm=work/'vm'
     archive=lab/'known-good/usb-log-test10'
@@ -37,15 +37,27 @@ def build_root(lab,work,programs,compile_programs):
     script=(hak/'tools/qemu-root.sh').read_text()
     mark='python3 "$HERE/tools/apfs/mkapfs.py"'
     copies=''.join('cp "$HERE/fixtures/bin/'+name+'" "$W/root/bin/"\n' for name in programs)
+    if libraries:
+        copies+='mkdir -p "$W/root/usr/lib"\n'
+        for name in libraries:
+            need(re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*',name),'Invalid guest library name')
+            copies+='cp "$HERE/fixtures/usr/lib/'+name+'" "$W/root/usr/lib/"\n'
     (tools/'qemu-root.sh').write_text(sub(script,mark,'mkdir -p "$W/root/bin"\n'
         + copies + mark))
     bindir=vm/'fixtures/bin'
     bindir.mkdir(parents=True,exist_ok=True)
     compile_programs(bindir,call)
+    libdir=vm/'fixtures/usr/lib'
+    if libraries:
+        libdir.mkdir(parents=True,exist_ok=True)
+        for name,path in libraries.items():
+            shutil.copy2(path,libdir/name)
     call('bash',tools/'qemu-root.sh',vm/'root.img')
     root=(vm/'root.img').read_bytes()
     for arch in programs:
         need(root.count((bindir/arch).read_bytes())==1,'Unexpected app '+arch)
+    for name,path in (libraries or {}).items():
+        need(root.count(path.read_bytes())==1,'Unexpected library '+name)
     return vm/'root.img'
 
 def package_guest(lab,work,programs,compile_programs):

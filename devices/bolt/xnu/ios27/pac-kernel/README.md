@@ -18,7 +18,7 @@ Each guest returned to its shell. The ARM64e loader reported a successful round 
 
 [matrix.py](matrix.py) reuses the numeric signing configurations from the read-only iOS 27.0.1 inventory. For each configuration, Clang generates a typed field referencing a local test function or constant. The program assigns each field, uses it, repeats the assignment at the same address and compares the representations. The two executables have different compiled constants. Both are statically linked. The guest never maps iOS code or starts Apple's dyld. These results show address-dependent signing and successful use of valid pointers. They do not measure the physical Razer or Mi 10T, establish full authentication enforcement, or demonstrate guest dynamic loading.
 
-The next experiment is to exercise a project-owned ARM64e executable and a separate test library through guest dynamic linking, using the static programs as the reference.
+The [guest dynamic linking experiment](../dynprobe/README.md) subsequently ran a project-owned ARM64e executable and separate test library using this kernel.
 
 ## Local reproduction
 
