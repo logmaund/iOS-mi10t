@@ -10,8 +10,8 @@ from startup import inspect, ALPHA, BETA
 from fixture import SYSTEM
 
 
-def verify(lab,work,reuse=False,apple=False,callbacks=False):
-    _,report=reference(lab,work,apple,callbacks)
+def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False):
+    _,report=reference(lab,work,apple,callbacks,libraries)
     lines=(work/'summary.log').read_text().splitlines()
     need(json.loads((work/'reference.json').read_text())==report,'Layout inventory')
     boots=rejected=0
@@ -19,7 +19,7 @@ def verify(lab,work,reuse=False,apple=False,callbacks=False):
         case=work/name
         out=case/'build'
         app,libs,_=payload(name)
-        if apple: apple_build.verify(lab,out,name,callbacks)
+        if apple: apple_build.verify(lab,out,name,callbacks,libraries)
         if name=='baseline':
             inspect_client(out/app,lab/'bin')
         else:
@@ -64,7 +64,7 @@ def verify(lab,work,reuse=False,apple=False,callbacks=False):
                 else: raise AssertionError((path,term))
     need(boots==sum(len(targets(c)) for c in MATRIX.values())==sum(l.startswith('PASS ') for l in lines),
          'Layout matrix incomplete')
-    mode='callbacks' if callbacks else 'libkernel' if apple else 'reuse' if reuse else 'layout'
+    mode='libraries' if libraries else 'callbacks' if callbacks else 'libkernel' if apple else 'reuse' if reuse else 'layout'
     print(f'PASS {boots} {mode} boots, {rejected} altered transcripts rejected')
 
 

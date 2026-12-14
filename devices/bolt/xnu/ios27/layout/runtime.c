@@ -17,6 +17,9 @@ int apple_intact(void);
 #ifdef APPLE_CALLBACKS
 int run_callbacks(void);
 int callbacks_intact(void);
+#ifdef APPLE_LIBS
+int finish_libraries(void);
+#endif
 #endif
 #endif
 
@@ -75,7 +78,12 @@ int layout_begin(void) {
     }
     say("LIBKERNEL fork child refreshed, parent verified\n");
 #ifdef APPLE_CALLBACKS
+#ifdef APPLE_LIBS
+    say("LIBKERNEL libmalloc coalesced split zeroed, 7 arena and 2 VM allocations balanced\n");
+    say("LIBKERNEL libpthread 256 keys, live deletion and reuse, 4 worker destructor calls\n");
+#else
     say("LIBKERNEL v5 ordinary and typed allocation, 9 mappings balanced\n");
+#endif
     say("LIBKERNEL 2 workers, 3 TSD bases, 4 allocation failures, 10 stack pages released\n");
 #endif
 #endif
@@ -116,6 +124,10 @@ int layout_finish(int code) {
 #ifdef APPLE_CALLBACKS
     if(!callbacks_intact()) return 218;
     say("LIBKERNEL main thread storage intact after client\n");
+#endif
+#ifdef APPLE_LIBS
+    if(!finish_libraries()) return 236;
+    say("LIBKERNEL libpthread 2 main destructor calls after client, libmalloc arena empty\n");
 #endif
     if(!apple_intact()) return 188;
     say("LIBKERNEL cached ports live after client\n");

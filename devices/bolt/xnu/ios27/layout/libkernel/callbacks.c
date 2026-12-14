@@ -2,6 +2,9 @@
 #include "_libkernel_init.h"
 #include "../os/tsd.h"
 #include "init.h"
+#ifdef APPLE_LIBS
+#include "libs/library_api.h"
+#endif
 #include "../../dynprobe/xnu_wait.h"
 
 // Apple libsyscall wrappers linked from _libc_funcptr.c.
@@ -20,7 +23,13 @@ enum { page=16384, stack_bytes=5*page, capacity=4*page, tag=0x5155 };
 typedef struct { size_t size,mapping; } Block;
 _Static_assert(sizeof(Block)==16,"aligned payload");
 typedef struct {
+#ifdef APPLE_LIBS
+    LabThread native;
+    long *owned;
+    unsigned passes,small,large;
+#else
     _Alignas(16) void *slots[128];
+#endif
     long id,stack,port;
     int error;
     unsigned ready,done,retire,cleared,typed,allocs,frees,failed;
@@ -31,39 +40,69 @@ static unsigned start;
 static struct _libkernel_functions services;
 
 __attribute__((noreturn)) static void fail(int code) {
+#ifdef APPLE_LIBS
+    say("LIBKERNEL worker failure "); say_number(code); say("\n");
+#endif
     syscall6(SYS_exit,code,0,0,0,0,0);
     __builtin_unreachable();
 }
 
 static long tid(void) { return syscall6(self_id,0,0,0,0,0,0); }
 
+static void **slots(Thread *t) {
+#ifdef APPLE_LIBS
+    return t->native.tsd;
+#else
+    return t->slots;
+#endif
+}
+
 static void install(Thread *t) {
     t->id=tid();
     if(t->id<=0) fail(191);
-    t->slots[__TSD_THREAD_SELF]=t;
-    t->slots[__TSD_ERRNO]=&t->error;
+    slots(t)[__TSD_THREAD_SELF]=t;
+    slots(t)[__TSD_ERRNO]=&t->error;
     // ARM64 _thread_set_tsd_base, as in libsyscall/custom/custom.s.
-    trap8(0x80000000,(long)t->slots,0,0,2,0,0,0,0);
+    trap8(0x80000000,(long)slots(t),0,0,2,0,0,0,0);
+#ifdef APPLE_LIBS
+    lab_attach(&t->native);
+#endif
 }
 
 __attribute__((noinline)) static Thread *current(void) {
     void **base=_os_tsd_get_base();
-    if(base!=main_thread.slots && base!=workers[0].slots && base!=workers[1].slots) fail(192);
+    if(base!=slots(&main_thread) && base!=slots(&workers[0]) && base!=slots(&workers[1])) fail(192);
     Thread *t=_os_tsd_get_direct(__TSD_THREAD_SELF);
     if((void *)t!=(void *)base || t->id!=tid() || _os_tsd_get_direct(__TSD_ERRNO)!=&t->error)
         fail(193);
     return t;
 }
 
-// One anonymous mapping per allocation. Overflow is excluded by the test cap.
+#ifdef APPLE_LIBS
+#include "libs/exercise.h"
+#endif
+
+// Larger requests retain the bounded anonymous mapping fallback.
 static void *allocate(size_t size) {
     Thread *t=current();
+#ifdef APPLE_LIBS
+    void *small=mfm_alloc(size);
+    if(small) {
+        if(!mfm_claimed_address(small) || mfm_alloc_size(small)<size) fail(228);
+        t->small++;
+        t->allocs++;
+        return small;
+    }
+#endif
     if(size<=capacity) {
         size_t n=(size+sizeof(Block)+page-1)&~(size_t)(page-1);
         long base=syscall6(197,0,n,3,0x1002,-1,0);
         if(base>0) {
             Block *b=(Block *)base;
             *b=(Block){size,n};
+#ifdef APPLE_LIBS
+            t->large++;
+#endif
             t->allocs++;
             return b+1;
         }
@@ -75,6 +114,13 @@ static void *allocate(size_t size) {
 
 static void release(void *ptr) {
     if(!ptr) return;
+#ifdef APPLE_LIBS
+    if(mfm_claimed_address(ptr)) {
+        mfm_free(ptr);
+        current()->frees++;
+        return;
+    }
+#endif
     Block *b=(Block *)ptr-1;
     if(syscall6(73,(long)b,b->mapping,0,0,0,0)) fail(194);
     current()->frees++;
@@ -83,7 +129,12 @@ static void release(void *ptr) {
 static void *resize(void *ptr,size_t size) {
     unsigned char *next=allocate(size);
     if(!next || !ptr) return next;
-    size_t previous=((Block *)ptr-1)->size;
+    size_t previous;
+#ifdef APPLE_LIBS
+    if(mfm_claimed_address(ptr)) previous=mfm_alloc_size(ptr);
+    else
+#endif
+    previous=((Block *)ptr-1)->size;
     for(size_t i=0;i<size && i<previous;i++) next[i]=((unsigned char *)ptr)[i];
     release(ptr);
     return next;
@@ -146,14 +197,23 @@ __attribute__((noreturn)) static void worker(long memory,long port,long fn,Threa
        pthread_current_stack_contains_np(t,sizeof(*t))!=0 ||
        pthread_current_stack_contains_np(&local,SIZE_MAX)!=-22) fail(198);
     _os_tsd_set_direct(__TSD_THREAD_QOS_CLASS,t);
+#ifdef APPLE_LIBS
+    if(!key_install(t)) fail(229);
+#endif
     publish(&t->ready,1);
     if(!await_phase(&start,1)) fail(199);
 
+#ifdef APPLE_LIBS
+    if(!keys_live(t) || !mfm_claimed_address(t->payload)) fail(230);
+#endif
     // The main thread owns the original allocation until it signals start.
     unsigned char *p=malloc_type_realloc(t->payload,page+19,tag);
     unsigned char mark=t==workers ? 17 : 41;
     if(!p || ((uintptr_t)p&15) || current()!=t || t->error) fail(200);
     for(unsigned i=0;i<37;i++) if(p[i]!=mark+i) fail(201);
+#ifdef APPLE_LIBS
+    if(mfm_claimed_address(p)) fail(231);
+#endif
     p[page+18]=mark;
     if(realloc(p,SIZE_MAX) || t->error!=12 || p[page+18]!=mark) fail(202);
     p=realloc(p,17);
@@ -166,6 +226,10 @@ __attribute__((noreturn)) static void worker(long memory,long port,long fn,Threa
     _pthread_clear_qos_tsd(port);
     if(_os_tsd_get_direct(__TSD_THREAD_QOS_CLASS) || t->cleared!=1 ||
        t->typed!=2 || t->allocs!=3 || t->frees!=3) fail(207);
+#ifdef APPLE_LIBS
+    if(!mfm_claimed_address(t->payload) || t->small!=2 || t->large!=1 || !drain(t)) fail(232);
+    lab_detach(&t->native);
+#endif
     publish(&t->done,1);
     // No stack can disappear while the other worker can still allocate.
     if(!await_phase(&t->retire,1)) fail(219);
@@ -187,13 +251,24 @@ static int gone(Thread *t) {
 
 int callbacks_intact(void) {
     Thread *t=current();
+#ifdef APPLE_LIBS
+    if(t->small!=3 || t->large || t->passes || !arena_last_value(t->owned) || !keys_live(t))
+        return 0;
+#endif
     return t==&main_thread && _libkernel_functions==&services && t->error==57 &&
         !t->failed && t->allocs==3 && t->frees==3 && t->typed==2;
 }
 
 int run_callbacks(void) {
     if(_libkernel_functions!=&services) return 209;
+#ifdef APPLE_LIBS
+    lab_list_init();
+#endif
     install(&main_thread);
+#ifdef APPLE_LIBS
+    if(!arena_start()) return 233;
+    if(!key_setup() || !key_install(&main_thread)) return 234;
+#endif
     main_thread.error=57;
     if(current()!=&main_thread || syscall6(register_call,(long)worker,0,0,0,0,0)<0) return 210;
     void *zero=malloc(0);
@@ -212,6 +287,11 @@ int run_callbacks(void) {
     }
     if(workers[0].id==workers[1].id || workers[0].port==workers[1].port ||
        workers[0].id==main_thread.id || workers[1].id==main_thread.id) return 214;
+#ifdef APPLE_LIBS
+    // All three threads have stored non-null values and both workers are parked.
+    if(pthread_key_delete(temporary) || pthread_key_create(&recycled,NULL) ||
+       recycled!=temporary || !keys_live(&main_thread)) return 235;
+#endif
     publish(&start,1);
     // Finish all guest allocations before checking either former stack range.
     if(!await_phase(&workers[0].done,1) || !await_phase(&workers[1].done,1)) return 220;
@@ -225,3 +305,11 @@ int run_callbacks(void) {
     }
     return callbacks_intact() ? 0 : 217;
 }
+
+#ifdef APPLE_LIBS
+// The main thread keeps its key through constructors, suspension and the client.
+int finish_libraries(void) {
+    return drain(&main_thread) && !pthread_key_delete(stable) &&
+           !pthread_key_delete(recycled) && arena_empty();
+}
+#endif

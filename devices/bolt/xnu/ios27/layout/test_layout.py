@@ -13,7 +13,7 @@ from startup import scenarios
 import apple_build
 
 
-def reference(lab,work,apple=False,callbacks=False):
+def reference(lab,work,apple=False,callbacks=False,libraries=False):
     disk,report=inventory(lab,work)
     folder=lab/'storage-lab/userspace'
     cache=audit.Cache(folder/'inspect',json.loads((folder/'ipsw.json').read_text()))
@@ -27,6 +27,7 @@ def reference(lab,work,apple=False,callbacks=False):
     report['trie_digest']=audit.mix(audit.SEED,cache.trie(report['roots'][0]))
     if apple:
         report['libkernel']=apple_build.provenance(lab,callbacks)
+        if libraries: report['libraries']=apple_build.library_inputs(lab)
         if callbacks: report['callbacks']=list(apple_build.WRAPPERS)
         report['system']=apple_build.cache_reference(cache,audit)
     return disk,report
@@ -38,6 +39,7 @@ def header(report,reuse=False):
     # Use inline character arrays instead of a table of absolute pointers.
     return (('#define EXEC_REUSE 1\n' if reuse else '')+
             ('#define APPLE_INIT 1\n' if 'libkernel' in report else '')+
+            ('#define APPLE_LIBS 1\n' if 'libraries' in report else '')+
             ('#define APPLE_CALLBACKS 1\n' if 'callbacks' in report else '')+
             f'#define LAYOUT_LOW {layout["low"]}ULL\n#define LAYOUT_SPAN {layout["span"]}ULL\n'
             f'#define LAYOUT_GAPS {len(layout["gaps"])}u\n#define TRIE_DIGEST {report["trie_digest"]}ULL\n'
@@ -56,10 +58,10 @@ def stage(lab,work,name,report,reuse=False):
     out=work/'build'
     out.mkdir(exist_ok=True,parents=True)
     (out/'launch.h').write_text(header(report,reuse))
-    libs=apple_build.build(lab,out,name,'callbacks' in report) if 'libkernel' in report else []
+    libs=apple_build.build(lab,out,name,'callbacks' in report,'libraries' in report) if 'libkernel' in report else []
     if name=='baseline': arm64(lab,out,layout=True,startup_libs=libs)
     else: arm64e(lab,out,initializers=True,layout=True,startup_libs=libs)
-    if libs: apple_build.verify(lab,out,name,'callbacks' in report)
+    if libs: apple_build.verify(lab,out,name,'callbacks' in report,'libraries' in report)
     program,files,_=payload(name)
     def programs(bindir,call):
         shutil.copy2(out/program,bindir/'linked')
@@ -95,13 +97,18 @@ def transcript(name,report,reuse=False):
             'LIBKERNEL Mach ports verified, pages 16384, repeat init stable',
             'LIBKERNEL fork child refreshed, parent verified']
     if 'callbacks' in report:
-        prepared+=['LIBKERNEL v5 ordinary and typed allocation, 9 mappings balanced',
-                       'LIBKERNEL 2 workers, 3 TSD bases, 4 allocation failures, 10 stack pages released']
+        if 'libraries' in report:
+            prepared+=['LIBKERNEL libmalloc coalesced split zeroed, 7 arena and 2 VM allocations balanced',
+                       'LIBKERNEL libpthread 256 keys, live deletion and reuse, 4 worker destructor calls']
+        else:
+            prepared.append('LIBKERNEL v5 ordinary and typed allocation, 9 mappings balanced')
+        prepared+=['LIBKERNEL 2 workers, 3 TSD bases, 4 allocation failures, 10 stack pages released']
     prepared+=[*dyn[:pos],'LAYOUT dependency edges '+edges]
     if reuse:
         ready=[report['rows'][1].replace('private','shared'),*report['rows'][2:-2],*prepared]
         completed=['REUSE client rechecked after resume',*dyn[pos:]]
         if 'callbacks' in report: completed.append('LIBKERNEL main thread storage intact after client')
+        if 'libraries' in report: completed.append('LIBKERNEL libpthread 2 main destructor calls after client, libmalloc arena empty')
         if 'libkernel' in report: completed.append('LIBKERNEL cached ports live after client')
         completed.append(f'REUSE client released after result {code}')
         return ['ARCH supervisor','REUSE mounted 24A446 read only',*ready,'REUSE first exec ready',*ready,
@@ -127,11 +134,12 @@ def check(text,name,report,reuse=False):
     mode='3 execs, shared read-only mappings, ' if reuse else 'single cache span, inherited view, '
     if 'libkernel' in report: mode+='Apple libkernel startup, '
     if 'callbacks' in report: mode+='v5 callbacks and 2 workers, '
+    if 'libraries' in report: mode+='Apple early malloc and pthread TSD, '
     return mode+('ARM64 classes' if name=='baseline' else 'ARM64e constructors')
 
 
-def run(lab,work,reuse=False,apple=False,callbacks=False):
-    disk,report=reference(lab,work,apple,callbacks)
+def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False):
+    disk,report=reference(lab,work,apple,callbacks,libraries)
     (work/'reference.json').write_text(json.dumps(report,indent=2)+'\n')
     tree=work.parent/'xnu'
     if not (work/'xnu').exists(): (work/'xnu').symlink_to(tree)
@@ -151,13 +159,15 @@ def run(lab,work,reuse=False,apple=False,callbacks=False):
 
 
 def options(argv):
-    modes={'':'layout','--reuse':'reuse','--libkernel':'apple-init','--callbacks':'apple-callbacks'}
+    modes={'':'layout','--reuse':'reuse','--libkernel':'apple-init','--callbacks':'apple-callbacks',
+           '--libraries':'apple-libs'}
     need(len(argv) in (2,3),'Expected lab and optional mode')
     flag=argv[2] if len(argv)==3 else ''
     need(flag in modes,'Unknown layout mode')
     lab=Path(argv[1]).resolve()
     return (lab,lab/'storage-lab/pac-kernel'/modes[flag],bool(flag),
-            flag in ('--libkernel','--callbacks'),flag=='--callbacks')
+            flag in ('--libkernel','--callbacks','--libraries'),
+            flag in ('--callbacks','--libraries'),flag=='--libraries')
 
 
 if __name__=='__main__':

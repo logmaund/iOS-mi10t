@@ -1,5 +1,5 @@
 """Build and identify the local XNU libkernel initialization objects."""
-import hashlib, subprocess
+import hashlib, shutil, subprocess
 from pathlib import Path
 
 here=Path(__file__).resolve().parent/'libkernel'
@@ -17,6 +17,21 @@ CALLBACK_SOURCES={
 }
 WRAPPERS=('malloc','free','realloc','reallocf','malloc_type_malloc','malloc_type_realloc',
           'malloc_type_free','_pthread_set_self','pthread_current_stack_contains_np','_pthread_clear_qos_tsd')
+
+
+LIB_SOURCES={
+    'libmalloc/src/early_malloc.c':'9f6832af58ac49b33cc77b79d9839393743d37f5a9129f178563858ddf9ad691',
+    'libmalloc/src/early_malloc.h':'4b1afe32853d1290efe70e81b1d970fc401fe2b3e73b60be45c95de32988c4df',
+    'libpthread/src/pthread_tsd.c':'3722b5cac4f5ec6d61b729d68e97682fe70bb0a25425f8728eec77a148d91d2f',
+}
+
+
+def library_inputs(lab,staged=None):
+    for file,expected in LIB_SOURCES.items():
+        source=lab/'xnu-12377-hakios-deps'/file if staged is None else staged/Path(file).name
+        if hashlib.sha256(source.read_bytes()).hexdigest()!=expected:
+            raise ValueError('Changed Apple library input '+str(source))
+    return LIB_SOURCES
 
 
 def provenance(lab,callbacks=False):
@@ -47,7 +62,7 @@ def cache_reference(cache,audit):
     return dict(images=queue,metadata=meta,provider=kernel,exports=names)
 
 
-def build(lab,out,name,callbacks=False):
+def build(lab,out,name,callbacks=False,libraries=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -72,6 +87,22 @@ def build(lab,out,name,callbacks=False):
                         'wrappers.bc','-o','selected.bc'],cwd=out,check=True)
         subprocess.run([clang,*target,'-c','selected.bc','-o','selected.o'],cwd=out,check=True)
         objects.append('selected.o')
+    if libraries:
+        if not callbacks: raise ValueError('Library suite needs libkernel callbacks')
+        opts.append('-DAPPLE_LIBS')
+        # Stage just the selected sources so internal.h is the lab adapter.
+        staged=out/'apple-src'
+        staged.mkdir(exist_ok=True)
+        for path in library_inputs(lab):
+            shutil.copyfile(lab/'xnu-12377-hakios-deps'/path,staged/Path(path).name)
+        library_inputs(lab,staged)
+        for unit in (here/'libs/arena.c',staged/'pthread_tsd.c'):
+            obj=unit.stem+'.o'
+            flags=['-DLAB_MALLOC'] if unit.name=='arena.c' else []
+            # Apple Clang supports the allocator's four-argument __ptrauth.
+            subprocess.run(['/usr/bin/clang',*opts,'-Werror','-I',here/'libs','-I',staged,
+                            *flags,'-c',unit,'-o',obj],cwd=out,check=True)
+            objects.append(obj)
     for unit in units:
         obj=unit.stem+'.o'
         # The upstream PFZ parser assigns uintptr_t to a pointer. Our apple vector is empty.
@@ -83,10 +114,9 @@ def build(lab,out,name,callbacks=False):
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False):
-    binary=out/('linker.lld' if name=='baseline' else 'dyld')
-    lines=subprocess.check_output([lab/'bin/llvm-nm','--defined-only',binary],text=True)
-    symbols={s.split()[-1] for s in lines.splitlines() if s.strip()}
+def verify(lab,out,name,callbacks=False,libraries=False):
+    binaries=['linker.lld'] if name=='baseline' else ['dyld']
+    if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
               '_host_page_size','__init_cpu_capabilities','_apple_begin','_apple_fork_check'}
     if callbacks:
@@ -100,5 +130,18 @@ def verify(lab,out,name,callbacks=False):
         if subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',selected.name])!=selected.read_bytes():
             raise ValueError('Wrapper archive mismatch')
         required.update(('_startup_callbacks','_run_callbacks','_callbacks_intact'))
-    if required-symbols:
-        raise ValueError(('Missing libkernel symbols',required-symbols))
+    if libraries:
+        library_inputs(lab,out/'apple-src')
+        required.update(('_mfm_initialize','_mfm_alloc','_mfm_free','_mfm_alloc_size',
+                         '_pthread_key_create','_pthread_key_delete','_pthread_setspecific',
+                         '_pthread_getspecific','_pthread_self','__pthread_tsd_cleanup',
+                         '_arena_start','_arena_empty','_arena_last_value','_finish_libraries'))
+        for member in ('arena.o','pthread_tsd.o','callbacks.o'):
+            archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
+            if archived!=(out/member).read_bytes():
+                raise ValueError('Library archive mismatch '+member)
+    for binary in binaries:
+        lines=subprocess.check_output([lab/'bin/llvm-nm','--defined-only',out/binary],text=True)
+        symbols={s.split()[-1] for s in lines.splitlines() if s.strip()}
+        if required-symbols:
+            raise ValueError(('Missing libkernel symbols',binary,required-symbols))
