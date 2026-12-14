@@ -153,6 +153,10 @@ void run_sync(void) {
     CHECK(completed==2 && !mutex.ulock.uval && !state->waiters && !state->signal);
     state=_pthread_ulock_cond_state(&changed);
     CHECK(!state->waiters && !state->signal);
+#ifdef APPLE_DISPATCH
+    extern void run_dispatch(void);
+    run_dispatch();
+#endif
     initial->tsd[__TSD_MACH_THREAD_SELF]=old;
     CHECK(!trap8(-18,mach_task_self(),port,0,0,0,0,0,0));
     solitary();

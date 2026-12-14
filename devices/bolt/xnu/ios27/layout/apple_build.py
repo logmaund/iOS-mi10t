@@ -52,20 +52,38 @@ SYNC_SECTIONS={
 }
 
 
-def thread_sections(staged,write=False,sync=False):
+DISPATCH_SOURCES={
+    'libdispatch/src/queue.c':'c736ba73ead4490357e4b29b049d555aa0b55e35b758eba77152c6866fec9231',
+    'libdispatch/src/inline_internal.h':'0e98484cb3132f40529585fdd8a48315e50e9f36a43afc2e6168b288715b4b8a',
+    'libdispatch/src/semaphore.c':'e3ce548077d1bdfc57f733b423af37930f5f89e154edfafef964e35662598b2d',
+    'libdispatch/src/semaphore_internal.h':'f0111e9d2ee0c58d020aae583884a058ac4222969c462fd593e47c90241393c8',
+}
+# libdispatch-1415.100.11. Keep notices, MPSC primitives, continuation
+# setup and invocation, function submissions, semaphore and group logic.
+DISPATCH_SECTIONS={
+    'queue.c':[(1,19),(741,769),(885,907)],
+    'inline_internal.h':[(1,19),(1620,1706),(1724,1737),(2619,2632),(2766,2783),(2808,2821)],
+    'semaphore.c':[(1,19),(29,49),(83,171),(208,359),(372,393)],
+    'semaphore_internal.h':[(1,19),(66,72),(84,96)],
+}
+
+
+def thread_sections(staged,write=False,sync=False,dispatch=False):
     sections=SECTIONS|SYNC_SECTIONS if sync else SECTIONS
+    if dispatch: sections=sections|DISPATCH_SECTIONS
     for file,ranges in sections.items():
         lines=(staged/file).read_bytes().splitlines(keepends=True)
         data=b''.join(f'#line {a} "{file}"\n'.encode()+b''.join(lines[a-1:b])+b'\n'
                       for a,b in ranges)
         output=staged/(file+'.inc')
         if write: output.write_bytes(data)
-        if output.read_bytes()!=data: raise ValueError('Changed pthread sections '+file)
+        if output.read_bytes()!=data: raise ValueError('Changed Apple sections '+file)
 
 
-def library_inputs(lab,staged=None,threads=False,sync=False):
+def library_inputs(lab,staged=None,threads=False,sync=False,dispatch=False):
     inputs=LIB_SOURCES|THREAD_SOURCES if threads else LIB_SOURCES
     if sync: inputs=inputs|SYNC_SOURCES
+    if dispatch: inputs=inputs|DISPATCH_SOURCES
     for file,expected in inputs.items():
         source=lab/'xnu-12377-hakios-deps'/file if staged is None else staged/Path(file).name
         if hashlib.sha256(source.read_bytes()).hexdigest()!=expected:
@@ -101,7 +119,7 @@ def cache_reference(cache,audit):
     return dict(images=queue,metadata=meta,provider=kernel,exports=names)
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -132,15 +150,18 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False)
         # Stage just the selected sources so internal.h is the lab adapter.
         staged=out/'apple-src'
         staged.mkdir(exist_ok=True)
-        for path in library_inputs(lab,threads=threads,sync=sync):
+        for path in library_inputs(lab,threads=threads,sync=sync,dispatch=dispatch):
             shutil.copyfile(lab/'xnu-12377-hakios-deps'/path,staged/Path(path).name)
-        library_inputs(lab,staged,threads,sync)
+        library_inputs(lab,staged,threads,sync,dispatch)
         if threads:
             opts.append('-DAPPLE_THREADS')
-            thread_sections(staged,write=True,sync=sync)
+            thread_sections(staged,write=True,sync=sync,dispatch=dispatch)
         if sync:
             if not threads: raise ValueError('Sync suite needs Apple threads')
             opts.append('-DAPPLE_SYNC')
+        if dispatch:
+            if not sync: raise ValueError('Dispatch suite needs worker synchronization')
+            opts.append('-DAPPLE_DISPATCH')
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
@@ -162,7 +183,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False)
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -179,13 +200,13 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
             raise ValueError('Wrapper archive mismatch')
         required.update(('_startup_callbacks','_run_callbacks','_callbacks_intact'))
     if libraries:
-        library_inputs(lab,out/'apple-src',threads,sync)
+        library_inputs(lab,out/'apple-src',threads,sync,dispatch)
         required.update(('_mfm_initialize','_mfm_alloc','_mfm_free','_mfm_alloc_size',
                          '_pthread_key_create','_pthread_key_delete','_pthread_setspecific',
                          '_pthread_getspecific','_pthread_self','__pthread_tsd_cleanup',
                          '_arena_start','_arena_empty','_arena_last_value','_finish_libraries'))
         if threads:
-            thread_sections(out/'apple-src',sync=sync)
+            thread_sections(out/'apple-src',sync=sync,dispatch=dispatch)
             required.update(('_pthread_create','_pthread_join','__pthread_join','_pthread_exit',
                              '__pthread_start','__pthread_terminate','_run_threads'))
         members=['arena.o','lifecycle.o' if threads else 'pthread_tsd.o','callbacks.o']
@@ -196,6 +217,11 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
                              '_malloc_zone_batch_malloc','_malloc_zone_batch_free','_malloc_default_zone',
                              '__pthread_mutex_ulock_lock','__pthread_mutex_ulock_unlock',
                              '_pthread_cond_signal','_pthread_cond_broadcast','_run_sync'))
+        if dispatch:
+            required.update(('_dispatch_async_f','_dispatch_barrier_async_f','_dispatch_group_create',
+                             '_dispatch_group_async_f','_dispatch_group_enter','_dispatch_group_leave',
+                             '_dispatch_group_wait','_dispatch_group_notify_f','_dispatch_semaphore_create',
+                             '_dispatch_semaphore_signal','_dispatch_semaphore_wait','_run_dispatch'))
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():

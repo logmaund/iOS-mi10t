@@ -139,6 +139,9 @@ typedef struct {
 static Job jobs[2];
 #ifdef APPLE_SYNC
 static Job peers[2];
+#ifdef APPLE_DISPATCH
+static Job executors[2];
+#endif
 #endif
 static pthread_key_t job_key;
 
@@ -149,6 +152,9 @@ void lab_start(LabThread *t,long port,void *arg) {
     bool known=j==jobs || j==jobs+1;
 #ifdef APPLE_SYNC
     known=known || j==peers || j==peers+1;
+#endif
+#ifdef APPLE_DISPATCH
+    known=known || j==executors || j==executors+1;
 #endif
     CHECK(known && t->arg==j && MACH_PORT_VALID(port));
     t->tsd[__TSD_MACH_THREAD_SELF]=(void *)(uintptr_t)port;
@@ -267,4 +273,8 @@ void run_threads(void) {
 
 #ifdef APPLE_SYNC
 #include "sync.h"
+#endif
+
+#ifdef APPLE_DISPATCH
+#include "dispatch_lab.h"
 #endif

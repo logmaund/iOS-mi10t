@@ -37,6 +37,8 @@ The default zone uses Apple's early allocator. The second zone manages up to eig
 
 The experiment exercises source-built routines on a single virtual CPU. It uses project zone callbacks and the process-private noncancelable ulock paths. It does not implement general zone registration, Apple nano or scalable zones, all mutex attributes, cancellation, or multicore scheduling. The iOS shared cache stays read-only. The guest runs project clients.
 
+The [dispatch workload](dispatch.md) uses these mutexes and condition variables for a two-worker scheduler.
+
 ## Run on the development Mac
 
 Use the [paired lab](../../../../../../paired-qemu.md) with the [existing library source revisions](README.md#reproduction). From the fork root run

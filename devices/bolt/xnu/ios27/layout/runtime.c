@@ -93,6 +93,11 @@ int layout_begin(void) {
     say("LIBKERNEL zones arena and VM, batches 10 and 8, calloc and resize failures verified\n");
     say("LIBKERNEL mutex contention, 2 busy trylocks, timeout reacquired lock\n");
     say("LIBKERNEL cond signal 1 broadcast 2, 2 joined zone results, 10 stack pages released\n");
+#ifdef APPLE_DISPATCH
+    say("LIBKERNEL dispatch 17 serial callbacks FIFO, 2 group generations, 4 notifications\n");
+    say("LIBKERNEL dispatch 2 workers overlapped, 1 exclusive barrier, 8 later jobs\n");
+    say("LIBKERNEL dispatch semaphore poll and wake, 32 callbacks retired, 10 stack pages released\n");
+#endif
 #endif
 #endif
 #endif
