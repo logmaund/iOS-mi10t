@@ -1,4 +1,4 @@
-// Only the three checked class fixtures. The loader has no external inputs
+// Only the checked project fixtures. The loader has no external inputs
 // for method targets, dependencies or signing attributes.
 typedef struct { unsigned size,crc; } ClassBuild;
 typedef struct { unsigned site,target,tag; uint64_t raw; } ClassSlot;
@@ -39,7 +39,11 @@ static int exercise_objc(Byte *app) {
     }
     if(syscall6(PROTECT,addr+2*PAGE,3*PAGE,1,0,0,0) ||
        syscall6(PROTECT,addr+PAGE,PAGE,5,0,0,0)) return 135;
+#ifdef OBJECT_TEST
+    REPORT("DYN 41 object rebases");
+#else
     REPORT("DYN 31 class rebases");
+#endif
     typedef struct ClassRecord ClassRecord;
     typedef int (*Run)(ClassRecord *const *,ClassRecord *const *);
     Run run=(Run)ptrauth_sign_unauthenticated(base+CLASS_ENTRY,ptrauth_key_function_pointer,0);

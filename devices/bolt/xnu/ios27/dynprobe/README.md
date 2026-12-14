@@ -74,7 +74,33 @@ The [read-only inventory](../userspace/README.md) found 23 launchd imports suppl
 
 All ten guests returned to the shell. The checker verified five packages and rejected 168 altered reports. A clean rebuild reproduced the executable, interpreter and libraries byte for byte. Logs and the build summary are in storage-lab/pac-kernel/objc/full in the private lab.
 
-The runtime is specific to these two compiled classes and method signatures. It does not provide general Objective-C compatibility, instance allocation, reference counting, Foundation, or execution of iOS programs. The Razer remains on Test 10.
+The class-only suite is specific to these two compiled classes and method signatures. The separate instance test below adds a small allocator and reference counting. The Razer remains on Test 10.
+
+## Instance methods and automatic reference counting
+
+The object suite runs [a client compiled with Clang ARC](lifetime.m) on the same two QEMU CPU models. The client uses strong local variables and calls Objective-C instance methods. The host compiles it at `-O0` to retain observable ownership transitions. It checks the object file for seven message sends and one retain, and the linked library for six strong stores, two allocation calls and four checkpoints. The [Clang ARC specification](https://clang.llvm.org/docs/AutomaticReferenceCounting.html) describes the ownership operations used here.
+
+[The fixture runtime](object_runtime.h) provides class_createInstance, objc_retain, objc_storeStrong and objc_release for this client. It tracks one root and one child on separate private 16 KiB pages. XNU supplies the mappings and releases them on the final reference. The allocator verifies zero-initialized state. [The host](class_probe.py) checks the position and width of the class pointer and integer field, eight method implementations, and 41 metadata references including 15 authenticated references.
+
+The success case checks independent instance values, inherited methods, a child override calling super, and a message to nil. It exercises the override through a root-typed variable after the original child variable has been cleared. The guest checks the following counts and requires successful unmapping before reporting each final release.
+
+| Checkpoint | Root owners | Child owners | Cumulative releases | Pages freed |
+| --- | ---: | ---: | ---: | ---: |
+| Second child owner acquired | 1 | 2 | 0 | 0 |
+| Original child variable cleared | 1 | 1 | 1 | 0 |
+| Root variable cleared | 0 | 1 | 2 | 1 |
+| Last child variable cleared | 0 | 0 | 3 | 2 |
+
+| Library variant | QEMU max | Cortex-A710 | Observation |
+| --- | ---: | ---: | --- |
+| Original | 57 | 57 | Instance override returned 5 |
+| Changed override | 59 | 59 | Instance override returned 7 with the same executable and interpreter |
+| Second allocation declined | 140 | 140 | ARC released the first object on the early return |
+| Extra owner held at checkpoint two | 143 | 143 | The check detected the extra reference and ARC cleaned up on return |
+
+The two early stops are intentional. The failure cases inject a refusal in the test allocator or keep an extra local owner. Neither simulates system-wide memory pressure. All eight guests returned to the shell and 212 altered reports were rejected. The summary and serial logs are under storage-lab/pac-kernel/objects/full.
+
+The fixture supports two live instances with scalar state and at most two owners per instance. It is single-threaded and has no general-purpose Objective-C allocator, dealloc methods, weak references, autorelease pools or Foundation. It runs project code only. No phone was used for this test.
 
 ## Reproduce on the development Mac
 
@@ -92,6 +118,8 @@ py="$lab/.venv/bin/python"
 "$py" -B controls.py --startup "$lab"
 "$py" -Bu test.py --objc "$lab"
 "$py" -B controls.py --objc "$lab"
+"$py" -Bu test.py --objects "$lab"
+"$py" -B controls.py --objects "$lab"
 ```
 
 The private output directory is storage-lab/pac-kernel/dynprobe/full. It contains summary.log, eight serial logs, the generated layout and the fixture images. [controls.py](controls.py) checks the files in each of the four packaged disks, verifies each original report and rejects 84 altered reports. Rebuilding the prior static test with the shared RAM disk helper reproduced its original SHA-256.

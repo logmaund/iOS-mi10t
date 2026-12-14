@@ -1,5 +1,5 @@
 // Two-class, single-threaded experiment. Compiled into the project dylib.
-// Only the two int(int) class selectors and void +load are supported.
+// Only two int(int) selectors and void +load are supported.
 #include "init.h"
 #include <ptrauth.h>
 
@@ -64,10 +64,18 @@ static int invoke(const RelativeMethod *m,ClassRecord *receiver,const char *cmd,
     return fn(receiver,cmd,arg);
 }
 
+#ifdef OBJECT_TEST
+#include "object_runtime.h"
+#endif
+
 // These symbols satisfy the ordinary sends emitted by Clang for classes.m.
 // They are private to this one fixture and do not implement a variadic ABI.
 int objc_msgSend(ClassRecord *receiver,const char *cmd,int arg) {
+#ifdef OBJECT_TEST
+    if(receiver!=root && receiver!=child) return send_instance(receiver,cmd,arg);
+#else
     if(receiver!=root && receiver!=child) return -100;
+#endif
     ++sends;
     const RelativeMethod *m=lookup(receiver->isa,cmd);
     if(!m && receiver==child) {
@@ -77,6 +85,9 @@ int objc_msgSend(ClassRecord *receiver,const char *cmd,int arg) {
     return invoke(m,receiver,cmd,arg);
 }
 int objc_msgSendSuper2(const Super *s,const char *cmd,int arg) {
+#ifdef OBJECT_TEST
+    if(s->receiver!=child) return send_instance_super(s,cmd,arg);
+#endif
     if(s->receiver!=child || s->current!=child->isa) return -100;
     ++super_calls;
     return invoke(lookup(s->current->parent,cmd),s->receiver,cmd,arg);
@@ -108,5 +119,9 @@ int run_probe(ClassRecord *const *classes,ClassRecord *const *nonlazy) {
     int result=exercise_classes();
     if(sends!=3 || super_calls!=1 || inherited!=1 || (result!=5 && result!=7)) return 134;
     STEP("override super and inheritance");
+#ifdef OBJECT_TEST
+    return run_objects();
+#else
     return result;
+#endif
 }

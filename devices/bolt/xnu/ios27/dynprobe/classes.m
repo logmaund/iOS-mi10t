@@ -1,25 +1,25 @@
 // No Foundation or system Objective-C runtime. The test implements only the
 // class methods and message signatures exercised here.
-__attribute__((objc_root_class))
-@interface BoltRoot
-+ (void)load;
-+ (int)probe:(int)x;
-+ (int)bias:(int)x;
-@end
-
-@interface BoltChild : BoltRoot
-+ (void)load;
-+ (int)probe:(int)x;
-@end
+#include "classes.h"
 
 extern void note_load(unsigned step);
+#ifdef OBJECT_TEST
+int test_mode(void) { return TEST_MODE; }
+#endif
 @implementation BoltRoot
+#ifdef OBJECT_TEST
+- (int)probe:(int)x { return value+x; }
+- (int)bias:(int)x { value+=x; return value; }
+#endif
 + (void)load { note_load(1); }
 + (int)probe:(int)x { return x+1; }
 + (int)bias:(int)x { return x+2; }
 @end
 
 @implementation BoltChild
+#ifdef OBJECT_TEST
+- (int)probe:(int)x { return [super probe:x]+EXTRA; }
+#endif
 + (void)load { note_load(BAD_LOAD ? 9 : 2); }
 + (int)probe:(int)x { return [super probe:x]+EXTRA; }
 @end
