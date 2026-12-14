@@ -13,7 +13,7 @@ def sub(s,before,after):
     need(s.count(before)==1,'Source drift: '+before)
     return s.replace(before,after)
 
-def package_guest(lab,work,programs,compile_programs):
+def build_root(lab,work,programs,compile_programs):
     hak=lab/'hakios'
     vm=work/'vm'
     archive=lab/'known-good/usb-log-test10'
@@ -46,12 +46,18 @@ def package_guest(lab,work,programs,compile_programs):
     root=(vm/'root.img').read_bytes()
     for arch in programs:
         need(root.count((bindir/arch).read_bytes())==1,'Unexpected app '+arch)
+    return vm/'root.img'
+
+def package_guest(lab,work,programs,compile_programs):
+    vm=build_root(lab,work,programs,compile_programs).parent
     package=(src/'package.py').read_text()
     need(hashlib.sha256(package.encode()).hexdigest()=='e9eddb0f9b8da835e84485a05bd9b660ef4d21f923aa92a97c556fdb1200a0d1','Review changed packaging')
     package=sub(package,'here=Path(__file__).resolve().parent','here=Path('+repr(str(src))+')')
     package=sub(package,"for name in ['qemu','bolt']:","for name in ['qemu']:")
     (vm/'package.py').write_text(package)
-    call(sys.executable,'-B',vm/'package.py',vm)
+    L=lab/'bin'
+    env=dict(os.environ,XNU_CLANG_DIR=str(L),PATH=str(L)+':'+os.environ['PATH'])
+    subprocess.run([sys.executable,'-B',vm/'package.py',vm],cwd=vm,env=env,check=True)
     return vm/'standalone/qemu/EFI/BOOT/BOOTAA64.EFI'
 
 def build(lab):

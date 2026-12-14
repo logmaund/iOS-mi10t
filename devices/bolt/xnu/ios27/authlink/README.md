@@ -22,7 +22,7 @@ A second [seven-field table](table.c) tests a live change of provider. It loads 
 
 [guest.py](guest.py) builds a static ARM64e probe with the same address-diversity check as the native program. It stores a single function in three independent locations and repeats that test with a data pointer. On the Mac at least two representations differed for each type. On QEMU max and Cortex-A55 all three were identical for each type. The probe returned 74 by design and the kernel continued to its shell. Cortex-A55 logged instruction emulation. [controls.py](controls.py) rejected 15 altered logs.
 
-This result gives no evidence of working address-dependent signing in the current guest. It cannot identify the cause or establish physical phone capabilities. The guest did not run the dynamic comparison. Its [experimental loader](../chains/README.md) still handles only the plain ARM64 format 2 fixture. The next test should isolate CPU and kernel support for authenticated user pointers in a separate emulated build, retaining the archived kernel as the baseline.
+This result gives no evidence of working address-dependent signing in the current guest. It cannot identify the cause or establish physical phone capabilities. The guest did not run the dynamic comparison. Its [experimental loader](../chains/README.md) still handles only the plain ARM64 format 2 fixture. The [follow-up kernel experiment](../pac-kernel/README.md) kept the archived kernel as the baseline and ran the seven-slot probe and 205 signing configurations under a separate ARM64e build in QEMU.
 
 ## Reproduce
 

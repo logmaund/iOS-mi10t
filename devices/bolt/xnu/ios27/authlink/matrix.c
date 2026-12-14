@@ -13,11 +13,16 @@ typedef struct {
 #undef SLOT
 } Matrix;
 
+#ifdef GUEST
+// A static guest has no dynamic loader. Populate the same typed fields at runtime.
+static volatile Matrix matrix;
+#else
 static volatile Matrix matrix __attribute__((section("__DATA,__matrix")))={
 #define SLOT(name,type,key,ad,div,target,check) .name=target,
 #include "slots.inc"
 #undef SLOT
 };
+#endif
 
 static __attribute__((noinline)) void assign(volatile Matrix *m) {
 #define SLOT(name,type,key,ad,div,target,check) m->name=target;
@@ -35,6 +40,9 @@ static __attribute__((noinline)) int validate(volatile Matrix *m) {
 int check_matrix(void) {
     unsigned char snapshot[sizeof(Matrix)];
     volatile unsigned char *bytes=(volatile unsigned char *)&matrix;
+#ifdef GUEST
+    assign(&matrix);
+#endif
     if(!validate(&matrix)) return 0;
     for(unsigned i=0;i<sizeof(Matrix);i++) snapshot[i]=bytes[i];
     assign(&matrix);

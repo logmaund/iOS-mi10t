@@ -110,6 +110,11 @@ static int test(void) {
 #endif
     bind_table(&table,bolt_value,&bolt_bias);
     int result=evaluate(&table);
+#ifdef GUEST_MATRIX
+    extern int check_matrix(void);
+    if(!check_matrix()) return 95;
+    REPORT("AUTH 205 profiles passed");
+#endif
 #ifndef GUEST
     if(result!=original || !same_bytes(before,&table,sizeof(Table))) return 93;
     REPORT("AUTH all seven slots match dyld");
