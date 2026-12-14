@@ -4,7 +4,7 @@ import lzma, hashlib, os, shutil, subprocess, sys
 if not __debug__: raise RuntimeError('Enable assertions')
 lab=Path(sys.argv[1]).resolve()
 here=Path(__file__).resolve().parent
-from profiles import test_number
+from profiles import test_number, WORKERS_SHA
 test=test_number(sys.argv[2:])
 timer=test>=6
 pid1=test>=5
@@ -45,13 +45,20 @@ if pid1:
             assert (stage/'payload/libStage9.dylib').read_bytes() not in root
             for name in (b'bolt-chain',b'bolt-indirect'):
                 assert b'BOLT09 exec /bin/'+name in init
-        if test==10:
+        if test>=10:
             assert root.count((stage/'payload/bolt-c').read_bytes())==1
             assert b'BOLT10 exec /bin/bolt-c' in init
             assert (stage/'payload/ios-target').read_bytes()==b'iPhone13,1 27.0.1 24A446'
             for name in ('bolt.macho','dyld','bolt-dynamic','bolt-chain','bolt-indirect',
                          'libStage7.dylib','libBolt2.dylib'):
                 assert (stage/'payload'/name).read_bytes()==(lab/'known-good/usb-log-test09/payload'/name).read_bytes(),name
+        if test==11:
+            worker=(stage/'payload/workers').read_bytes()
+            assert hashlib.sha256(worker).hexdigest()==WORKERS_SHA and root.count(worker)==1
+            assert init.count(b'BOLT11 exec /bin/workers')==1 and b'fork /bin/short' not in init
+            for name in ('bolt.macho','dyld','bolt-dynamic','bolt-chain','bolt-indirect',
+                         'libStage7.dylib','libBolt2.dylib','bolt-c','ios-target'):
+                assert (stage/'payload'/name).read_bytes()==(lab/'known-good/usb-log-test10/payload'/name).read_bytes(),name
     elif timer:
         assert hashlib.sha256(root).hexdigest()=='b11d2dc15390ec5a6531c2462e39e306e2e038d4cbc5324bc9374f9ea5aa7cc5'
         assert kernel==(stage/'xnu/BUILD/obj/mach.development.bcm2837').read_bytes()
@@ -101,8 +108,10 @@ if test>=8:
     code='#define BOLT_DYNAMIC 1\n'+code
 if test>=9:
     code='#define BOLT_MULTI 1\n'+code
-if test==10:
+if test>=10:
     code='#define BOLT_RUNTIME 1\n'+code
+if test==11:
+    code='#define BOLT_WORKERS 1\n'+code
 Path('log.c').write_text(code)
 r=pinned(s/'src/run.c','f45c44e11d802e97f63a3a760ab2055d8b5be1e45cc525ff82e4984d2c1aaca4')
 if pid1:

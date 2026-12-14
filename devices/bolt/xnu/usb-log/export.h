@@ -15,7 +15,9 @@ static int request_log_mode(void) {
         return 0;
     }
     console_attribute(EFI_TEXT_YELLOW);
-#ifdef BOLT_RUNTIME
+#ifdef BOLT_WORKERS
+    print("USB TEST 11 | Volume for worker test + restart | Wait 8s for shell\n");
+#elif defined(BOLT_RUNTIME)
     print("USB TEST 10 | Volume for C runtime test + restart | Wait 8s for shell\n");
 #elif defined(BOLT_MULTI)
     print("USB TEST 09 | Volume for library checks + restart | Wait 8s for shell\n");
@@ -120,7 +122,9 @@ static int exchange(const char *phase,const uint8_t *bytes,size_t len) {
 static int before_kernel(void) {
     print("USB log test selected. PRE before XNU.\n");
 #ifdef BOLT
-#ifdef BOLT_RUNTIME
+#ifdef BOLT_WORKERS
+    static const uint8_t hello[]="BOLT11 PRE PID 1\n";
+#elif defined(BOLT_RUNTIME)
     static const uint8_t hello[]="BOLT10 PRE PID 1\n";
 #elif defined(BOLT_MULTI)
     static const uint8_t hello[]="BOLT09 PRE PID 1\n";

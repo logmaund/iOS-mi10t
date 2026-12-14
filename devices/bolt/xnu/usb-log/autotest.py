@@ -2,14 +2,16 @@
 from pathlib import Path
 import hashlib, os, shutil, subprocess, sys
 
+from profiles import WORKERS_SHA
 here = Path(__file__).resolve().parent
 lab = Path(sys.argv[1]).resolve()
-runtime = sys.argv[2:] == ['--runtime']
+workers = sys.argv[2:] == ['--workers']
+runtime = workers or sys.argv[2:] == ['--runtime']
 multi = runtime or sys.argv[2:] == ['--multi']
 dynamic = multi or sys.argv[2:] == ['--dynamic']
 aligned = dynamic or sys.argv[2:] == ['--aligned']
 pid1 = aligned or sys.argv[2:] == ['--pid1']
-version = 10 if runtime else 9 if multi else 8 if dynamic else 7 if aligned else 5
+version = 11 if workers else 10 if runtime else 9 if multi else 8 if dynamic else 7 if aligned else 5
 out = lab / f'usb-log{version:02}/payload' if pid1 else lab / 'bolt-init-check'
 out.mkdir(exist_ok=True, parents=True)
 hak = lab / 'hakios'
@@ -41,6 +43,13 @@ if aligned:
         raise ValueError('Expected the archived Test 06 kernel')
 elif hashlib.sha256(kernel.read_bytes()).hexdigest() != 'c133df048766258f538558475849c3929c53756bc807e52244bca43fdbc142d1':
     raise ValueError('Expected the archived Test 04 kernel')
+if workers:
+    archive=lab/'known-good/usb-log-test10'
+    for manifest in ('SHA256SUMS','capture.sha256'):
+        subprocess.run(['shasum','-a','256','-c',manifest],cwd=archive,check=True)
+    if kernel.read_bytes()!=(archive/'payload/bolt.macho').read_bytes():
+        raise ValueError('Test 10 kernel mismatch')
+    kernel=archive/'payload/bolt.macho'
 shutil.copyfile(kernel, out/'bolt.macho')
 script = pinned(hak/'tools/qemu-root.sh','98ab359e76e5176f923a18fead17328c8969aaa248f28ecb85fd61c4948ba746')
 if pid1:
@@ -62,6 +71,13 @@ if pid1:
         (out/'ios-target').write_text(label(lab/'ios-inputs/24A446'))
         shutil.copytree(here/'runtime',out/'tools/runtime',dirs_exist_ok=True)
         additions+=(here/'runtime/build.sh').read_text()
+    if workers:
+        # Use exactly the guest program that passed both kernel tests.
+        binary=lab/'storage-lab/pac-kernel/workers/vm/fixtures/bin/workers'
+        if hashlib.sha256(binary.read_bytes()).hexdigest()!=WORKERS_SHA:
+            raise ValueError('Run the verified ARM64 workers suite first')
+        shutil.copyfile(binary,out/'workers')
+        additions+='\ncp "$HERE/workers" "$W/root/bin/workers"\nchmod 755 "$W/root/bin/workers"\n'
     script=script.replace(mark,additions+mark)
 (out/'tools/qemu-root.sh').write_text(script)
 shutil.copytree(hak/'tools/qemu-init', out/'tools/qemu-init', dirs_exist_ok=True)
@@ -109,6 +125,11 @@ if pid1:
         check=check.replace(mark,r'''    char runtime[] = "fork /bin/bolt-c /etc/ios-target";
     say("BOLT10 exec /bin/bolt-c\n");
     run(runtime);
+'''+mark)
+    if workers:
+        check=check.replace(mark,r'''    char jobs[] = "fork /bin/workers";
+    say("BOLT11 exec /bin/workers\n");
+    run(jobs);
 '''+mark)
     source=source.replace(entry,check+'\n'+entry)
     extra='\tbolt_check();\n'

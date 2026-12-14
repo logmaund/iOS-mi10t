@@ -11,7 +11,9 @@ timer=test>=6
 pid1=test>=5
 out=lab/f'usb-log{test:02}'
 pin='c16dc4f198b7b570295487a7ecf72a845e3e859e76632a114ccfd561ebb9be23'
-if test==10:
+if test==11:
+    pin='6c8817f3d729208d61568e36cc74733c79f93c140f4331e8b0df9f98d69b244d'
+elif test==10:
     pin='70ba49456b6eadfb7dad71abd51d3c1b080aa3365b20173f8271efdca693175d'
 elif test==9:
     pin='29f5341aff8795ed7bde958feccbffaffd7cc9fda4fd3e475a08459469e03fb1'

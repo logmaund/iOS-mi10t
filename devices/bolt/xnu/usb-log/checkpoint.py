@@ -22,7 +22,7 @@ for mode in ('qemu','bolt','qemu-normal'):
     if mode=='qemu' and pid1:
         required=[b'bolt_diag=5 ',b'POST back in UEFI',b'POST PID 1 log ready',b'CPU halted']
         forbidden=[b'panic(cpu',b'a shell on the console',b'STOPPED AT CHECKPOINT']
-        print('Timer ms',verify_pid1(data, dynamic=(test>=8), multi=(test>=9), runtime=(test==10)))
+        print('Timer ms',verify_pid1(data, dynamic=(test>=8), multi=(test>=9), runtime=(test>=10), workers=(test==11)))
     elif mode=='qemu':
         required=[b'STOPPED AT CHECKPOINT 80',b'POST back in UEFI',b'POST confirmed checkpoint 80 and init log']
         forbidden=[b'loader_return_after=',b'a shell on the console']
@@ -30,6 +30,7 @@ for mode in ('qemu','bolt','qemu-normal'):
         required=[b'a shell on the console', b'Darwin Kernel Version']
         verify(data)
         forbidden=[b'POST confirmed',b'loader_return_after=',b'STOPPED AT CHECKPOINT',b'BOLT05 BEGIN',b'bolt_diag=5']
+        if test==11: forbidden.extend([b'BOLT11 exec ',b'WORK '])
     else:
         required=[b'Razer display or timer mismatch']
         forbidden=[b'jumping to',b'POST confirmed checkpoint 80 and init log']

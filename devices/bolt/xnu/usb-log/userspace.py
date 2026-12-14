@@ -11,7 +11,7 @@ def verify(data):
             raise RuntimeError('Missing userspace result: '+repr(check))
 
 
-def verify_pid1(data, dynamic=False, multi=False, runtime=False):
+def verify_pid1(data, dynamic=False, multi=False, runtime=False, workers=False):
     """Require actual command output between the diagnostic boundaries."""
     start,end=b'BOLT05 BEGIN PID 1\n',b'BOLT05 END PID 1\n'
     data=data.replace(b'\r',b'')
@@ -26,6 +26,7 @@ def verify_pid1(data, dynamic=False, multi=False, runtime=False):
     body=re.sub(rb'(?m)^hakios: user exception [^\n]*\n',b'',body)
     if not re.search(rb'BOLT05 exec /bin/bolt-child\nfork: child (?:[2-9]|[1-9]\d+) ran it and exited with 53\n',body):
         raise ValueError('Independent Mach-O program did not confirm Darwin and parent PID 1')
+    runtime=runtime or workers
     checks=[]
     if dynamic or multi or runtime:
         checks.append((b'BOLT08 exec /bin/bolt-dynamic\n',71))
@@ -39,6 +40,15 @@ def verify_pid1(data, dynamic=False, multi=False, runtime=False):
                        b'BOLT10 Darwin C OK | page 16384 | target iPhone13,1 27.0.1 24A446\n',0))
         if body.count(b'BOLT10 exec ')!=1 or body.count(b'BOLT10 Darwin C OK')!=1:
             raise ValueError('Missing or duplicated runtime evidence')
+    if workers:
+        marker=(b'BOLT11 exec /bin/workers\n'
+                b'WORK two workers per wave 128 jobs four thread lifetimes\n'
+                b'WORK four lazy TLS allocations four destructors all pages reclaimed\n'
+                b'WORK recursive entry independent locks foreign unlock rejected early return\n'
+                b'WORK 1024 synchronized increments\n')
+        if data.count(b'BOLT11 exec ')!=1 or data.count(b'WORK ')!=4:
+            raise ValueError('Missing or duplicated worker evidence')
+        checks.append((marker,0))
     cursor=0
     children=set()
     for marker,want in checks:
@@ -50,6 +60,8 @@ def verify_pid1(data, dynamic=False, multi=False, runtime=False):
             raise ValueError(f'Expected distinct child returning {want} after {marker!r}')
         children.add(match[1])
         cursor+=match.end()
+    if workers and not body[cursor:].startswith(b'pipe: 7 bytes from pid '):
+        raise ValueError('Unexpected output between worker and pipe tests')
     if b'hakios: crash ' in body or b'ends by signal ' in body:
         raise ValueError('User process crashed during PID 1 checks')
     verify(body)

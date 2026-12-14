@@ -23,8 +23,10 @@ def inspect(data, pid1=False):
         raise ValueError('Missing Bolt INTID 19 confirmation')
     if pid1:
         from userspace import verify_pid1
-        elapsed=verify_pid1(kernel, dynamic=(TEST>=8), multi=(TEST>=9), runtime=(TEST==10))
-        if TEST==10:
+        elapsed=verify_pid1(kernel, dynamic=(TEST>=8), multi=(TEST>=9), runtime=(TEST>=10), workers=(TEST==11))
+        if TEST==11:
+            print('Workers passed. 128 jobs, four TLS destructors, 1024 synchronized increments, exit 0.')
+        if TEST>=10:
             print('C runtime passed. Darwin page size 16384, APFS target label read, exit 0.')
         if TEST>=9:
             print('Shared library calls passed. Single 71, direct 95, indirect 42.')

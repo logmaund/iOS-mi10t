@@ -63,10 +63,18 @@ with tempfile.TemporaryDirectory() as td:
         kernel=kernel.replace(b'pipe: 7', b'BOLT09 exec /bin/bolt-chain\n'
                 b'hakios: user exception trace\nfork: child 5 ran it and exited with 95\n'
                 b'BOLT09 exec /bin/bolt-indirect\nfork: child 6 ran it and exited with 42\npipe: 7')
-    if protocol.TEST==10:
+    if protocol.TEST>=10:
         kernel=kernel.replace(b'pipe: 7', b'BOLT10 exec /bin/bolt-c\n'
                 b'BOLT10 Darwin C OK | page 16384 | target iPhone13,1 27.0.1 24A446\n'
                 b'fork: child 7 ran it and exited with 0\npipe: 7')
+    if protocol.TEST==11:
+        kernel=kernel.replace(b'pipe: 7',b'BOLT11 exec /bin/workers\n'
+                b'WORK two workers per wave 128 jobs four thread lifetimes\n'
+                b'WORK four lazy TLS allocations four destructors all pages reclaimed\n'
+                b'hakios: user exception trace\n'
+                b'WORK recursive entry independent locks foreign unlock rejected early return\n'
+                b'WORK 1024 synchronized increments\n'
+                b'fork: child 8 ran it and exited with 0\npipe: 7')
     if TIMER:
         kernel=b'virtual timer on PPI 19\n'+kernel
     POST=(b'USB log test selected\nkernel returned: log at 1234, %d bytes\n'%len(kernel)
@@ -95,10 +103,19 @@ with tempfile.TemporaryDirectory() as td:
                         (b'child 6 ran',b'child 5 ran')):
             assert old in POST
             cases.append((PRE,POST.replace(old,new)))
-    if protocol.TEST==10:
+    if protocol.TEST>=10:
         for old,new in ((b'24A446',b'24B119'),(b'16384',b'04096'),(b'BOLT10 Darwin',b'BOLT10 Failed'),
                         (b'exited with 0',b'exited with 1'),(b'child 7 ran',b'child 6 ran')):
             assert old in POST
+            cases.append((PRE,POST.replace(old,new)))
+    if protocol.TEST==11:
+        cases.append((b'BOLT10 PRE PID 1\n',POST))
+        for old,new in [(b'BOLT11 exec',b'BOLT10 exec'),(b'128 jobs',b'127 jobs'),
+                        (b'four destructors',b'five destructors'),(b'reclaimed',b'unclaimed'),
+                        (b'foreign unlock rejected',b'foreign unlock accepted'),
+                        (b'1024 synchronized',b'1023 synchronized'),(b'child 8 ran',b'child 7 ran'),
+                        (b'child 8 ran it and exited with 0',b'child 8 ran it and exited with 1')]:
+            assert old in POST and len(old)==len(new)
             cases.append((PRE,POST.replace(old,new)))
     for pre,post in cases:
         try:
@@ -106,4 +123,4 @@ with tempfile.TemporaryDirectory() as td:
         except (ValueError,RuntimeError):
             continue
         raise RuntimeError('Bad capture accepted')
-    print('PASS separate PRE/POST, bad marker and short log')
+    print('PASS separate PRE/POST, rejected',len(cases),'invalid captures')
