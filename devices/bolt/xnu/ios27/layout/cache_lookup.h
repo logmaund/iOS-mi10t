@@ -52,6 +52,16 @@ static int dispatch_add(W index,W side,const char *source,Q table,const U *rows,
     return 1;
 }
 W lab_table_count(void) { return method_count; }
+#ifdef LAB_INSTANCES
+int lab_instance_test(void);
+void lab_instance_report(void);
+W lab_instance_bytes(W k) {
+    return k>=2 && !(k&1) && k/2<=method_count?method_classes[k/2-1].size:0;
+}
+int lab_springboard_class(W k) {
+    return lab_instance_bytes(k) && equal(images[method_classes[k/2-1].owner-1].name,roots[0]);
+}
+#endif
 W lab_table_key(const char *name) {
     if(name) for(W i=0;i<method_count;i++)
         if(equal(method_classes[i].name,name)) return 2*(i+1);

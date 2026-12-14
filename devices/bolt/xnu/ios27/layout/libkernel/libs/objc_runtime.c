@@ -104,6 +104,9 @@ bool objc_opt_isKindOfClass(void *obj,ClassRecord *target) {
 }
 size_t class_getInstanceSize(ClassRecord *cls) {
     if(class_isMetaClass(cls)) return sizeof(ClassRecord);
+#ifdef LAB_INSTANCES
+    if(lab_proxy_key(cls)) return (lab_instance_bytes(lab_proxy_key(cls))+7u)&~7u;
+#endif
     if(!registered(cls)) return 0;
     return cls==&lab_root?sizeof(Counter):sizeof(Accumulator);
 }
@@ -114,6 +117,9 @@ void *object_getIndexedIvars(Counter *obj) {
     return obj?(unsigned char *)obj+class_getInstanceSize(object_getClass(obj)):NULL;
 }
 Counter *class_createInstance(ClassRecord *cls,size_t extra) {
+#ifdef LAB_INSTANCES
+    if(lab_proxy_key(cls)) return lab_instance_alloc(cls,extra);
+#endif
     size_t bytes;
 #ifdef LAB_TAGGED
     if(cls==&immediate) return NULL;
@@ -126,6 +132,9 @@ Counter *class_createInstance(ClassRecord *cls,size_t extra) {
 }
 Counter *objc_alloc(ClassRecord *cls) { return class_createInstance(cls,0); }
 void lab_dispose(Counter *obj) {
+#ifdef LAB_INSTANCES
+    if(lab_proxy_key(obj->isa)) { lab_instance_free(obj); return; }
+#endif
     if(!registered(obj->isa) || obj->refs) __builtin_trap();
     free(obj);
 }
@@ -183,6 +192,9 @@ Counter *objc_alloc_init(ClassRecord *cls) {
     return (Counter *)objc_msgSend(objc_alloc(cls),"init",0);
 }
 Counter *objc_opt_new(ClassRecord *cls) {
+#ifdef LAB_INSTANCES
+    if(lab_proxy_key(cls) && !lab_instance_eligible(cls)) return NULL;
+#endif
     return (Counter *)objc_msgSend(cls,"new",0);
 }
 

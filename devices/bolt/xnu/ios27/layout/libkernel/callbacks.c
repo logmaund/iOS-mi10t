@@ -309,7 +309,13 @@ static int gone(Thread *t) {
 
 int callbacks_intact(void) {
     Thread *t=current();
-#ifdef LAB_OBJC_RUNTIME
+#ifdef LAB_INSTANCES
+    // The first check precedes the proxy lab. The final check must include
+    // its exact number of typed allocations and matching frees.
+    extern unsigned lab_instance_expected(void);
+    unsigned extra=lab_instance_expected();
+    const unsigned expected=14+extra,typed=10+extra;
+#elif defined(LAB_OBJC_RUNTIME)
     const unsigned expected=14,typed=10;
 #elif defined(LAB_SYSTEM)
     const unsigned expected=10,typed=6;

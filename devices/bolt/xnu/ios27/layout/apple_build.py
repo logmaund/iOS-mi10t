@@ -155,7 +155,7 @@ def error_table():
             'static const unsigned short error_offsets[]={'+','.join(map(str,offsets))+'};\n')
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -289,6 +289,12 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         if lookup:
             if not tagged: raise ValueError('Cache dispatch needs tagged objects')
             opts.append('-DLAB_LOOKUP')
+        if instances:
+            if not lookup: raise ValueError('Proxy instances need cache dispatch')
+            opts.append('-DLAB_INSTANCES')
+            subprocess.run(['/usr/bin/clang',*common,'-fno-objc-arc','-fno-objc-exceptions','-fno-exceptions',
+                            '-c',here/'libs/instance_client.m','-o','instance_client.o'],cwd=out,check=True)
+            archive_objects.append('instance_client.o')
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
@@ -297,6 +303,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         if objc_runtime: sources.extend([here/'libs/objc_runtime.c',here/'libs/objc_lab.c'])
         if tagged: sources.extend([here/'libs/tagged.c',here/'libs/tagged_lab.c'])
         if lookup: sources.append(here/'libs/cache_dispatch.c')
+        if instances: sources.extend([here/'libs/instances.c',here/'libs/instance_lab.c'])
         for unit in sources:
             obj=unit.stem+'.o'
             flags=['-DLAB_MALLOC'] if unit.name=='arena.c' else []
@@ -317,7 +324,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*archive_objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -438,6 +445,15 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
             refs=set(subprocess.check_output([lab/'bin/llvm-nm','-u',out/'cache_dispatch.o'],text=True).split())
             if not {'_objc_msgSend','_objc_msgSendSuper2','_lab_table_find'}<=refs:
                 raise ValueError('Missing cache dispatch calls')
+        if instances:
+            members.extend(['instance_client.o','instance_lab.o','instances.o'])
+            required.update(('_lab_instance_test','_lab_instance_send','_instance_client','_lab_instance_free'))
+            client=set(subprocess.check_output([lab/'bin/llvm-nm','-u',out/'instance_client.o'],text=True).split())
+            expected={'_objc_msgSend$'+s for s in ['alloc','init','new','hash','isEqual:','isMemberOfClass:','retainCount']}
+            expected.update(('_objc_autorelease','_objc_autoreleasePoolPush','_objc_autoreleasePoolPop',
+                             '_objc_retain_x20','_objc_release_x20','_objc_release_x22'))
+            if client!=expected: raise ValueError(('Proxy client imports',client^expected))
+            required.update(client)
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():

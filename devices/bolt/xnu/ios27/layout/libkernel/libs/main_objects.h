@@ -6,6 +6,9 @@
 #ifdef LAB_TAGGED
 #include "tagged.h"
 static bool lab_immortal(const void *obj) {
+#ifdef LAB_INSTANCES
+    if(lab_proxy_key(obj)) return true;
+#endif
     return lab_is_tagged(obj) || lab_class_record(obj);
 }
 #else
@@ -86,6 +89,26 @@ int send_adjust(Counter *obj,void *unused,int value) {
 // An independent lock serializes weak promotion with final release. Slots
 // are addresses in live stack frames and heap blocks, never unowned objects.
 static LabLock refs_lock;
+// Proxy ownership lives outside the instance's cache-sized storage.
+// Only touch the selected counter while holding refs_lock.
+static unsigned *ref_field(Counter *obj) {
+#ifdef LAB_INSTANCES
+    if(lab_proxy_key(obj->isa)) {
+        unsigned *count=lab_instance_refs(obj);
+        CHECK(count);
+        return count;
+    }
+#endif
+    return &obj->refs;
+}
+#ifdef LAB_INSTANCES
+unsigned lab_retain_count(Counter *obj) {
+    lab_lock(&refs_lock);
+    unsigned count=*ref_field(obj);
+    lab_unlock(&refs_lock);
+    return count;
+}
+#endif
 static Counter **weak_slots[16];
 static unsigned zeroed,live_loads,empty_loads,destroyed,copied;
 static Counter *new_counter(ClassRecord *cls) {
@@ -101,7 +124,7 @@ static void register_weak(Counter **slot,Counter *obj) {
 #ifdef LAB_OBJC_RUNTIME
     if(lab_immortal(obj)) return;
 #endif
-    CHECK(obj->refs);
+    CHECK(*ref_field(obj));
     for(unsigned i=0;i<16;i++) if(!weak_slots[i]) {
         weak_slots[i]=slot;
         return;
@@ -114,8 +137,9 @@ Counter *objc_retain(Counter *obj) {
     if(lab_immortal(obj)) return obj;
 #endif
     lab_lock(&refs_lock);
-    CHECK(obj->refs);
-    obj->refs++;
+    unsigned *count=ref_field(obj);
+    CHECK(*count && *count!=~0u);
+    (*count)++;
     lab_unlock(&refs_lock);
     return obj;
 }
@@ -126,8 +150,9 @@ void objc_release(Counter *obj) {
     bool queue_object=obj->isa==&base_counter || obj->isa==&derived_counter;
 #endif
     lab_lock(&refs_lock);
-    CHECK(obj->refs);
-    bool last=!--obj->refs;
+    unsigned *count=ref_field(obj);
+    CHECK(*count);
+    bool last=!--*count;
     if(last) {
         for(unsigned i=0;i<16;i++) {
             Counter **slot=weak_slots[i];
@@ -186,8 +211,9 @@ Counter *objc_loadWeakRetained(Counter **slot) {
     }
 #endif
     if(obj) {
-        CHECK(obj->refs);
-        obj->refs++;
+        unsigned *count=ref_field(obj);
+        CHECK(*count && *count!=~0u);
+        (*count)++;
         live_loads++;
     } else empty_loads++;
     lab_unlock(&refs_lock);

@@ -110,6 +110,10 @@ int layout_begin(void) {
 #endif
 #ifdef LAB_LOOKUP
     if(!code && !lab_dispatch_test()) code=182;
+#ifdef LAB_INSTANCES
+    if(!code && !lab_instance_test()) code=183;
+    if(!code && !callbacks_intact()) code=184;
+#endif
 #endif
     if(code) {
         say("LIBKERNEL failed "); say_number(code); say("\n");
@@ -205,6 +209,9 @@ int layout_begin(void) {
     method_report();
 #ifdef LAB_LOOKUP
     lookup_report();
+#ifdef LAB_INSTANCES
+    lab_instance_report();
+#endif
 #endif
 #endif
 #endif

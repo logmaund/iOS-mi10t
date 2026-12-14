@@ -50,7 +50,11 @@ static enum Binding binding(const LabMethod *m) {
 }
 bool lab_proxy_bound(ClassRecord *cls,const char *cmd) {
     LabMethod m;
-    return lab_table_find(lab_proxy_key(cls),cmd,&m) && binding(&m)!=None;
+    if(!lab_table_find(lab_proxy_key(cls),cmd,&m)) return false;
+#ifdef LAB_INSTANCES
+    if(lab_instance_bound(cls,&m)) return true;
+#endif
+    return binding(&m)!=None;
 }
 
 // A checked send separates a missing method, a metadata-only hit and a
@@ -80,7 +84,12 @@ int lab_proxy_send(void *obj,ClassRecord *start,const char *cmd,uintptr_t arg,ui
     case IsObject:
     case IsView: *out=1; break;
     case NotView: break;
-    case None: return LAB_METADATA;
+    case None:
+#ifdef LAB_INSTANCES
+        return lab_instance_send(obj,actual,&m,arg,out);
+#else
+        return LAB_METADATA;
+#endif
     }
     return LAB_BOUND;
 }
@@ -100,7 +109,10 @@ int lab_dispatch_test(void) {
     ClassRecord *root=lab_proxy_class("NSObject"),*icon=lab_proxy_class("SBIconController");
     ClassRecord *view=lab_proxy_class("UIView"),*sub=lab_proxy_class("SBIconView");
     CHECK(root && icon && view && sub && root!=&lab_root && !objc_getClass("SBIconController"));
-    CHECK(!objc_alloc(icon) && !lab_proxy_class("UnknownClass"));
+    CHECK(!lab_proxy_class("UnknownClass"));
+#ifndef LAB_INSTANCES
+    CHECK(!objc_alloc(icon));
+#endif
     Counter obj={icon,1},tile={sub,1};
     LabMethod hit;
     uint32_t ic=lab_proxy_key(icon),iv=lab_proxy_key(sub);

@@ -62,3 +62,21 @@ ClassRecord *lab_proxy_class(const char *);
 bool lab_proxy_bound(ClassRecord *,const char *);
 int lab_proxy_send(void *,ClassRecord *,const char *,uintptr_t,uintptr_t *);
 #endif
+
+#ifdef LAB_INSTANCES
+uint32_t lab_instance_bytes(uint32_t);
+int lab_springboard_class(uint32_t);
+bool lab_instance_eligible(ClassRecord *);
+bool lab_instance_bound(ClassRecord *,const LabMethod *);
+int lab_instance_send(void *,ClassRecord *,const LabMethod *,uintptr_t,uintptr_t *);
+Counter *lab_instance_alloc(ClassRecord *,size_t);
+void lab_instance_free(Counter *);
+unsigned *lab_instance_refs(Counter *);
+unsigned lab_retain_count(Counter *);
+bool lab_initialized(Counter *);
+bool lab_reject_init(Counter *);
+unsigned lab_live_instances(void);
+unsigned lab_init_order(ClassRecord *);
+int lab_instance_test(void);
+void lab_instance_report(void);
+#endif
