@@ -80,8 +80,11 @@ static int invoke(const RelativeMethod *m,ClassRecord *receiver,const char *cmd,
 #include "object_runtime.h"
 #endif
 
-// These symbols satisfy the ordinary sends emitted by Clang for classes.m.
-// They are private to this one fixture and do not implement a variadic ABI.
+// The ARM64 class library exports the same scalar dispatch used internally.
+// Only the int(int) fixture signatures are supported.
+#ifdef BOLT_CLASS_LIBRARY
+__attribute__((visibility("default")))
+#endif
 int objc_msgSend(ClassRecord *receiver,const char *cmd,int arg) {
 #ifdef OBJECT_TEST
     if(receiver!=root && receiver!=child) return send_instance(receiver,cmd,arg);
@@ -144,8 +147,9 @@ __attribute__((constructor)) static void class_init(void) {
     int error=register_classes(registered,nonlazy_classes);
     if(error) syscall6(SYS_exit,error,0,0,0,0,0);
 }
-__attribute__((visibility("default"))) int run_probe(void) {
-    if(loaded!=3 || sequence!=12) return 133;
+__attribute__((visibility("default"))) int run_probe(int (*inspect)(void *,void *)) {
+    if(loaded!=3 || sequence!=12 || !inspect) return 133;
+    inspect_objects=inspect;
 #endif
     int result=exercise_classes();
     if(sends!=3 || super_calls!=1 || inherited!=1 || (result!=5 && result!=7)) return 134;

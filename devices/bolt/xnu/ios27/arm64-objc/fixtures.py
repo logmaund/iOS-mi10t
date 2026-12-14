@@ -6,6 +6,7 @@ here=Path(__file__).resolve().parent
 dyn=here.parent/'dynprobe'
 usb=here.parents[1]/'usb-log'
 LIB='/usr/lib/libClasses.dylib'
+IMPORTS=('_objc_msgSend','_run_probe','_OBJC_CLASS_$_BoltRoot','_OBJC_CLASS_$_BoltChild')
 BUILDS={'base':(2,0,0),'changed':(4,0,0),'held':(2,3,0),'early':(2,4,0),'badload':(2,0,1)}
 
 def need(ok,message):
@@ -70,7 +71,39 @@ def inspect(path,tools):
     for method in ('+[BoltRoot load]','+[BoltChild load]','-[BoltRoot dealloc]',
                    '-[BoltRoot probe:]','-[BoltChild probe:]','-[BoltRoot bias:]'):
         need(method in listing,method)
+    need(sections[b'__objc_selrefs']==(0xc220,64) and
+         all(off in records for off in range(0xc220,0xc260,8)), 'Library selector table')
+    need(set(exports(path))==set(IMPORTS),'Exports')
     return info,sites
+
+
+def exports(path):
+    listing=subprocess.check_output(['/usr/bin/dyld_info','-exports',path],text=True)
+    return {name:int(off,16) for off,name in re.findall(r'(0x\w+)\s+(_\S+)',listing)}
+
+
+def inspect_client(path,tools):
+    listing=subprocess.check_output(['/usr/bin/dyld_info','-segments','-fixups',path],text=True)
+    fixes=re.findall(r'__DATA\s+(\w+)\s+(0x\w+)\s+(bind|rebase)\s+(\S+)',listing)
+    need([row[0] for row in fixes]==['__got','__data']+['__objc_classrefs']*2+['__objc_selrefs']*2
+         and [int(row[1],16) for row in fixes]==list(range(0x100008000,0x100008030,8)),
+         'Six adjacent application fixups')
+    need([row[2:] for row in fixes[:4]]==[('bind','libClasses/'+name) for name in IMPORTS],
+         'Expected two functions and two classes')
+    data=path.read_bytes()
+    names=[]
+    for _,_,kind,target in fixes[4:]:
+        off=int(target,16)-0x100000000
+        need(kind=='rebase' and 16384<=off<32768,'Application selector')
+        names.append(data[off:data.index(b'\0',off,32768)])
+    need(set(names)=={b'probe:',b'bias:'},'Application selector names')
+    stub=re.search(r'(0x\w+)\s+__stubs\s+12\b',listing)
+    code=subprocess.check_output([tools/'llvm-objdump','--macho','-d',path],text=True)
+    need(stub and len(re.findall(r'\bbl\s+'+stub[1]+r'\b',code))==9,'Compiler message sends')
+    headers=subprocess.check_output([tools/'llvm-objdump','--macho','--private-headers',path],text=True)
+    chain=re.findall(r'cmd LC_DYLD_CHAINED_FIXUPS\s+cmdsize 16\s+dataoff 49152\s+datasize (\d+)',headers)
+    need(len(chain)==1,'Chained application imports')
+    return int(chain[0]),names
 
 
 def build(lab,out):
@@ -80,16 +113,18 @@ def build(lab,out):
     def cc(unit,obj,*opts):
         call(tools/'clang','-target','arm64-apple-ios16.5','-O2','-ffreestanding','-fno-stack-protector',
              '-fno-builtin','-Wall','-Wextra','-Werror','-I',lab/'hakios/tools/qemu-init',*opts,'-c',unit,'-o',obj)
-    ld=[tools/'ld64.lld','-arch','arm64','-platform_version','2','16.5','16.5','-no_adhoc_codesign','-no_fixup_chains']
-    flags=['-fvisibility=hidden','-DBOLT_CLASS_LIBRARY','-DOBJECT_TEST','-DPOOL_TEST']
-    cc(dyn/'pools.m','pools.o',*flags,'-O0','-fobjc-arc','-fno-objc-exceptions','-fno-exceptions')
-    cc(dyn/'class_runtime.c','runtime.o',*flags)
+    ld=[tools/'ld64.lld','-arch','arm64','-platform_version','2','16.5','16.5','-no_adhoc_codesign']
+    classic=[*ld,'-no_fixup_chains']
+    flags=['-DBOLT_CLASS_LIBRARY','-DOBJECT_TEST','-DPOOL_TEST']
+    cc(dyn/'pools.m','pools.o',*flags,'-fvisibility=hidden','-O0','-fobjc-arc','-fno-objc-exceptions','-fno-exceptions')
+    cc(dyn/'class_runtime.c','runtime.o',*flags,'-fvisibility=hidden')
+    (out/'exports').write_text('\n'.join(IMPORTS)+'\n')
     files=[]
     layouts=[]
     for name,(extra,mode,bad) in BUILDS.items():
         path=out/(name+'.dylib')
         cc(dyn/'classes.m','classes.o',*flags,f'-DEXTRA={extra}',f'-DTEST_MODE={mode}',f'-DBAD_LOAD={bad}')
-        call(*ld,'-dylib','-install_name',LIB,'classes.o','pools.o','runtime.o','-o',path)
+        call(*classic,'-dylib','-install_name',LIB,'classes.o','pools.o','runtime.o','-exported_symbols_list','exports','-o',path)
         layouts.append(inspect(path,tools))
         data=path.read_bytes()
         files.append((len(data),zlib.crc32(data)))
@@ -97,16 +132,20 @@ def build(lab,out):
     info,sites=layouts[0]
     header=[f'#define CLASS_INFO {info}u','#define CLASS_INIT 32800u','static const ClassFile files[]={']
     header.extend(f'    {{{n}u,{crc}u}},' for n,crc in files)
-    # The guest discovers the sites from the library. Give it only the
-    # count and an ordered checksum of the host tools' independent results.
+    # The guest discovers the rebase sites from the library. Give it a
+    # count and an ordered checksum for comparison with both host tools.
     checksum=2166136261
     for site in sites: checksum=((checksum^site)*16777619)&0xffffffff
-    header+=['};',f'#define CLASS_POINTERS {len(sites)}u',f'#define CLASS_SITE_HASH {checksum}u']
+    header+=['};','#define CLASS_SELREFS 0xc220u','#define CLASS_SELECTORS 8u',
+             f'#define CLASS_POINTERS {len(sites)}u',f'#define CLASS_SITE_HASH {checksum}u']
     (out/'class_layout.h').write_text('\n'.join(header)+'\n')
-    cc(here/'client.c','client.o')
-    call(*ld,'-o','classes','client.o','base.dylib')
+    cc(here/'client.m','client.o','-DOBJECT_TEST','-DPOOL_TEST')
+    call(*ld,'-fixup_chains','-no_data_const','-o','classes','client.o','base.dylib')
+    inspect_client(out/'classes',tools)
     cc(usb/'multi/linker.c','linker.o','-DBOLT_CLASS_LIBRARY','-I',here,'-I',out)
-    call(*ld,'-pagezero_size','0','-headerpad','400','-e','_start','linker.o','-o','linker.lld')
+    call(*classic,'-pagezero_size','0','-headerpad','400','-e','_start','linker.o','-o','linker.lld')
+    fixes=subprocess.check_output(['/usr/bin/dyld_info','-fixups',out/'linker.lld'],text=True)
+    need(not re.search(r'\b(rebase|bind)\b',fixes),'Interpreter requires self-relocation')
     import sys
     call(sys.executable,'-B',lab/'hakios/kernel/host/llvm/place-kernel.py','--program','linker.lld','dyld.static')
     call(sys.executable,'-B',usb/'dynamic/format.py','dyld.static','dyld')

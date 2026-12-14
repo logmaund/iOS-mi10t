@@ -1,10 +1,10 @@
 """Verify boot contents, compare metadata with the local inventory and test the log checker."""
-import json, subprocess
+import json, re, subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import sys
 from test_classes import BUILDS, CODES, CPUS, OLD, LIBS, check, digest, need
-from fixtures import here, inspect
+from fixtures import IMPORTS, here, inspect, inspect_client, exports
 
 
 def compare_names(lab,library):
@@ -38,8 +38,31 @@ def check_rebases(lab,out):
         print('PASS guest decoder agrees on all 47 sites in five libraries, 10 invalid streams rejected')
 
 
+def check_messages(lab,out):
+    app=out/'classes'
+    length,selectors=inspect_client(app,lab/'bin')
+    with TemporaryDirectory(dir=out) as td:
+        tool=Path(td)/'messages'
+        subprocess.run(['clang','-std=c11','-O2','-Wall','-Wextra','-Werror','-I',out,
+                        here/'verify_messages.c','-o',tool],check=True)
+        for name in BUILDS:
+            path=out/(name+'.dylib')
+            symbols=exports(path)
+            data=path.read_bytes()
+            listing=subprocess.check_output(['/usr/bin/dyld_info','-fixups',path],text=True)
+            refs={int(addr,16) for addr in re.findall(r'__objc_selrefs\s+0x\w+\s+rebase\s+(0x\w+)',listing)}
+            expected=[symbols[symbol] for symbol in IMPORTS]
+            for selector in selectors:
+                matches=[r for r in refs if data.startswith(selector+b'\0',r)]
+                need(len(matches)==1,'Expected one selector identity per name')
+                expected+=matches
+            actual=subprocess.check_output([tool,app,path,str(length)],text=True)
+            need(list(map(int,actual.splitlines()))==expected,'App and library disagree on binding')
+    print('PASS four imports and two shared selectors in five libraries, 40 invalid bindings rejected')
+
+
 def controls(lab):
-    work=lab/'storage-lab/pac-kernel/objc-arm64'
+    work=lab/'storage-lab/pac-kernel/messages-arm64'
     out=work/'build'
     archive=lab/'known-good/usb-log-test11/payload'
     lines=(work/'summary.log').read_text().splitlines()
@@ -47,6 +70,7 @@ def controls(lab):
         need(f'{path.name} SHA-256 {digest(path)}' in lines,'File changed')
     compare_names(lab,out/'base.dylib')
     check_rebases(lab,out)
+    check_messages(lab,out)
     need(len({digest(out/(label+'.dylib')) for label in BUILDS})==len(BUILDS),'Library substitution')
     rejected=0
     for label,status in CODES.items():
@@ -64,7 +88,8 @@ def controls(lab):
             text=(work/f'{label}-{cpu}.log').read_bytes().decode(errors='replace').replace('\r','')
             check(text,label)
             need(f'PASS {label} {cpu} exit {status}' in lines,'Missing matrix result')
-            changes=[('ARCH finished','panic(cpu 0)\nARCH finished'),('a shell on the console',''),
+            changes=[('ARCH classes','ARCH classes\nFailed to send exception EXC_CORPSE_NOTIFY'),
+                     ('ARCH finished','panic(cpu 0)\nARCH finished'),('a shell on the console',''),
                      ('ARCH classes','DYN main entered\nARCH classes'),
                      (f'exited with {status}\nARCH finished','exited with 0\nARCH finished')]
             changes.extend((row,'') for row in text.splitlines() if row.startswith(('ARCH ','DYN ','fork: ')))

@@ -43,14 +43,16 @@ def expected(label):
             rows.append('DYN Child invalid state')
         else:
             rows.extend(['DYN Child +load','DYN main entered','DYN override super and inheritance',
-                         'DYN two pools three weak slots'])
+                         'DYN two pools three weak slots','DYN app changed and restored child ivar'])
             if label=='held': rows.append('DYN strong owner outlives inner pool')
             rows.append('DYN child dealloc')
             if label=='early':
                 rows.extend(['DYN root dealloc','DYN early return drained both pools'])
             else:
-                rows.extend(['DYN inner weak nil outer and moved live','DYN root dealloc',
-                             'DYN all weak slots nil','DYN dealloc and pool ownership balanced'])
+                rows.extend(['DYN inner weak nil outer and moved live','DYN app nil returns zero',
+                             'DYN root dealloc',
+                             'DYN all weak slots nil','DYN dealloc and pool ownership balanced',
+                             f'DYN app class and instance agree {CODES[label]-52}'])
     return rows+[f'fork: child ran it and exited with {CODES[label]}','ARCH finished']
 
 
@@ -59,7 +61,7 @@ def check(text,label):
     need('Darwin Kernel Version 12377.121.6:' in text and 'no __DATA,__pac_keys section' in text and
          text.count('a shell on the console')==1 and text.index('a shell on the console')>text.find('ARCH finished'),
          'Missing ARM64 boot or return to shell')
-    for term in ('panic(', 'hakios: crash ', 'Synchronous Exception', 'ends by signal ', 'XNU returned', 'a64emu:'):
+    for term in ('EXC_CORPSE_NOTIFY','panic(', 'hakios: crash ', 'Synchronous Exception', 'ends by signal ', 'XNU returned', 'a64emu:'):
         need(term not in text,'Unexpected '+term)
     rows=[re.sub(r'^fork: child [0-9]+ ','fork: child ',line) for line in text.splitlines()
           if line.startswith(('ARCH ','DYN ','fork: '))]
@@ -67,7 +69,7 @@ def check(text,label):
 
 
 def run(lab):
-    work=lab/'storage-lab/pac-kernel/objc-arm64'
+    work=lab/'storage-lab/pac-kernel/messages-arm64'
     out=work/'build'
     build(lab,out)
     results=[f'{name} SHA-256 {digest(out/name)}' for name in ['classes','dyld',*[x+'.dylib' for x in BUILDS]]]

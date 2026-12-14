@@ -60,4 +60,4 @@ The /dev/ufs_ names come from the firmware client. The experiment does not exerc
 
 The [userspace compatibility test](userspace/README.md) found providers for all 705 launchd imports in QEMU. Runtime support remains open. The inventory found arm64e executables with chained fixups and ten library dependencies for launchd. Test 10's small linker and C runtime have only run the project's own programs. Apple startup, shared cache loading, graphics and input still require independent validation. The Mi 10T needs its own firmware and board tests.
 
-The [ARM64 Objective-C startup experiment](arm64-objc/README.md) runs a project library and the three archived dynamic C clients together in QEMU on the Test 11 kernel. It leaves the installed Razer build unchanged.
+The [ARM64 Objective-C experiment](arm64-objc/README.md) uses chained fixups to run a project app that sends messages to classes and instances from a separate library. The same QEMU guest runs the three archived dynamic C clients on the Test 11 kernel. It leaves the installed Razer build unchanged.

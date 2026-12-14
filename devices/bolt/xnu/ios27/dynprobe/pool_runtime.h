@@ -84,6 +84,9 @@ static void finish_instance(void *ptr) {
         cleared++;
     }
 }
+#ifdef BOLT_CLASS_LIBRARY
+static int (*inspect_objects)(void *,void *);
+#endif
 int pool_checkpoint(unsigned next) {
     if(invalid || next!=stage+1 || stores!=4 || allocated!=2 || pushes!=2) return 0;
     stage=next;
@@ -92,6 +95,9 @@ int pool_checkpoint(unsigned next) {
         if(depth!=2 || queued!=2 || owners[0].refs!=1 || owners[1].refs!=1+held ||
            cleared || freed || reads!=3) return 0;
         STEP("two pools three weak slots");
+#ifdef BOLT_CLASS_LIBRARY
+        if(!inspect_objects(owners[0].object,owners[1].object)) return 0;
+#endif
     } else if(stage==2) {
         if(depth!=1 || queued!=1 || owners[0].refs!=1 || owners[1].refs!=held ||
            cleared!=1-held || freed!=1-held) return 0;
@@ -100,6 +106,9 @@ int pool_checkpoint(unsigned next) {
         if(depth!=1 || freed!=1 || cleared!=1 || owners[0].refs!=1 ||
            owners[1].refs || empty_reads!=1 || reads!=5+held) return 0;
         STEP("inner weak nil outer and moved live");
+#ifdef BOLT_CLASS_LIBRARY
+        if(owners[1].object || !inspect_objects(owners[0].object,0)) return 0;
+#endif
     } else if(stage==4) {
         if(depth || freed!=2 || cleared!=3 || empty_reads!=4) return 0;
         STEP("all weak slots nil");

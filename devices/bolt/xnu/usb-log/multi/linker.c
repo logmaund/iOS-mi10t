@@ -23,6 +23,9 @@ enum { PAGE=16384, SYS_PROTECT=74, SYS_MAP=197, SYS_SEEK=199 };
 typedef struct {
     byte *base;
     const Info *info;
+#ifdef BOLT_CLASS_LIBRARY
+    unsigned chains;
+#endif
     unsigned dep[COUNT-1],ndep,entry,state;
 } Image;
 static Image images[COUNT];
@@ -97,9 +100,22 @@ static int parse(unsigned id,byte *base,size_t length) {
                 if(im->ndep>=COUNT-1) return 0;
                 im->dep[im->ndep++]=n;
             }
-        } else if(c->kind==0x80000034) return 0; // no chained fixups
+        } else if(c->kind==0x80000034) {
+#ifdef BOLT_CLASS_LIBRARY
+            const uint32_t *fix=(const uint32_t *)p;
+            if(id!=APP || c->size!=16 || im->chains || fix[2]!=link || !fix[3]) return 0;
+            im->chains=fix[3];
+#else
+            return 0;
+#endif
+        }
         p+=c->size;
     }
+#ifdef BOLT_CLASS_LIBRARY
+    if(im->chains) return p==end && seg==4 && !identity && im->entry && !im->info &&
+        im->ndep==1 && im->dep[0]==CLASSES && im->chains<=length-link;
+    for(unsigned i=0;i<im->ndep;i++) if(im->dep[i]==CLASSES) return 0;
+#endif
     const Info *f=im->info;
     if(p!=end || seg!=2+data+(id==APP) || identity!=(id!=APP) ||
        (id==APP && !im->entry) || !f || f->rebases || f->weaks || f->lazies ||
@@ -154,6 +170,7 @@ static int bind_data(unsigned id) {
 
 #ifdef BOLT_CLASS_LIBRARY
 #include "class_image.h"
+#include "messages.h"
 #endif
 
 static int load(unsigned id) {
@@ -181,6 +198,13 @@ static int load(unsigned id) {
         int err=load(im->dep[i]);
         if(err) return err;
     }
+#ifdef BOLT_CLASS_LIBRARY
+    if(im->chains) {
+        Image *lib=&images[CLASSES];
+        if(!bind_messages(im->base,im->chains,lib->base,lib->base+lib->info->exports,
+                          lib->info->export_size)) return 126;
+    } else
+#endif
     if(im->ndep && !bind_data(id)) return 117;
     im->state=2;
     return 0;
