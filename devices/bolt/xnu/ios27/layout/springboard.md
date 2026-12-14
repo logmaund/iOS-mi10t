@@ -2,6 +2,54 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Foundation paths and the restore identifier
+
+The paired `--sb-path` workload continues at word 196 of `_SBSystemAppMain` and tests the restore decision through word 280. It uses real files in the guest APFS RAM disk. All identifiers and user roots are synthetic. Neither the Mac's preferences nor either phone's data is used.
+
+### What runs
+
+* [The host model](path_model.py) validates eight source ranges and the original two-element path suffix from the private 24A446 cache. The relocated Foundation search wrapper receives `NSSearchPathForDirectoriesInDomains(5,1,1)`. A local provider returns the test user's Library path. The initialization runs once per process.
+* The guest executes the relocated `NSArray firstObject`, `NSString pathComponents` and `+pathWithComponents:` forwarding code. [Project adapters](libkernel/libs/path_lab.c) handle the arrays, short ASCII components, UTF-16 character copy, splitting and final join. They reject traversal components, separators inside a component and truncation. The test bounds the input before the original dynamic stack allocation. The long-path, URL and alternate array-copy branches are outside this workload.
+* The original `+stringWithContentsOfFile:encoding:error:` and `-initWithContentsOfFile:encoding:error:` control flow uses a project byte reader. It opens the assembled path read-only through guest XNU, reads through EOF and closes the descriptor. The decoder accepts NUL-free UTF-8 shorter than 96 bytes. It preserves the newline and non-ASCII bytes. On decoding failure the relocated initializer owns the receiver release.
+* The startup code checks the error domain, distinguishes file-not-found from decoding failure and requests different log levels. Local adapters supply the error objects and observe the log checks with output disabled. The test checks the path, error output, retained error and comparison flag in the startup frame. It saves the file result from x21 at the checkpoint. When the identifiers match, the relocated `SBFBuildVersion isEqual:` checks both builds.
+
+### Cases in every client
+
+Every path below ends in `/Library/SpringBoard/SBLastRestoreIdentifier`. The missing case includes a sibling file so the parent directory exists. The matching case supplies a saved identifier in addition to the saved build from the preceding version test.
+
+| Guest home | File content | Expected result |
+| --- | --- | --- |
+| `/var/new` | Absent | Cocoa 260, debug log check |
+| `/var/mobile` | `lab-restore` | Identifier and build match |
+| `/var/other` | `lab-restore-é` followed by LF | Exact text retained, identifier differs |
+| `/var/invalid` | `lab-` followed by bytes C0 AF | Cocoa 261, error log check |
+
+The guest log counts four open attempts, three successful opens and closes, and two decoded strings. A separate 7-Zip check enumerates the files and extracts each fixture directly from both APFS images for byte comparison.
+
+### Paired results
+
+Each row counts four startup cases per client and three clients per boot. Both profiles used the same kernel and RAM disk within each pair. Results include the independent rebuild.
+
+| Build | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across 16 boots, 48 clients exercised 192 restore decisions. Each case ran 48 times across the two builds. Both builds matched on guest runtime records, interpreters and RAM disks. Per build the host checks rejected eight altered path code ranges, 4,466 modified instruction words across the cumulative startup path and 3,348 altered transcripts.
+
+From the fork root with the [private inputs](../../../../paired-qemu.md) and 7-Zip installed, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-path
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-path
+```
+
+The paired runner includes this workload in `--startup`. Private results stay under `storage-lab/pac-kernel/apple-sb-path`. The harness stops at the decision. The matching branch originally jumps to cleanup at word 1254. On mismatch SpringBoard continues at word 281 and reaches `NSFileManager defaultManager` at 293. Both targets in `next-messages.json` are static continuations. The test performs its own cleanup and never changes preferences or renders the SpringBoard UI.
+
 ## Boot defaults and system version
 
 The paired `--sb-version` workload continues from word 152 through 195 of `_SBSystemAppMain`. It reaches the saved restore identifier and stops before the following path lookup. The guest checks the actual values in the startup frame at byte offsets 72 (dictionary), 104 (boot defaults), 152 (previous build), 160 (current build) and 168 (restore identifier). The harness saves the earlier Boolean and user-mode results separately before their registers are reused.

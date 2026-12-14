@@ -103,6 +103,8 @@ LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 # Some routines reuse one ADRP across multiple loads or stores.
 # Each tuple identifies a word relative to that ADRP, its instruction and opcode.
 SHARED_REFS={
+    'path_text':[(1,'ldr x19',0xf9400013),(28,'ldr x0',0xf9400000)],
+    'search_flags':[(1,'ldrb w8',0x39400008)],
     'locals':[(i,'ldr x0',0xf9400000) for i in (1,105)],
     'builds':[(i,'ldr x0',0xf9400000) for i in (1,17)],
     'strings':[(i,'ldr x0',0xf9400000) for i in (1,15)],
@@ -186,6 +188,11 @@ def assembly(values,parts=None):
             extra+='.globl _lab_vhold2\n_lab_vhold2:\nmov x0, x2\nb _lab_vhold\n'
             for reg in (8,19,20,21,22,23,24,25):
                 extra+=f'.globl _lab_vdrop{reg}\n_lab_vdrop{reg}:\nmov x0, x{reg}\nb _lab_vdrop\n'
+        if '_lab_file_init' in parts:
+            for action,regs in [('phold',(8,19)),('pdrop',(19,20,21,22,23)),('vhold',(19,))]:
+                for reg in regs:
+                    sym=f'_lab_{action}{reg}'
+                    extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb _lab_{action}\n'
         extra+='.globl _lab_release_x1\n_lab_release_x1:\nmov x0, x1\nb _objc_release\n'
     landing=''
     if parts and '_lab_setup_entry' in parts:
@@ -194,6 +201,8 @@ def assembly(values,parts=None):
         if '_lab_build_init' in parts:
             landing=landing.replace('mov w6, w20','ldr w6, [sp, #204]')
             checkpoint='ldr w4, [sp, #200]\nmov x7, sp\n'
+            if '_lab_file_init' in parts:
+                checkpoint='str x21, [sp, #64]\n'+checkpoint
     elif parts and '_lab_is_multi' in parts:
         # CBZ at index 97 lands at 114. Stop the fallthrough after trace 104.
         landing="""mov w5, #1
@@ -301,7 +310,7 @@ def verify_binary(lab,binary,values,parts=None):
                     if load in SHARED_REFS:
                         for delta,_,base in SHARED_REFS[load]:
                             op=actual[i+delta]
-                            scale=8 if base==0xf9400000 else 1
+                            scale=8 if base&~31==0xf9400000 else 1
                             need(op&~(4095<<10)==base|reg<<5 and
                                  page(pc,word)+(op>>10&4095)*scale==symbols[sym],'Shared data reference')
                         continue
@@ -497,5 +506,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'version' in report:
         from version_model import continuation
+        continuation(cache,entry,result)
+    if 'paths' in report:
+        from path_model import continuation
         continuation(cache,entry,result)
     return result

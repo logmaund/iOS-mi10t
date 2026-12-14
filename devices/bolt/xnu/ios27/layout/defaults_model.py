@@ -186,4 +186,7 @@ def plan(lab,report,arch):
     if 'version' in report:
         from version_model import extend
         extend(lab,report,arch,parts)
+    if 'paths' in report:
+        from path_model import extend
+        extend(lab,report,arch,parts)
     return parts

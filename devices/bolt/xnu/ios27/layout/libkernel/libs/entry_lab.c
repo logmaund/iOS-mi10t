@@ -232,7 +232,9 @@ int lab_entry_test(void) {
 }
 void lab_entry_report(void) {
 #ifdef LAB_DEFAULTS
-#ifdef LAB_VERSION
+#ifdef LAB_PATHS
+    say("LIBKERNEL SB defaults 281 instructions, ");
+#elif defined(LAB_VERSION)
     say("LIBKERNEL SB defaults 196 instructions, ");
 #elif defined(LAB_LANGUAGE)
     say("LIBKERNEL SB defaults 152 instructions, ");
@@ -268,6 +270,10 @@ void lab_entry_report(void) {
     lab_language_report();
 #ifdef LAB_VERSION
     lab_version_report();
+#ifdef LAB_PATHS
+    extern void lab_paths_report(void);
+    lab_paths_report();
+#endif
 #endif
 #endif
 #endif

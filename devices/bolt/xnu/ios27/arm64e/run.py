@@ -13,7 +13,7 @@ def sub(s,before,after):
     need(s.count(before)==1,'Source drift: '+before)
     return s.replace(before,after)
 
-def build_root(lab,work,programs,compile_programs,*,libraries=None,helpers=()):
+def build_root(lab,work,programs,compile_programs,*,libraries=None,helpers=(),resources=None):
     hak=lab/'hakios'
     vm=work/'vm'
     archive=lab/'known-good/usb-log-test10'
@@ -45,6 +45,14 @@ def build_root(lab,work,programs,compile_programs,*,libraries=None,helpers=()):
         for name in libraries:
             need(re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*',name),'Invalid guest library name')
             copies+='cp "$HERE/fixtures/usr/lib/'+name+'" "$W/root/usr/lib/"\n'
+    for relative,data in (resources or {}).items():
+        # Limit data fixtures to regular files under the guest's var tree.
+        need(re.fullmatch(r'var/(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+',relative),'Guest resource path')
+        srcfile=vm/'fixtures/data'/relative
+        srcfile.parent.mkdir(parents=True,exist_ok=True)
+        srcfile.write_bytes(data)
+        copies+=f'mkdir -p "$W/root/{Path(relative).parent}"\n'
+        copies+=f'cp "$HERE/fixtures/data/{relative}" "$W/root/{relative}"\n'
     (tools/'qemu-root.sh').write_text(sub(script,mark,'mkdir -p "$W/root/bin"\n'
         + copies + mark))
     bindir=vm/'fixtures/bin'

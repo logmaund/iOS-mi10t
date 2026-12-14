@@ -254,11 +254,30 @@ int lab_version_setup(const char *plist) {
     CHECK(!class_respondsToSelector(lab_boot_class,"setLastRestoreIdentifier:"));
     return 1;
 }
+#ifdef LAB_PATHS
+extern int lab_path_begin(unsigned),lab_path_result(unsigned,void **);
+void *lab_version_class(Build *b) { return b?b->isa:NULL; }
+unsigned lab_version_kind(Build *b,void *cls) {
+    return b && cls==lab_build_class && b->isa==cls;
+}
+unsigned lab_letter_equal(Text *a,uintptr_t cmd,Text *b) {
+    return a && b && !strcmp(a->value,b->value);
+}
+unsigned lab_restore_equal(Text *a,uintptr_t cmd,void *file) {
+    extern unsigned lab_file_matches(const char *,void *);
+    return lab_file_matches(a?a->value:NULL,file);
+}
+#endif
 int lab_version_begin(unsigned i) {
     CHECK(!errors && i==pass && i<4);
     if(i) CHECK(weak_boot && lab_retain_count(weak_boot)==1);
     previous=i==0?NULL:i==1?"24A446":i==2?"23Z99":"24A446b";
+#ifdef LAB_PATHS
+    CHECK(lab_path_begin(i));
+    restore=i?"lab-restore":NULL;
+#else
     restore=i>=2?"lab-restore":NULL;
+#endif
     used=0;
     return 1;
 }
@@ -289,6 +308,9 @@ int lab_version_result(unsigned i,void **frame) {
             comparisons++;
         }
     }
+#ifdef LAB_PATHS
+    CHECK(lab_path_result(i,frame));
+#endif
     lab_vdrop(now);
     lab_vdrop(old);
     lab_vdrop(identifier);
