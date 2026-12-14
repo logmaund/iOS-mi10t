@@ -27,7 +27,7 @@ def main():
     for folder,runner in selected:
         suite=ios/folder
         modes=((),('--reuse',),('--libkernel',),('--callbacks',),('--libraries',),
-               ('--threads',),('--sync',),('--dispatch',),('--blocks',),('--mainqueue',),('--runloop',),('--rpc',),('--frameworks',),('--channel',),('--queues',),('--scheduling',),('--data',),('--xpc-data',),('--xpc-values',),('--xpc-endpoints',),('--xpc-objects',),('--xpc-transfer',),('--bootstrap',),('--strings',),('--system',),('--objc-runtime',),('--tagged',),('--methods',),('--lookup',),('--instances',),('--ivars',),('--properties',),('--sb-entry',),('--sb-defaults',)) if folder=='layout' else ((),)
+               ('--threads',),('--sync',),('--dispatch',),('--blocks',),('--mainqueue',),('--runloop',),('--rpc',),('--frameworks',),('--channel',),('--queues',),('--scheduling',),('--data',),('--xpc-data',),('--xpc-values',),('--xpc-endpoints',),('--xpc-objects',),('--xpc-transfer',),('--bootstrap',),('--strings',),('--system',),('--objc-runtime',),('--tagged',),('--methods',),('--lookup',),('--instances',),('--ivars',),('--properties',),('--sb-entry',),('--sb-defaults',),('--sb-priority',)) if folder=='layout' else ((),)
         for flags in modes:
             if not args.verify_only:
                 subprocess.run([sys.executable,'-Bu',suite/runner,lab,*flags],cwd=suite,check=True)

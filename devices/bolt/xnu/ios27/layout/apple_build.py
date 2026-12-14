@@ -155,7 +155,7 @@ def error_table():
             'static const unsigned short error_offsets[]={'+','.join(map(str,offsets))+'};\n')
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -316,6 +316,9 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         if defaults:
             if not sb_entry: raise ValueError('Defaults require startup prefix')
             opts.append('-DLAB_DEFAULTS')
+        if priority:
+            if not defaults: raise ValueError('UI priority requires defaults')
+            opts.append('-DLAB_PRIORITY')
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
@@ -329,6 +332,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         if properties: sources.extend([here/'libs/properties.c',here/'libs/property_lab.c'])
         if sb_entry: sources.append(here/'libs/entry_lab.c')
         if defaults: sources.append(here/'libs/defaults_lab.c')
+        if priority: sources.append(here/'libs/priority_lab.c')
         for unit in sources:
             obj=unit.stem+'.o'
             flags=['-DLAB_MALLOC'] if unit.name=='arena.c' else []
@@ -349,7 +353,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*archive_objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -508,6 +512,11 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
             required.update(('_lab_local_defaults','_lab_make_local','_lab_make_misc',
                              '_lab_send_local','_lab_send_misc','_lab_send_limits','_lab_transaction_request'))
             if name=='experimental': required.add('_lab_misc_getter')
+        if priority:
+            members.append('priority_lab.o')
+            required.update(('_BSSetMainThreadPriorityFixedForUI','_pthread_set_fixedpriority_self',
+                             '_pthread_set_timeshare_self','_proc_setthread_cpupercent',
+                             '_lab_priority_worker','_lab_priority_checkpoint','_lab_ui_limit'))
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():

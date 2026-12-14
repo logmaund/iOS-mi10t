@@ -182,7 +182,14 @@ static void destroy(void *ptr) {
     }
 }
 
+#ifdef LAB_PRIORITY
+int lab_on_initial_thread(void) { return pthread_self()==initial; }
+extern int lab_priority_worker(void);
+#endif
 static void *task(void *arg) {
+#ifdef LAB_PRIORITY
+    if(arg==jobs) CHECK(lab_priority_worker());
+#endif
     Job *j=arg;
     LabThread *t=pthread_self();
     CHECK(t->arg==arg && !pthread_getspecific(job_key) && !pthread_setspecific(job_key,j));

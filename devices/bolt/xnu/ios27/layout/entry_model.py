@@ -127,6 +127,8 @@ def assembly(values,parts=None):
         checkpoint='mov w4, w21\n'
         extra=''.join(f'.globl {key}\n{key}:\n{emit(*spec)}\n' for key,spec in parts.items()
                       if key!='_lab_sb_prefix')
+        if '_proc_setthread_cpupercent' in parts:
+            extra+='b _lab_ui_invalid\n'
         extra+='.globl _lab_release_x1\n_lab_release_x1:\nmov x0, x1\nb _objc_release\n'
     # Return at the selected checkpoint with a live pool. Check the frame
     # before restoring the exact callee-saved register set and stack pointer.
@@ -239,6 +241,10 @@ def verify_binary(lab,binary,values,parts=None):
             raise AssertionError((name,i,'Altered instruction accepted'))
     if parts:
         for label,spec in parts.items(): check(label,*spec)
+        if '_proc_setthread_cpupercent' in parts:
+            cpu='_proc_setthread_cpupercent'
+            tail=audit.u32(section(cpu,36),32)
+            need(tail>>26==5 and branch(symbols[cpu]+32,tail)==symbols['_lab_ui_invalid'],'Limit error branch')
     else: check('_lab_sb_prefix',main,CALLS,DATA)
     check('_lab_sb_log',helper,LOG_CALLS,LOG_DATA)
 
@@ -317,4 +323,10 @@ def next_messages(lab,work,report):
         result.update(evidence='relocated defaults test with project providers',
                       transaction='local observer only',
                       next_call=dict(image=module,symbol=name,argument=1,executed=False))
+    if 'priority' in report:
+        call=audit.u32(cache.read(entry+63*4,4),0)
+        need(call>>26==37 and resolve(cache,entry+63*4,call)==log,'Second signpost call')
+        result['priority_call']=result.pop('next_call')
+        result['priority_call'].update(executed=True,mode='relocated, guest XNU policies, local diagnostics')
+        result['next_call']=dict(symbol='_SBLogTelemetrySignposts',executed=False)
     return result

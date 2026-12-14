@@ -46,6 +46,13 @@ static int defaults_setup(void) {
         const U *bytes=view_at(row[0],row[1]);
         MUST(bytes && mix(FNV_SEED,bytes,row[1])==row[2]);
     }
+#ifdef LAB_PRIORITY
+    for(W i=0;i<sizeof(priority_ranges)/sizeof(priority_ranges[0]);i++) {
+        const Q *row=priority_ranges[i];
+        const U *bytes=view_at(row[0],row[1]);
+        MUST(bytes && mix(FNV_SEED,bytes,row[1])==row[2]);
+    }
+#endif
     const char *domain=field_string(PREF_DOMAIN,128),*key=field_string(PREF_KEY,128);
     const char *name=field_string(PREF_NAME,128),*attr=field_string(PREF_ATTR,128);
     const U *offset=view_at(PREF_OFFSET,4),*boolean=view_at(PREF_BOOLEAN,8);

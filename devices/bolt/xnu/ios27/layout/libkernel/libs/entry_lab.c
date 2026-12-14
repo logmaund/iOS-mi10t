@@ -75,6 +75,10 @@ int lab_pool_checkpoint(void *pool,uintptr_t guard,int argc,const char **argv
                         ) {
 #ifdef LAB_DEFAULTS
     REQUIRE(lab_defaults_result(stops,value));
+#ifdef LAB_PRIORITY
+    extern int lab_priority_checkpoint(unsigned);
+    REQUIRE(lab_priority_checkpoint(stops));
+#endif
 #endif
     REQUIRE(pool && guard==guard_value && argc==1 && argv==arguments);
     REQUIRE(!bad && traces==stops+1 && observed && lab_retain_count(observed)==2);
@@ -116,6 +120,10 @@ static int ownership(void) {
 
 int lab_entry_test(void) {
     REQUIRE(!lab_live_instances() && !lab_once_token && ownership());
+#ifdef LAB_PRIORITY
+    extern int lab_priority_start(void);
+    REQUIRE(lab_priority_start());
+#endif
     arguments[0]="SpringBoard";
     // A local data cell models the prologue's guard indirection. The
     // checkpoint verifies that the frame contains the same value.
@@ -144,11 +152,20 @@ int lab_entry_test(void) {
 }
 void lab_entry_report(void) {
 #ifdef LAB_DEFAULTS
-    say("LIBKERNEL SB defaults 61 instructions, "); say_number(stops);
+#ifdef LAB_PRIORITY
+    say("LIBKERNEL SB defaults 63 instructions, ");
+#else
+    say("LIBKERNEL SB defaults 61 instructions, ");
+#endif
+    say_number(stops);
     say(" runs, logging enabled "); say_number(events); say(" disabled "); say_number(checks-events); say("\n");
     lab_defaults_report();
     say("LIBKERNEL SB defaults "); say_number(claimed); say(" claims, ");
     say_number(stops); say(" pools drained, both providers released\n");
+#ifdef LAB_PRIORITY
+    extern void lab_priority_report(void);
+    lab_priority_report();
+#endif
 #else
     say("LIBKERNEL SB relocated prefix, project logging, "); say_number(stops);
     say(" calls "); say_number(initialized); say(" initialization "); say_number(claimed); say(" claims\n");

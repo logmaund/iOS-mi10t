@@ -140,8 +140,8 @@ def header(meta):
     return '\n'.join(lines)+'\n};\n'
 
 
-def lines():
-    return ['LIBKERNEL SB defaults 61 instructions, 4 runs, logging enabled 1 disabled 3',
+def lines(count=61):
+    return [f'LIBKERNEL SB defaults {count} instructions, 4 runs, logging enabled 1 disabled 3',
             'LIBKERNEL SB defaults localDefaults 4 miscellaneousDefaults 4 enableDynamicJetsamLimits 4',
             'LIBKERNEL SB defaults com.apple.springboard SBEnableDynamicJetsamLimits registered 1 false 0 true 1 removed 1',
             'LIBKERNEL SB defaults 2 lazy providers, slot 176, 3 transaction requests observed locally',
@@ -168,4 +168,7 @@ def plan(lab,report,arch):
             {7:('_lab_stack_class',16,16),13:('_lab_block_flags',9,'flags'),
              17:('_lab_make_misc',16,None),20:('_lab_descriptor',8,None),
              24:('_lab_misc_once',8,8),28:('_lab_misc_offset',8,'offset'),37:('_lab_misc_once',0,None)})
+    if 'priority' in report:
+        from priority_model import extend
+        extend(lab,report,arch,parts)
     return parts

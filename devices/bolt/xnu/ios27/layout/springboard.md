@@ -2,6 +2,42 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## UI thread priority in guest XNU
+
+The paired `--sb-priority` test reaches the call to `_BSSetMainThreadPriorityFixedForUI(1)` and returns to the harness before the second `_SBLogTelemetrySignposts` call. Both guest kernels reported a real change from timesharing to fixed priority. The client then called the same routine with zero and verified that timesharing resumed. These results cover the startup sequence in the project interpreter. Full SpringBoard launch and rendering remain open.
+
+### Code and policy checks
+
+* The [reader](priority_model.py) checks the first 63 instructions of `_SBSystemAppMain`, all 109 instructions of the BaseBoard routine, both four-instruction pthread wrappers and the first eight instructions of `proc_setthread_cpupercent` against build 24A446. It resolves the original bindings before emitting private linked copies. The guest checks the corresponding ranges in its read-only cache mapping.
+* ARM64e keeps the original signed entry and authenticated return. The baseline interpreter substitutes a no-op and ordinary return for the two frame authentication instructions. The lab supplies main-thread identification from the initial pthread, diagnostic callbacks and an invalid-argument return for the CPU helper.
+* The [guest adapters](libkernel/libs/priority_lab.c) check the wrapper arguments and call `bsdthread_ctl` on the calling guest thread. A separate Mach `thread_policy_get` request reads `THREAD_EXTENDED_POLICY`. The test rejects a default-only reply, an unexpected message layout or any wrong policy. Host controls check both local XNU header sets.
+* The guest checks the packed CPU limit and requires success from `proc_rlimit_control` for 90 percent over 30 ms. The zero argument to the BaseBoard routine restores scheduling mode only. The CPU limit can remain until client exit. This test does not measure sustained CPU throttling.
+* A real worker calls the routine once and must emit a local diagnostic without either policy request. Three injected adapter failures cover fixed priority, the CPU limit and timeshare restoration. The test checks diagnostic payloads, including the CPU error number, and reads the resulting policy. Two invalid CPU arguments must return `EINVAL` without a kernel request.
+
+### Paired results for priority
+
+The same kernel and RAM disk were used within each pair. Each boot launches two concurrent clients and one fresh client. Each client runs all four defaults cases, including the false override that skips the transaction request. The UI priority call runs in every case. Counts below exclude the injected failures and their cleanup.
+
+| Interpreter | Bolt CPU | Apollo CPU | Bolt cycles over two builds | Apollo cycles over two builds |
+| --- | --- | --- | ---: | ---: |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across 16 QEMU boots, 48 clients completed 192 policy cycles. Both builds matched on the interpreters, RAM disks, catalogs and runtime records. The host rejected 558 one-word changes to linked instructions and 2,940 altered transcripts per build.
+
+From the fork root with the [paired inputs](../../../../paired-qemu.md), run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-priority
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-priority
+```
+
+The paired runner includes the workload in `--startup`. The private build and logs live in `storage-lab/pac-kernel/apple-sb-priority` under the lab directory. The next startup section includes the `SB_STARTUP` signpost and the `UMUserManager` messages `sharedManager` and `isMultiUser`. Those are static findings only.
+
 ## Defaults and the first conditional transaction request
 
 The paired `--sb-defaults` workload extends the relocated prefix to the first 61 instructions of `_SBSystemAppMain` from build 24A446. It runs the three message sends and observes whether the caller takes the branch that requests XPC transactions. The branch runs in a project interpreter. The original SpringBoard process and its event loop have yet to launch.
