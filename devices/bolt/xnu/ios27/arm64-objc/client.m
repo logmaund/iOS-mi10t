@@ -34,8 +34,17 @@ static inline __attribute__((always_inline)) int app_report(const char *s,unsign
 }
 #define REPORT(s) app_report("DYN " s "\n",sizeof("DYN " s))
 
+#ifdef JOB_SERVICE
+#include "../services/worker.h"
+#endif
+
 int main(void) {
     if(!REPORT("main entered")) return 137;
+#ifdef JOB_SERVICE
+    Request first;
+    int error=receive_job(&first);
+    if(error) return error;
+#endif
     if(!check_graph() || !REPORT("class and metaclass graph verified")) return 140;
     int value=run(inspect,probe_register,allocate_instance,empty_cache);
     if(value!=5 && value!=7) return value;
@@ -44,7 +53,11 @@ int main(void) {
     if(from_class!=value || observed!=from_class) return 139;
     if(from_class==5) REPORT("app class and instance agree 5");
     else REPORT("app class and instance agree 7");
+#ifdef JOB_SERVICE
+    return serve(first);
+#else
     return 52+from_class;
+#endif
 }
 
 static int same_text(const char *a,const char *b) {

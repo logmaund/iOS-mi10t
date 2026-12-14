@@ -13,7 +13,7 @@ def sub(s,before,after):
     need(s.count(before)==1,'Source drift: '+before)
     return s.replace(before,after)
 
-def build_root(lab,work,programs,compile_programs,*,libraries=None):
+def build_root(lab,work,programs,compile_programs,*,libraries=None,helpers=()):
     hak=lab/'hakios'
     vm=work/'vm'
     archive=lab/'known-good/usb-log-test10'
@@ -36,7 +36,10 @@ def build_root(lab,work,programs,compile_programs,*,libraries=None):
     main.write_text(sub(text,insert,commands+'\tsay("ARCH finished\\n");\n'+insert))
     script=(hak/'tools/qemu-root.sh').read_text()
     mark='python3 "$HERE/tools/apfs/mkapfs.py"'
-    copies=''.join('cp "$HERE/fixtures/bin/'+name+'" "$W/root/bin/"\n' for name in programs)
+    binaries=(*programs,*helpers)
+    need(len(set(binaries))==len(binaries) and
+         all(re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*',name) for name in binaries),'Guest executable names')
+    copies=''.join('cp "$HERE/fixtures/bin/'+name+'" "$W/root/bin/"\n' for name in binaries)
     if libraries:
         copies+='mkdir -p "$W/root/usr/lib"\n'
         for name in libraries:
@@ -54,7 +57,7 @@ def build_root(lab,work,programs,compile_programs,*,libraries=None):
             shutil.copy2(path,libdir/name)
     call('bash',tools/'qemu-root.sh',vm/'root.img')
     root=(vm/'root.img').read_bytes()
-    for arch in programs:
+    for arch in binaries:
         need(root.count((bindir/arch).read_bytes())==1,'Unexpected app '+arch)
     for name,path in (libraries or {}).items():
         need(root.count(path.read_bytes())==1,'Unexpected library '+name)

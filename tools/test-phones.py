@@ -3,7 +3,8 @@ from pathlib import Path
 import argparse, os, subprocess, sys
 
 root=Path(__file__).resolve().parents[1]
-suite=root/'devices/bolt/xnu/ios27/arm64-objc'
+ios=root/'devices/bolt/xnu/ios27'
+suites=(('arm64-objc','test_classes.py'),('services','test_services.py'))
 
 
 def main():
@@ -14,9 +15,11 @@ def main():
     lab=args.lab.resolve()
     os.umask(0o077)
     subprocess.run([sys.executable,'-B',root/'tools/check.py','both','--fresh'],cwd=root,check=True)
-    if not args.verify_only:
-        subprocess.run([sys.executable,'-Bu',suite/'test_classes.py',lab],cwd=suite,check=True)
-    subprocess.run([sys.executable,'-B',suite/'controls.py',lab],cwd=suite,check=True)
+    for folder,runner in suites:
+        suite=ios/folder
+        if not args.verify_only:
+            subprocess.run([sys.executable,'-Bu',suite/runner,lab],cwd=suite,check=True)
+        subprocess.run([sys.executable,'-B',suite/'controls.py',lab],cwd=suite,check=True)
 
 
 if __name__=='__main__':

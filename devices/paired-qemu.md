@@ -21,11 +21,12 @@ The guest writes a full-size buffer in allocated memory. The firmware’s origin
 | Workload | Apollo | Bolt |
 | --- | --- | --- |
 | [Objective-C ownership](bolt/xnu/ios27/arm64-objc/README.md) across six cases and two CPU configurations | 12/12 | 12/12 |
+| [Service supervision](bolt/xnu/ios27/services/README.md) with the archived and experimental kernels | 4/4 | 4/4 |
 | [Worker reuse](bolt/xnu/ios27/workers/README.md) with 128 jobs and an intentionally short count | Passed | Passed |
 | [ARM64e cleanup race](bolt/xnu/ios27/dynprobe/README.md) on Cortex-A710 | Passed | Passed |
 | [ARM64e pointer checks](bolt/xnu/ios27/pac-kernel/README.md) on max, 205 profiles twice | Passed | Passed |
 
-The six Objective-C cases returned 57, 59, 57, 150, 133 and 111 in both profiles. The last two deliberately fail startup or omit the library. Each boot must return to the Darwin shell. The additional three paired checks used existing project test packages. They are separate from the default 24-boot run.
+The six Objective-C cases returned 57, 59, 57, 150, 133 and 111 in both profiles. The last two deliberately fail startup or omit the library. Each boot must return to the Darwin shell. The service suite adds four boots per profile with an ARM64 supervisor and a dynamically linked Objective-C worker. The default run covers 32 boots. The worker reuse, cleanup race and pointer checks used existing project test packages and remain separate.
 
 **What would help from a physical Mi 10T** is a read-only report of the panel stride, framebuffer format, and largest aligned memory range available to the loader. Compare these against the table before interpreting Apollo results as hardware predictions. The tests use project userland. Snapdragon controllers, Adreno graphics, touch, UFS, and Apple userland execution remain unverified here.
 
@@ -38,7 +39,7 @@ lab="$HOME/.local/share/bolt-xnu"
 "$lab/.venv/bin/python" -B tools/test-phones.py
 ```
 
-Use `--verify-only` to repeat the offline checks and revalidate saved images and logs. The default command verifies a temporary extraction of the pinned source archive, checks both board descriptions, runs the paired Objective-C suite and verifies the results in `storage-lab/pac-kernel/paired` under the lab. It uses no phone or external disk.
+Use `--verify-only` to repeat the offline checks and revalidate saved images and logs. The default command verifies a temporary extraction of the pinned source archive, checks both board descriptions, runs the paired Objective-C and service suites and verifies the results in `storage-lab/pac-kernel/paired` and `storage-lab/pac-kernel/services` under the lab. It uses no phone or external disk.
 
 ## Adding a shared test
 

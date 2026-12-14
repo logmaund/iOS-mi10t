@@ -112,7 +112,7 @@ def exports(path):
     return {name:int(off,16) for off,name in re.findall(r'(0x\w+)\s+(_\S+)',listing)}
 
 
-def inspect_client(path,tools):
+def inspect_client(path,tools,*,service=False):
     listing=subprocess.check_output(['/usr/bin/dyld_info','-segments','-fixups',path],text=True)
     fixes=re.findall(r'__DATA\s+(\w+)\s+(0x\w+)\s+(bind|rebase)\s+(\S+)',listing)
     need([row[0] for row in fixes]==['__got']*27+['__data']+['__objc_classrefs']*3+['__objc_selrefs']*5
@@ -129,7 +129,7 @@ def inspect_client(path,tools):
     need(set(names)==SELECTORS,'Application selector names')
     stub=re.search(r'(0x\w+)\s+__stubs\s+288\b',listing)
     code=subprocess.check_output([tools/'llvm-objdump','--macho','-d',path],text=True)
-    need(stub and len(re.findall(r'\bbl\s+'+stub[1].lower()+r'\b',code))==28,'Compiler message sends')
+    need(stub and len(re.findall(r'\bbl\s+'+stub[1].lower()+r'\b',code))==(30 if service else 28),'Compiler message sends')
     calls=re.findall(r'\bbl\s+0x\w+\s+; symbol stub for: (_objc_(?:retain|release)_x\d+)',code)
     need(tuple(calls)==HELPERS,'Expected one call through every helper stub in order')
     headers=subprocess.check_output([tools/'llvm-objdump','--macho','--private-headers',path],text=True)
@@ -138,7 +138,7 @@ def inspect_client(path,tools):
     return int(chain[0]),names
 
 
-def build(lab,out):
+def build(lab,out,*,service=False):
     out.mkdir(parents=True,exist_ok=True)
     tools=lab/'bin'
     def call(*args): subprocess.run(args,cwd=out,check=True)
@@ -180,9 +180,9 @@ def build(lab,out):
                             ('CHILD','_OBJC_CLASS_$_BoltChild')]:
         header.append(f'#define SLOT_{key} {IMPORTS.index(import_name)}u')
     (out/'class_layout.h').write_text('\n'.join(header)+'\n')
-    cc(here/'client.m','client.o',*flags)
+    cc(here/'client.m','client.o',*flags,*(['-DJOB_SERVICE'] if service else []))
     call(*ld,'-fixup_chains','-no_data_const','-o','classes','client.o','register_client.o','base.dylib')
-    inspect_client(out/'classes',tools)
+    inspect_client(out/'classes',tools,service=service)
     cc(usb/'multi/linker.c','linker.o','-DBOLT_CLASS_LIBRARY','-I',here,'-I',out)
     call(*classic,'-pagezero_size','0','-headerpad','400','-e','_start','linker.o','-o','linker.lld')
     fixes=subprocess.check_output(['/usr/bin/dyld_info','-fixups',out/'linker.lld'],text=True)
