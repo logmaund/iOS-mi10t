@@ -27,7 +27,7 @@ A separate [macOS comparison](compare.sh) uses that SDK and the Apple linker wit
 
 [features.py](features.py) reads architectural feature fields in a separate disposable QEMU EFI application. The Cortex-A55 model reported zeros for APA, API, APA3, GPA, GPI and GPA3. The max model reported 0, 5, 0, 0, 1, 0 respectively. These readings only establish a difference between the virtual CPUs. They do not demonstrate kernel support or measure the Razer. Field definitions are in the [ARM64 register descriptions](https://github.com/torvalds/linux/blob/master/arch/arm64/tools/sysreg). The available Android baseline and Test 10 captures lack a direct hardware feature reading.
 
-The unresolved question for native ARM64e execution is support for authenticated pointers across processor, kernel and loader. The next hardware check would be a read-only report from the actual device. A Mac-only follow-up can use the project-built format 12 sample for static validation independently of the iOS files.
+The unresolved question for native ARM64e execution is support for authenticated pointers across processor, kernel and loader. The next hardware check would be a read-only report from the actual device. The [follow-up execution tests](../arm64e/README.md) ran static ARM64e code under XNU in QEMU and a separate dynamic format 12 example on native macOS.
 
 ## Reproduce on the development Mac
 
