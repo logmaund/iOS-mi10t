@@ -30,7 +30,7 @@ Apple launchd declares seven regular and three weak library loads. Its 705 disti
 
 | Largest final providers | Import names | Evidence in this project |
 | --- | ---: | --- |
-| libsystem_kernel | 193 | Selected direct system calls and Mach operations work in project clients |
+| libsystem_kernel | 193 | Selected direct system calls and [source-built Mach initialization](../layout/libkernel/README.md) work in project clients |
 | libxpc | 134 | Private message format and service registry |
 | libsystem_c | 85 | Small freestanding clients and C fixtures |
 | libswiftCore | 65 | No Swift runtime in this guest root |

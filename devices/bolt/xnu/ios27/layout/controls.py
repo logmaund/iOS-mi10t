@@ -1,8 +1,7 @@
 """Verify paired loader inputs, embedded code and every stage of the transcript."""
-from pathlib import Path
 import json, os, sys
 from test_layout import (reference,header,need,DISK_SHA,MATRIX,
-                         digest,payload,check,transcript)
+                         digest,payload,check,transcript,options,apple_build)
 from phone_pair import reports,targets
 from build import kernel
 from profiles import compare
@@ -11,8 +10,8 @@ from startup import inspect, ALPHA, BETA
 from fixture import SYSTEM
 
 
-def verify(lab,work,reuse=False):
-    _,report=reference(lab,work)
+def verify(lab,work,reuse=False,apple=False):
+    _,report=reference(lab,work,apple)
     lines=(work/'summary.log').read_text().splitlines()
     need(json.loads((work/'reference.json').read_text())==report,'Layout inventory')
     boots=rejected=0
@@ -20,6 +19,7 @@ def verify(lab,work,reuse=False):
         case=work/name
         out=case/'build'
         app,libs,_=payload(name)
+        if apple: apple_build.verify(lab,out,name)
         if name=='baseline':
             inspect_client(out/app,lab/'bin')
         else:
@@ -64,13 +64,10 @@ def verify(lab,work,reuse=False):
                 else: raise AssertionError((path,term))
     need(boots==sum(len(targets(c)) for c in MATRIX.values())==sum(l.startswith('PASS ') for l in lines),
          'Layout matrix incomplete')
-    mode='reuse' if reuse else 'layout'
+    mode='libkernel' if apple else 'reuse' if reuse else 'layout'
     print(f'PASS {boots} {mode} boots, {rejected} altered transcripts rejected')
 
 
 if __name__=='__main__':
     os.umask(0o077)
-    lab=Path(sys.argv[1]).resolve()
-    need(sys.argv[2:] in ([],['--reuse']),'Expected lab path and optional --reuse')
-    reuse=len(sys.argv)==3
-    verify(lab,lab/'storage-lab/pac-kernel'/('reuse' if reuse else 'layout'),reuse)
+    verify(*options(sys.argv))

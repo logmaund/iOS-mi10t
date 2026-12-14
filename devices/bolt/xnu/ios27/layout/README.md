@@ -1,6 +1,6 @@
 # Runtime layout and project dynamic linkers
 
-On December 14, 2026 both QEMU profiles launched project programs while holding the original iOS 27.0.1 build 24A446 shared cache at its relative virtual addresses. The cache supplied read-only metadata. The only libraries called by the test programs were built from project sources.
+On December 14, 2026 both QEMU profiles launched project programs while holding the original iOS 27.0.1 build 24A446 shared cache at its relative virtual addresses. The cache supplied read-only metadata. The original modes use project code. The [libkernel startup mode](libkernel/README.md) adds Apple initialization code built from the local XNU sources.
 
 | Profile | ARM64 Objective-C client | ARM64e constructor client | Expected return |
 | --- | --- | --- | --- |
@@ -32,11 +32,11 @@ The `--reuse` case adds a [supervisor](supervisor.c) that mounts the same read-o
 | First client exits | The supervisor waits for status 57 before allowing the second client to recheck its headers and export digest, enter the application and exit with 57. |
 | Both clients gone | A third exec recreates the original layout from the mounted files, matches the saved report and exits with 57. |
 
-These checks establish agreement on the same file-backed ranges and independent lifetimes. They do not measure physical page residency or install a kernel-managed dyld shared region. This test uses a single controlled address and a single client binary per boot. Apple images remain data. Executable bindings to Apple libraries, their initializers and entry into SpringBoard remain open.
+These checks establish agreement on the same file-backed ranges and independent lifetimes. They do not measure physical page residency or install a kernel-managed dyld shared region. This test uses a single controlled address and a single client binary per boot. Apple images remain data. Executable bindings to the prebuilt iOS libraries, their initializers and entry into SpringBoard remain open.
 
 ## Reproduce from the repository root
 
-Use the existing local lab with the [private inputs](../compat/README.md), both kernels and the QEMU tools installed. Run both modes to rebuild eight boots per mode and check their artifacts and transcripts.
+Use the existing local lab with the [private inputs](../compat/README.md), both kernels and the QEMU tools installed. Run the original two modes to rebuild eight boots per mode and check their artifacts and transcripts.
 
 ```sh
 lab="$HOME/.local/share/bolt-xnu"

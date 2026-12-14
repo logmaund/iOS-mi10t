@@ -9,6 +9,13 @@ static void log_line(const char *s,unsigned n) {
 #include "../cache/cache.c"
 #include "dependencies.h"
 
+#ifdef APPLE_INIT
+#include "libkernel/cache_check.h"
+int apple_begin(void);
+int apple_fork_check(void);
+int apple_intact(void);
+#endif
+
 static int intact(void) {
     MUST(window && !destination(lowest-1,1) && !destination(lowest+span,1) &&
          !destination(lowest+span-1,2) && !destination(lowest,0));
@@ -43,6 +50,24 @@ int layout_begin(void) {
     }
     say("LAYOUT one span "); say_number(span);
     say(" gaps "); say_number(gaps); say(" guards 2\n");
+#ifdef APPLE_INIT
+    if(!kernel_metadata()) {
+        say("LIBKERNEL metadata failed line "); say_number(failure); say("\n");
+        release_layout();
+        return 180;
+    }
+    int code=apple_begin();
+    if(!code) {
+        say("LIBKERNEL Mach ports verified, pages 16384, repeat init stable\n");
+        code=apple_fork_check();
+    }
+    if(code) {
+        say("LIBKERNEL failed "); say_number(code); say("\n");
+        release_layout();
+        return code;
+    }
+    say("LIBKERNEL fork child refreshed, parent verified\n");
+#endif
     return 0;
 }
 
@@ -76,6 +101,10 @@ int layout_ready(void) {
 }
 int layout_finish(int code) {
     int verified=intact();
+#ifdef APPLE_INIT
+    if(!apple_intact()) return 188;
+    say("LIBKERNEL cached ports live after client\n");
+#endif
     if(!release_layout() || !verified || failure) return 169;
 #ifdef EXEC_REUSE
     say("REUSE client released after result ");

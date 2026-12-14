@@ -41,7 +41,7 @@ For a first verified call into SpringBoard's framework in QEMU, the original cac
 3. The project linkers preserve relative placement across fork and match shared file mappings across [three independent launches](../layout/README.md#independent-launches). Kernel-managed shared-region support remains open.
 4. The ARM64e project interpreter hands off to a client with three test libraries. Apple loader compatibility remains open.
 5. Handle the necessary relocations, authenticated references and bindings at runtime.
-6. Establish required library initialization and Objective-C registration.
+6. The [libkernel startup test](../layout/libkernel/README.md) verifies Apple’s source-built Mach initialization. The remaining libSystem startup work and Apple class registration are open.
 7. Supply the process startup environment and kernel or service contracts needed to reach the target.
 8. Observe actual control entering the framework and capture an unambiguous execution trace.
 

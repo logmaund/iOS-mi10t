@@ -79,7 +79,7 @@ def plan(tools,out,profiles,dependency,roots):
     (out/'plan.h').write_text(header)
 
 
-def build(lab,out,*,via_relay=False,initializers=False,classes=False,objects=False,pools=False,threads=False,tls=False,cleanup=False,layout=False):
+def build(lab,out,*,via_relay=False,initializers=False,classes=False,objects=False,pools=False,threads=False,tls=False,cleanup=False,layout=False,startup_libs=()):
     need(sum((via_relay,initializers,classes,objects,pools,threads,tls,cleanup))<=1,"Separate test suites")
     out.mkdir(parents=True,exist_ok=True)
     tools=lab/'bin'
@@ -130,7 +130,7 @@ def build(lab,out,*,via_relay=False,initializers=False,classes=False,objects=Fal
         cc(folder/'runtime.c','layout.o','-I',out,'-I',lab/'hakios/tools/qemu-init',*flags)
         extra_objects.append('layout.o')
     cc(here/'loader.c','loader.o','-I',out,'-I',lab/'hakios/tools/qemu-init',*flags)
-    call(*ld,'-dylinker','-e','_start','loader.o',*extra_objects,'-o','dyld')
+    call(*ld,'-dylinker','-e','_start','loader.o',*extra_objects,*startup_libs,'-o','dyld')
     loader=(out/'dyld').read_bytes()
     meta=macho(loader)
     need(meta['kind']==7 and meta['entry']=='LC_UNIXTHREAD' and not meta['dependencies'] and
