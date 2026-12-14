@@ -12,7 +12,7 @@ def verify(lab,suite,binaries,check,result,changes):
     need(rows.count('root SHA-256 '+digest(root))==1,'Changed service RAM disk')
     image=root.read_bytes()
     out=work/'build'
-    inspect_client(out/'classes',lab/'bin',service=suite=='services',mach=suite=='mach')
+    inspect_client(out/'classes',lab/'bin',service=suite=='services',mach=suite in ('mach','xpc'))
     executables=[work/'vm/fixtures/bin'/b for b in binaries]
     for artifact in (*executables,out/'classes',out/'base.dylib',out/'dyld'):
         need(image.count(artifact.read_bytes())==1,'Wrong service payload '+artifact.name)

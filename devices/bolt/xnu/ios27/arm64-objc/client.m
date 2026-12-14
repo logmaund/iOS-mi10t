@@ -36,6 +36,8 @@ static inline __attribute__((always_inline)) int app_report(const char *s,unsign
 
 #ifdef JOB_SERVICE
 #include "../services/worker.h"
+#elif defined(XPC_SERVICE)
+#include "../xpc/provider.h"
 #elif defined(MACH_SERVICE)
 #include "../mach/worker.h"
 #endif
@@ -57,6 +59,8 @@ int main(void) {
     else REPORT("app class and instance agree 7");
 #ifdef JOB_SERVICE
     return serve(first);
+#elif defined(XPC_SERVICE)
+    return serve_dictionary();
 #elif defined(MACH_SERVICE)
     return serve_mach();
 #else

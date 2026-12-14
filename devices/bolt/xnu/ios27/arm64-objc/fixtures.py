@@ -138,8 +138,8 @@ def inspect_client(path,tools,*,service=False,mach=False):
     return int(chain[0]),names
 
 
-def build(lab,out,*,service=False,mach=False):
-    need(not (service and mach),"Choose one service transport")
+def build(lab,out,*,service=False,mach=False,xpc=False):
+    need(sum((service,mach,xpc))<=1,"Choose one service transport")
     out.mkdir(parents=True,exist_ok=True)
     tools=lab/'bin'
     def call(*args): subprocess.run(args,cwd=out,check=True)
@@ -181,10 +181,13 @@ def build(lab,out,*,service=False,mach=False):
                             ('CHILD','_OBJC_CLASS_$_BoltChild')]:
         header.append(f'#define SLOT_{key} {IMPORTS.index(import_name)}u')
     (out/'class_layout.h').write_text('\n'.join(header)+'\n')
-    extra=['-DMACH_SERVICE'] if mach else ['-DJOB_SERVICE'] if service else []
+    extra=[]
+    if service: extra.append('-DJOB_SERVICE')
+    if mach: extra.append('-DMACH_SERVICE')
+    if xpc: extra.append('-DXPC_SERVICE')
     cc(here/'client.m','client.o',*flags,*extra)
     call(*ld,'-fixup_chains','-no_data_const','-o','classes','client.o','register_client.o','base.dylib')
-    inspect_client(out/'classes',tools,service=service,mach=mach)
+    inspect_client(out/'classes',tools,service=service,mach=mach or xpc)
     cc(usb/'multi/linker.c','linker.o','-DBOLT_CLASS_LIBRARY','-I',here,'-I',out)
     call(*classic,'-pagezero_size','0','-headerpad','400','-e','_start','linker.o','-o','linker.lld')
     fixes=subprocess.check_output(['/usr/bin/dyld_info','-fixups',out/'linker.lld'],text=True)

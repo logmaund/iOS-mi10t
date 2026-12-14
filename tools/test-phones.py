@@ -4,7 +4,8 @@ import argparse, os, subprocess, sys
 
 root=Path(__file__).resolve().parents[1]
 ios=root/'devices/bolt/xnu/ios27'
-suites=(('arm64-objc','test_classes.py'),('services','test_services.py'),('mach','test_mach.py'))
+suites=(('arm64-objc','test_classes.py'),('services','test_services.py'),
+        ('mach','test_mach.py'),('xpc','test_xpc.py'))
 
 
 def main():

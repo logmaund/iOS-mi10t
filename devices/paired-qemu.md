@@ -16,18 +16,19 @@ The [Apollo profile](apollo/profile.toml) uses the collaborator’s 6 GiB config
 
 The guest writes a full-size buffer in allocated memory. The firmware’s original 800 × 600 console and the kernel’s 1125 × 2436 logical display are separate from this buffer. The tests check the panel size and stride reported by XNU. They do not test physical display output. Both profiles use one virtual CPU, QEMU timers, GIC and virtual device tree. The host checks each phone’s device tree separately.
 
-## Results on December 13, 2026
+## Results through December 14, 2026
 
 | Workload | Apollo | Bolt |
 | --- | --- | --- |
 | [Objective-C ownership](bolt/xnu/ios27/arm64-objc/README.md) across six cases and two CPU configurations | 12/12 | 12/12 |
 | [Service supervision](bolt/xnu/ios27/services/README.md) with the archived and experimental kernels | 4/4 | 4/4 |
 | [Mach IPC and service registration](bolt/xnu/ios27/mach/README.md) with two providers and a replacement worker | 4/4 | 4/4 |
+| [XPC-style messages](bolt/xnu/ios27/xpc/README.md), discovery and on-demand startup | 4/4 | 4/4 |
 | [Worker reuse](bolt/xnu/ios27/workers/README.md) with 128 jobs and an intentionally short count | Passed | Passed |
 | [ARM64e cleanup race](bolt/xnu/ios27/dynprobe/README.md) on Cortex-A710 | Passed | Passed |
 | [ARM64e pointer checks](bolt/xnu/ios27/pac-kernel/README.md) on max, 205 profiles twice | Passed | Passed |
 
-The six Objective-C cases returned 57, 59, 57, 150, 133 and 111 in both profiles. The last two deliberately fail startup or omit the library. Each boot must return to the Darwin shell. The service suite adds four boots per profile with an ARM64 supervisor and a dynamically linked Objective-C worker. The Mach suite adds four more boots per profile with a private registry and two named services. The default run covers 40 boots. The worker reuse, cleanup race and pointer checks used existing project test packages and remain separate.
+The six Objective-C cases returned 57, 59, 57, 150, 133 and 111 in both profiles. The last two deliberately fail startup or omit the library. Each boot must return to the Darwin shell. The service suite adds four boots per profile with an ARM64 supervisor and a dynamically linked Objective-C worker. The Mach suite adds four more boots per profile with a private registry and two named services. The XPC-style suite adds another four boots per profile with six jobs per boot. The default run covers 48 boots. The worker reuse, cleanup race and pointer checks used existing project test packages and remain separate.
 
 **What would help from a physical Mi 10T** is a read-only report of the panel stride, framebuffer format, and largest aligned memory range available to the loader. Compare these against the table before interpreting Apollo results as hardware predictions. The tests use project userland. Snapdragon controllers, Adreno graphics, touch, UFS, and Apple userland execution remain unverified here.
 
@@ -40,7 +41,7 @@ lab="$HOME/.local/share/bolt-xnu"
 "$lab/.venv/bin/python" -B tools/test-phones.py
 ```
 
-Use `--verify-only` to repeat the offline checks and revalidate saved images and logs. The default command verifies a temporary extraction of the pinned source archive, checks both board descriptions, runs the Objective-C, supervision and Mach suites and verifies the results in `paired`, `services` and `mach` under the lab’s `storage-lab/pac-kernel` directory. It uses no phone or external disk.
+Use `--verify-only` to repeat the offline checks and revalidate saved images and logs. The default command verifies a temporary extraction of the pinned source archive, checks both board descriptions, runs the Objective-C, supervision, Mach and XPC-style suites and verifies the results in `paired`, `services`, `mach` and `xpc` under the lab’s `storage-lab/pac-kernel` directory. It uses no phone or external disk.
 
 ## Adding a shared test
 
