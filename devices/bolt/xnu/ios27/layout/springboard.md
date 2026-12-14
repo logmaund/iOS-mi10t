@@ -1,8 +1,52 @@
 # SpringBoard startup goal
 
-The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. The next useful checkpoint is to return from its first logging call and reach the initial autorelease pool. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
+The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
-## Baseline on December 14, 2026
+## First pool reached in a relocated test
+
+The paired `--sb-entry` workload now reaches the first pool on both profiles. It runs inside the project interpreter with copies of instructions from build 24A446. A complete SpringBoard process launch remains unproven.
+
+The [host reader](entry_model.py) checks the launcher's SHA-256, reads `LC_MAIN`, resolves framework exports and checks the hashes of two code ranges. It builds private assembly from the launcher branch, the first 47 instructions of `_SBSystemAppMain` and 17 instructions of `_SBLogTelemetrySignposts`. The launcher branch goes directly to the linked prefix in place of the original import stub. The framework copies keep their internal branches. The linker adjusts nine external control transfers and six pairs of instructions that reference data. This leaves 43 of the 64 framework instructions unchanged. The cache mapping stays read-only.
+
+| Part | Behavior in the test |
+| --- | --- |
+| Prologue | The copied code saves the arguments and loads a local guard value through an indirect reference. The harness checks the frame before returning. |
+| First logging call | The original fast path and once-only branch run. A project callback creates one NSObject proxy through the existing dispatch_once_f implementation. |
+| Object return | The [lab runtime](libkernel/libs/entry_lab.c) implements both helpers using the unoptimized ownership paths in [Apple's Objective-C runtime](https://github.com/apple-oss-distributions/objc4/blob/main/runtime/NSObject.mm). An outer harness pool is already active. Nil, unclaimed and claimed returns are checked separately with weak references. |
+| Event | The local signpost binding records `SB_STARTUP_PRE_APP_INSTANTIATION` on the first pass. The second pass disables logging. The test checks the event name, empty format, header, payload and trace arguments. No events are sent to system tracing services. |
+| First pool | The prefix calls the project's `objc_autoreleasePoolPush` and stores the token. A project epilogue uses and drains that pool, checks the saved frame and returns to the harness. Both passes must finish and the log object must disappear after its last release. |
+
+The guest checks both source digests against its live read-only cache. Independently, the host verifies the final linked instruction words, branch destinations, data bindings and literal values. Altering one bit in each of the 64 framework instructions in each interpreter rejects all 128 variants. The startup controls also reject 2,844 altered transcripts per build. The separate [property checks](properties.md) remain enabled.
+
+### Paired workload
+
+Each row uses the same kernel and RAM disk for Bolt and Apollo. Each boot launches two concurrent clients and a third after they exit. Each client takes both logging paths. These results cover QEMU only.
+
+| Interpreter | Bolt CPU | Apollo CPU | Clients per profile | Pool checkpoints per profile |
+| --- | --- | --- | ---: | ---: |
+| ARM64 | Cortex-A55 | Cortex-A76 | 3 | 6 |
+| ARM64 | max | max | 3 | 6 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 3 | 6 |
+| ARM64e | max | max | 3 | 6 |
+
+The repeat build produced identical startup assembly, interpreters, RAM disks, catalogs and runtime records. Across both builds, 16 boots and 48 client launches reached 96 pool checkpoints.
+
+From the fork root with the [paired inputs](../../../../paired-qemu.md), run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-entry
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-entry
+```
+
+The paired runner includes this mode in `--startup`. Generated code, the input files and results remain private under `storage-lab/pac-kernel/apple-sb-entry` in the lab directory.
+
+### Next checkpoint
+
+The stop is intentional. A static check reads the next class reference and three selector stubs into `next-messages.json`. The next chain starts with `+[SBDefaults localDefaults]`, followed by `miscellaneousDefaults` and `enableDynamicJetsamLimits`. The first implementation shares the once and return helpers with the logging path. Identify its actual preferences provider and test the returned object and ownership through the subsequent messages. Those messages have not run. Full image loading, runtime initialization and service startup remain separate requirements.
+
+## Baseline before the relocated test
 
 The [cache probe](../cache/README.md) reads the launcher and resolves the framework export as data. The [property workload](properties.md) executes 1,242 selected accessor bodies in linked copies on proxy objects. Both profiles passed. Neither test enters the original launcher or SpringBoard framework startup. The read-only cache layout still needs a loader path for code, data references and image initialization.
 

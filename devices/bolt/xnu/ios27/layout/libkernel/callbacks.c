@@ -320,6 +320,10 @@ int callbacks_intact(void) {
 #ifdef LAB_PROPERTIES
     extern unsigned lab_property_expected(void);
     extra+=lab_property_expected();
+#ifdef LAB_SB_ENTRY
+    extern unsigned lab_entry_expected(void);
+    extra+=lab_entry_expected();
+#endif
 #endif
 #endif
     const unsigned expected=14+extra,typed=10+extra;

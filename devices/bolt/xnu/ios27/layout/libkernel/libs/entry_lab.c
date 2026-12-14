@@ -1,0 +1,125 @@
+// The ARC fallback is deliberately unoptimized. Each retain scheduled
+// for autorelease is paired with a real pool drain, even without a claim.
+#include "init.h"
+#include "objc_runtime.h"
+#include "byte_strings.h"
+#define REQUIRE(e) do { if(!(e)) { say("LIBKERNEL SB failure "); say_number(__LINE__); say("\n"); return 0; } } while(0)
+static unsigned returned,claimed;
+Counter *objc_retainAutoreleaseReturnValue(Counter *obj) {
+    returned++;
+    return objc_autorelease(objc_retain(obj));
+}
+Counter *objc_claimAutoreleasedReturnValue(Counter *obj) {
+    claimed++;
+    return objc_retain(obj);
+}
+
+extern void dispatch_once_f(uintptr_t *,void *,void (*)(void *));
+extern int lab_sb_start(int,const char **);
+extern const uint32_t lab_image_header[];
+extern const char lab_event_name[],lab_empty_format[];
+uintptr_t lab_once_token;
+Counter *lab_log_value;
+static uintptr_t guard_value;
+const uintptr_t *lab_guard_cell;
+static const char *arguments[2];
+static unsigned initialized,checks,events,traces,stops,complete;
+static bool enabled;
+static Counter *observed;
+
+unsigned lab_entry_expected(void) { return complete?3:0; }
+static void initialize_log(void *context) {
+    initialized++;
+    lab_log_value=objc_alloc_init(lab_proxy_class("NSObject"));
+    objc_storeWeak(&observed,lab_log_value);
+}
+void lab_init_log(void) {
+    dispatch_once_f(&lab_once_token,NULL,initialize_log);
+}
+
+// These bindings observe the calls locally. No system tracing service runs.
+static unsigned bad;
+int lab_signpost_enabled(Counter *obj) {
+    if(!obj || obj!=observed || !lab_instance_refs(obj) || lab_retain_count(obj)!=3 ||
+       checks!=stops || returned!=stops+1 || claimed!=stops+1) bad=1;
+    checks++;
+    return enabled;
+}
+void lab_signpost_emit(const uint32_t *header,Counter *obj,unsigned kind,uintptr_t ident,
+                       const char *name,const char *format,const uint16_t *payload,unsigned length) {
+    if(!enabled || header!=lab_image_header || *header!=0xfeedfacf || obj!=observed ||
+       kind!=1 || !ident || name!=lab_event_name || strcmp(name,"SB_STARTUP_PRE_APP_INSTANTIATION") ||
+       format!=lab_empty_format || *format || length!=2 || !payload || *payload || checks!=stops+1) bad=1;
+    events++;
+}
+int lab_kdebug_trace(unsigned code,uintptr_t a,uintptr_t b,uintptr_t c,uintptr_t d) {
+    if(code!=0x2b844f60 || a || b || c || d || !observed || lab_retain_count(observed)!=2 ||
+       checks!=traces+1 || events!=1) bad=1;
+    traces++;
+    return 0;
+}
+int lab_pool_checkpoint(void *pool,uintptr_t guard,int argc,const char **argv) {
+    REQUIRE(pool && guard==guard_value && argc==1 && argv==arguments);
+    REQUIRE(!bad && traces==stops+1 && observed && lab_retain_count(observed)==2);
+    // Exercise the returned token before unwinding the synthetic boundary.
+    REQUIRE(objc_autorelease(objc_retain(observed))==observed && lab_retain_count(observed)==3);
+    objc_autoreleasePoolPop(pool);
+    REQUIRE(lab_retain_count(observed)==2);
+    stops++;
+    return 1;
+}
+
+static int ownership(void) {
+    REQUIRE(!objc_claimAutoreleasedReturnValue(NULL) && !objc_retainAutoreleaseReturnValue(NULL));
+    ClassRecord *root=lab_proxy_class("NSObject");
+    Counter *weak=NULL,*obj=objc_alloc_init(root);
+    REQUIRE(obj && objc_storeWeak(&weak,obj)==obj);
+    void *pool=objc_autoreleasePoolPush();
+    REQUIRE(objc_retainAutoreleaseReturnValue(obj)==obj && lab_retain_count(obj)==2);
+    objc_release(obj);
+    REQUIRE(weak);
+    objc_autoreleasePoolPop(pool);
+    REQUIRE(!weak);
+    obj=objc_alloc_init(root);
+    REQUIRE(obj && objc_storeWeak(&weak,obj)==obj);
+    pool=objc_autoreleasePoolPush();
+    Counter *held=objc_claimAutoreleasedReturnValue(objc_retainAutoreleaseReturnValue(obj));
+    REQUIRE(held==obj && lab_retain_count(held)==3);
+    objc_release(obj);
+    objc_autoreleasePoolPop(pool);
+    REQUIRE(weak==held && lab_retain_count(held)==1);
+    objc_release(held);
+    REQUIRE(!weak && !lab_live_instances());
+    returned=claimed=0;
+    return 1;
+}
+
+int lab_entry_test(void) {
+    REQUIRE(!lab_live_instances() && !lab_once_token && ownership());
+    arguments[0]="SpringBoard";
+    // A local data cell models the prologue's guard indirection. The
+    // checkpoint verifies that the frame contains the same value.
+    guard_value=(uintptr_t)&guard_value^(uintptr_t)&arguments^(uintptr_t)&observed;
+    lab_guard_cell=&guard_value;
+    for(unsigned i=0;i<2;i++) {
+        enabled=i==0;
+        void *outer=objc_autoreleasePoolPush();
+        REQUIRE(lab_sb_start(1,arguments));
+        REQUIRE(initialized==1 && lab_once_token==UINTPTR_MAX && observed && observed==lab_log_value);
+        REQUIRE(stops==i+1 && events==1 && claimed==stops && returned==stops);
+        objc_autoreleasePoolPop(outer);
+        REQUIRE(lab_retain_count(observed)==1);
+    }
+    objc_release(lab_log_value);
+    lab_log_value=NULL;
+    REQUIRE(!observed && !lab_live_instances() && checks==2 && traces==2 && !bad);
+    complete=1;
+    return 1;
+}
+void lab_entry_report(void) {
+    say("LIBKERNEL SB relocated prefix, project logging, "); say_number(stops);
+    say(" calls "); say_number(initialized); say(" initialization "); say_number(claimed); say(" claims\n");
+    say("LIBKERNEL SB "); say(lab_event_name); say(" enabled "); say_number(events);
+    say(" disabled "); say_number(checks-events); say(", "); say_number(traces); say(" trace calls\n");
+    say("LIBKERNEL SB first pool reached twice, drained, returned to harness before first class load\n");
+}

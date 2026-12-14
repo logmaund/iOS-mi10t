@@ -155,7 +155,7 @@ def error_table():
             'static const unsigned short error_offsets[]={'+','.join(map(str,offsets))+'};\n')
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -308,6 +308,11 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
                             '-c',here/'libs/property_client.m','-o','property_client.o'],cwd=out,check=True)
             subprocess.run(['/usr/bin/clang',*target,'-c','property_bodies.s','-o','property_bodies.o'],cwd=out,check=True)
             archive_objects.extend(['property_client.o','property_bodies.o'])
+        if sb_entry:
+            if not properties: raise ValueError('Startup prefix requires property suite')
+            subprocess.run(['/usr/bin/clang',*target,'-c','entry_path.s','-o','entry_path.o'],cwd=out,check=True)
+            archive_objects.append('entry_path.o')
+            opts.append('-DLAB_SB_ENTRY')
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
@@ -319,6 +324,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         if instances: sources.extend([here/'libs/instances.c',here/'libs/instance_lab.c'])
         if ivars: sources.extend([here/'libs/ivars.c',here/'libs/ivar_lab.c'])
         if properties: sources.extend([here/'libs/properties.c',here/'libs/property_lab.c'])
+        if sb_entry: sources.append(here/'libs/entry_lab.c')
         for unit in sources:
             obj=unit.stem+'.o'
             flags=['-DLAB_MALLOC'] if unit.name=='arena.c' else []
@@ -339,7 +345,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*archive_objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -488,6 +494,11 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
                       'heartbeatInterval','setHeartbeatInterval:']}
             if client!=expected: raise ValueError(('Property client imports',client^expected))
             required.update(client)
+        if sb_entry:
+            members.extend(['entry_path.o','entry_lab.o'])
+            required.update(('_lab_sb_start','_lab_sb_prefix','_lab_sb_stop','_lab_sb_log',
+                             '_lab_entry_test','_lab_pool_checkpoint','_objc_claimAutoreleasedReturnValue',
+                             '_objc_retainAutoreleaseReturnValue','_lab_signpost_emit','_lab_kdebug_trace'))
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():

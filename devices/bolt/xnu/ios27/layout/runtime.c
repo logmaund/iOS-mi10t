@@ -136,6 +136,15 @@ int layout_begin(void) {
     }
     if(!code && !lab_property_test()) code=189;
     if(!code && !callbacks_intact()) code=190;
+#ifdef LAB_SB_ENTRY
+    extern int lab_entry_test(void);
+    const U *main_bytes=view_at(SB_MAIN,47*4),*log_bytes=view_at(SB_LOG,17*4);
+    Q md=main_bytes?mix(FNV_SEED,main_bytes,47*4):0;
+    Q ld=log_bytes?mix(FNV_SEED,log_bytes,17*4):0;
+    if(!code && (md!=SB_MAIN_DIGEST || ld!=SB_LOG_DIGEST)) code=191;
+    if(!code && !lab_entry_test()) code=192;
+    if(!code && !callbacks_intact()) code=193;
+#endif
 #endif
 #endif
 #endif
@@ -240,6 +249,12 @@ int layout_begin(void) {
     field_report();
 #ifdef LAB_PROPERTIES
     property_report();
+#ifdef LAB_SB_ENTRY
+    extern void lab_entry_report(void);
+    say("LIBKERNEL SB entry 47 instructions, log helper 17, source digests ");
+    say_number(md); say(" "); say_number(ld); say("\n");
+    lab_entry_report();
+#endif
 #endif
 #endif
 #endif

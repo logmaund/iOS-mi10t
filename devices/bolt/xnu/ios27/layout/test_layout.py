@@ -14,7 +14,7 @@ import apple_build
 import frameworks as fw
 
 
-def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False):
+def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False):
     disk,report=inventory(lab,work)
     folder=lab/'storage-lab/userspace'
     cache=audit.Cache(folder/'inspect',json.loads((folder/'ipsw.json').read_text()))
@@ -61,6 +61,9 @@ def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False
         if frameworks: report['frameworks']=fw.inventory(cache)
         if callbacks: report['callbacks']=list(apple_build.WRAPPERS)
         report['system']=apple_build.cache_reference(cache,audit)
+    if sb_entry:
+        import entry_model
+        report['sb_entry']=entry_model.inputs(lab,work,report)[0]
     return disk,report
 
 
@@ -84,6 +87,9 @@ def header(report,reuse=False):
             ('#define LAB_METHODS 1\n' if 'methods' in report else '')+
             ('#define LAB_LOOKUP 1\n' if 'lookup' in report else '')+
             ('#define LAB_INSTANCES 1\n' if 'instances' in report else '')+
+            (('#define LAB_SB_ENTRY 1\n#define SB_MAIN {entry}ULL\n#define SB_LOG {log}ULL\n'
+              '#define SB_MAIN_DIGEST {main}ULL\n#define SB_LOG_DIGEST {helper}ULL\n').format(**report['sb_entry'])
+             if 'sb_entry' in report else '')+
             ('#define LAB_PROPERTIES 1\n' if 'properties' in report else '')+
             ('#define LAB_IVARS 1\n' if 'ivars' in report else '')+
             ('#define LAB_ENDPOINTS 1\n' if 'endpoints' in report else '')+
@@ -116,10 +122,13 @@ def stage(lab,work,name,report,reuse=False):
     out=work/'build'
     out.mkdir(exist_ok=True,parents=True)
     (out/'launch.h').write_text(header(report,reuse))
-    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc','channel','queues','scheduling','buffers','xpc_data','values','endpoints','objects','transfer','registry','strings','syscalls','objc_runtime','tagged','lookup','instances','ivars','properties')}
+    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc','channel','queues','scheduling','buffers','xpc_data','values','endpoints','objects','transfer','registry','strings','syscalls','objc_runtime','tagged','lookup','instances','ivars','properties','sb_entry')}
     if features['properties']:
         from property_index import assembly
         (out/'property_bodies.s').write_text(assembly(report['properties']))
+    if features['sb_entry']:
+        import entry_model
+        (out/'entry_path.s').write_text(entry_model.assembly(entry_model.inputs(lab,work.parent,report)))
     libs=apple_build.build(lab,out,name,**features) if 'libkernel' in report else []
     if name=='baseline': arm64(lab,out,layout=True,startup_libs=libs)
     else: arm64e(lab,out,initializers=True,layout=True,startup_libs=libs)
@@ -269,6 +278,9 @@ def transcript(name,report,reuse=False):
     if 'properties' in report:
         from property_index import lines as property_lines
         prepared+=property_lines(report['properties'])
+    if 'sb_entry' in report:
+        from entry_model import lines as entry_lines
+        prepared+=entry_lines(report['sb_entry'])
     prepared+=[*dyn[:pos],'LAYOUT dependency edges '+edges]
     if reuse:
         ready=[report['rows'][1].replace('private','shared'),*report['rows'][2:-2],*prepared]
@@ -316,6 +328,7 @@ def check(text,name,report,reuse=False):
     if 'methods' in report: mode+='superclasses and method lists, '
     if 'lookup' in report: mode+='inherited and category dispatch, '
     if 'instances' in report: mode+='cache proxy object lifetime, '
+    if 'sb_entry' in report: mode+='relocated SpringBoard entry to first pool, '
     if 'properties' in report: mode+='matched SpringBoard property bodies, '
     if 'ivars' in report: mode+='ivar layouts and designated initializers, '
     if 'endpoints' in report: mode+='XPC endpoints and named reconnection, '
@@ -334,8 +347,8 @@ def check(text,name,report,reuse=False):
     return mode+('ARM64 classes' if name=='baseline' else 'ARM64e constructors')
 
 
-def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False):
-    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime,tagged,methods,lookup,instances,ivars,properties)
+def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False):
+    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime,tagged,methods,lookup,instances,ivars,properties,sb_entry)
     tree=work.parent/'xnu'
     if not (work/'xnu').exists(): (work/'xnu').symlink_to(tree)
     need((work/'xnu').resolve()==tree.resolve(),'Experimental kernel tree')
@@ -366,7 +379,7 @@ MODES={'':'layout','--reuse':'reuse','--libkernel':'apple-init','--callbacks':'a
        '--xpc-objects':'apple-xpc-objects','--xpc-transfer':'apple-xpc-transfer',
        '--bootstrap':'apple-bootstrap','--strings':'apple-strings','--system':'apple-system',
        '--objc-runtime':'apple-objc-runtime','--tagged':'apple-tagged','--methods':'apple-methods','--lookup':'apple-lookup',
-       '--instances':'apple-instances','--ivars':'apple-ivars','--properties':'apple-properties'}
+       '--instances':'apple-instances','--ivars':'apple-ivars','--properties':'apple-properties','--sb-entry':'apple-sb-entry'}
 
 
 def options(argv):
