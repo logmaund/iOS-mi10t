@@ -6,6 +6,10 @@ The Razer Phone 2 reached the test shell on December 13, 2026, as shown in the [
 
 [USB Test 10](usb-log/test10.md#verified-on-the-razer-phone-2) on boot_b ran a C program with memory allocation, console output and APFS file reads. [USB Test 09](usb-log/test09.md#verified-on-the-razer-phone-2) passed both shared and indirect dependency checks with two local libraries. [USB Test 08](usb-log/test08.md#verified-on-the-razer-phone-2) ran a dynamically linked ARM64 program with a custom single-library linker. The [diagnostic halt](usb-log/test08.md#why-the-screen-says-cpu-halted) is intentional. [USB Test 07](usb-log/test07.md#verified-on-the-razer-phone-2) passed fork, separate program launch, pipe, Mach IPC and kqueue checks on the phone. [USB Test 06](usb-log/test06.md) selects the Razer virtual timer interrupt. [USB Test 05](usb-log/test05.md) introduced a second ARM64 executable and process, IPC and timer checks. [USB Test 04](usb-log/README.md#verified-razer-capture) previously returned 18,161 bytes of XNU kernel text to the Mac. It uses the direct cable. In the Darwin XNU menu entry, press either volume key at the yellow prompt for a one-shot capture, or wait eight seconds for normal boot. Leave the ESP32 disconnected for this build.
 
+## Storage experiment on the Mac
+
+[The iOS 27 storage test](ios27/README.md) mounted three APFS volumes together under XNU from a single emulated USB data disk. The Razer remains on Test 10.
+
 ## Earlier ESP32 hardware run
 
 1. Charge first. Start the Razer’s existing Renegade 2301.1 firmware and go to the graphical Simple Init grid. Keep the board unplugged until the grid is ready. Earlier tests saw USB hotplug errors and a keyboard crash in the white setup menu.
