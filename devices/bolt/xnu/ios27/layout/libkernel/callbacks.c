@@ -237,6 +237,17 @@ __attribute__((noreturn)) static void worker(long memory,long port,long fn,Threa
     fail(208);
 }
 
+#ifdef APPLE_THREADS
+void lab_start(LabThread *,long,void *) __attribute__((noreturn));
+void run_threads(void);
+static void entry(long memory,long port,long fn,void *arg) {
+    if(arg==workers || arg==workers+1) worker(memory,port,fn,arg);
+    lab_start((LabThread *)memory,port,arg);
+}
+#else
+#define entry worker
+#endif
+
 static int gone(Thread *t) {
     for(int i=0;i<5;i++) {
         for(int attempt=0;;attempt++) {
@@ -270,7 +281,7 @@ int run_callbacks(void) {
     if(!key_setup() || !key_install(&main_thread)) return 234;
 #endif
     main_thread.error=57;
-    if(current()!=&main_thread || syscall6(register_call,(long)worker,0,0,0,0,0)<0) return 210;
+    if(current()!=&main_thread || syscall6(register_call,(long)entry,0,0,0,0,0)<0) return 210;
     void *zero=malloc(0);
     if(!zero || (uintptr_t)zero%16) return 211;
     free(zero);
@@ -303,6 +314,9 @@ int run_callbacks(void) {
         malloc_type_free(t->payload,tag);
         t->payload=NULL;
     }
+#ifdef APPLE_THREADS
+    run_threads();
+#endif
     return callbacks_intact() ? 0 : 217;
 }
 

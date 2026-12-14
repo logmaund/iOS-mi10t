@@ -8,6 +8,17 @@ typedef struct LabThread {
     uintptr_t signature;
     uint16_t max_tsd_key;
     unsigned introspection;
+#ifdef APPLE_THREADS
+    struct pthread_join_context_s *tl_join_ctx;
+    struct __darwin_pthread_handler_rec *__cleanup_stack;
+    uint32_t tl_exit_gate;
+    uint16_t cancel_state;
+    bool tl_joinable,tl_joiner_cleans_up,tl_has_custom_stack,canceled,wqthread;
+    void *tl_exit_value,*freeaddr,*arg;
+    uintptr_t stackaddr;
+    size_t freesize;
+    void *(*fun)(void *);
+#endif
 } LabThread;
 void lab_list_init(void);
 void lab_attach(LabThread *);

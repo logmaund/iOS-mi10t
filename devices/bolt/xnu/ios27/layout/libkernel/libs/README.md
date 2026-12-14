@@ -31,6 +31,8 @@ Each boot runs two overlapping clients and one fresh launch. Each profile uses t
 
 These are single-vCPU tests. Full malloc zones, the Apple pthread object layout, Apple thread creation and join, and the prebuilt iOS libraries remain outside this workload. It does not start SpringBoard or test phone hardware.
 
+The [thread lifecycle test](threads.md) adds Apple thread creation, exit and join to this workload.
+
 ## Reproduction
 
 Use the [existing paired lab](../../../../../../paired-qemu.md) and the above source revisions under `$lab/xnu-12377-hakios-deps/{libmalloc,libpthread}`. From the fork root run

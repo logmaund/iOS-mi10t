@@ -85,6 +85,11 @@ int layout_begin(void) {
     say("LIBKERNEL v5 ordinary and typed allocation, 9 mappings balanced\n");
 #endif
     say("LIBKERNEL 2 workers, 3 TSD bases, 4 allocation failures, 10 stack pages released\n");
+#ifdef APPLE_THREADS
+    say("LIBKERNEL pthread_create rollback, self and duplicate joins rejected\n");
+    say("LIBKERNEL 2 joins, wait first and exit first, 2 cleanup handlers, 4 destructors\n");
+    say("LIBKERNEL 2 heap results verified, 15 mapping pages released\n");
+#endif
 #endif
 #endif
     return 0;
