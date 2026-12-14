@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 from build import digest, need, kernel
 from experiment import CPUS, check
+from phone_pair import reports
 
 
 def controls(lab):
@@ -14,10 +15,12 @@ def controls(lab):
     need(digest(work/'baseline/root.img')==digest(work/'arm64e/root.img')==
          digest(lab/'storage-lab/authlink/vm/root.img'),'Comparison roots differ')
     total=0
-    for cpu in CPUS:
-        for mode in ('baseline','arm64e','matrix'):
-            log=(work/f'{mode}-{cpu}.log').read_text(errors='replace')
-            check(log,mode)
+    for mode in ('baseline','arm64e','matrix'):
+        summary=(work/('matrix.log' if mode=='matrix' else 'summary.log')).read_text().splitlines()
+        efi=work/mode/'standalone/qemu/EFI/BOOT/BOOTAA64.EFI'
+        need(f'{mode} EFI {digest(efi)}' in summary,'Base EFI hash')
+        for phone,cpu,path,log,result in reports(efi,work,mode,CPUS,summary):
+            need(check(log,mode)==result,'Wrong paired result')
             changes=[('a shell on the console',''),('ARCH finished',''),('ARCH finished','panic(cpu 0)\nARCH finished'),
                      ('AUTH IA ','AUTH DA '),('AUTH DA ','AUTH IA '),('ran it and exited','stopped'),
                      ('ARCH finished','a64emu: unexpected\nARCH finished')]
@@ -36,7 +39,7 @@ def controls(lab):
                     total+=1
                 else:
                     raise AssertionError((mode,cpu,old))
-    print('PASS six original logs and staged files verified,',total,'altered logs rejected')
+    print('PASS 12 paired logs and staged files verified,',total,'altered logs rejected')
 
 
 if __name__=='__main__':

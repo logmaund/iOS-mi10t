@@ -31,7 +31,7 @@ The app also passes the imported allocator and empty cache to the runtime, calls
 
 ## Verified results
 
-All six cases returned the expected exit code on both QEMU max and Cortex-A55. All 12 guests reached the shell. The app, interpreter and five libraries rebuilt byte for byte. Building without the class library option still produced the archived Test 11 interpreter.
+All six cases returned the expected exit code in the [paired QEMU profiles](../../../../paired-qemu.md). Bolt used Cortex-A55 and max. Apollo used Cortex-A76 and max. All 24 guests reached the shell. The app, interpreter and five libraries rebuilt byte for byte. Building without the class library option still produced the archived Test 11 interpreter.
 
 | Library | Exit code | Evidence |
 | --- | ---: | --- |
@@ -42,7 +42,7 @@ All six cases returned the expected exit code on both QEMU max and Cortex-A55. A
 | Invalid class startup | 133 | The child reports invalid state and main never starts |
 | Absent | 111 | The dependency is missing and no class runs |
 
-The [host checker](controls.py) compares the kernel, programs, libraries and serial reports with the expected inputs and outcomes. It verifies 28 compiled call sites to the message stub. For each library it checks all 67 relocated pointers and compares the [36 resolved app pointers](verify_messages.c) with the host tools. Across five libraries it rejected 10 invalid relocation streams and 50 incorrect bindings. The log checks rejected 370 altered reports.
+The [host checker](controls.py) compares the kernel, programs, libraries and serial reports with the expected inputs and outcomes. It verifies 28 compiled call sites to the message stub. For each library it checks all 67 relocated pointers and compares the [36 resolved app pointers](verify_messages.c) with the host tools. Across five libraries it rejected 10 invalid relocation streams and 50 incorrect bindings. The log checks rejected 860 altered reports.
 
 The host independently checks each compiled helper’s register move and branch target against the symbol names, along with the app’s 13 calls through the corresponding stubs. All 26 deliberate register or branch changes in memory failed the checks.
 
@@ -66,4 +66,4 @@ py="$lab/.venv/bin/python"
 "$py" -B controls.py "$lab"
 ```
 
-The private results directory is `storage-lab/pac-kernel/registers-arm64` under the lab. It holds `summary.log`, the per-CPU serial logs, generated files and six QEMU packages. No phone image is created.
+The private results directory is `storage-lab/pac-kernel/paired` under the lab. It holds `summary.log`, the per-profile and per-CPU logs, six common payloads and 12 virtual loader images. No phone image is created.

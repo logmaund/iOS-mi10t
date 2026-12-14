@@ -8,9 +8,10 @@ sys.path[:0]=[str(here.parent/'arm64e'),str(here.parent/'pac-kernel')]
 from run import build_root
 from build import digest, kernel, need, src
 from experiment import package, boot
+from phone_pair import run_profiles
 
 PROGRAMS=('workers','short')
-MATRIX={'baseline':('max','cortex-a55'),'experimental':('max','cortex-a710')}
+MATRIX={'baseline':('max','profile-core'),'experimental':('max','cortex-a710')}
 
 
 def inspect(tools,path):
@@ -139,15 +140,10 @@ def run(lab):
         need(digest(source)==digest(work/name/'bolt.macho') and
              efi.read_bytes().count(root.read_bytes())==1,'Guest identity')
         results.extend([f'{name} kernel SHA-256 {digest(source)}',f'{name} EFI SHA-256 {before}'])
-        def exercise(cpu):
-            text=boot(lab,efi,cpu,work/f'{name}-{cpu}.log')
+        def validate(text):
             check(text,name)
-            need(before==digest(efi),'Changed EFI')
-            return f'PASS {name} {cpu} workers exit 0 short exit 119'
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            for row in pool.map(exercise,cpus):
-                results.append(row)
-                print(row,flush=True)
+            return 'workers exit 0 short exit 119'
+        results.extend(run_profiles(lab,efi,work,name,cpus,validate))
     for row in removable(lab,work):
         results.append(row)
         print(row,flush=True)

@@ -1,12 +1,12 @@
 """One executable and one interpreter, changing only the library on each RAM disk."""
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor
 import argparse, os, re, shutil, sys
 from fixture import build as compile_fixture, here, need
 sys.path[:0]=[str(here.parent/'arm64e'),str(here.parent/'pac-kernel')]
 from run import build_root
 from build import digest, kernel
-from experiment import boot, package, CPUS
+from experiment import package, CPUS
+from phone_pair import run_profiles
 
 def scenarios(suite):
     if suite=='cleanup':
@@ -106,15 +106,9 @@ def run(lab,labels,suite):
         efi=package(lab,work,prefix+label,root)
         before=digest(efi)
         results.append(f'{label} EFI SHA-256 {before}')
-        def exercise(cpu):
-            need(digest(efi)==before,'EFI changed')
-            log=out/(label+'-'+cpu+'.log')
-            observed=check(boot(lab,efi,cpu,log),label,suite)
-            return f'PASS {label} {cpu} exit {observed}'
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            for result in pool.map(exercise,CPUS):
-                results.append(result)
-                print(result,flush=True)
+        def validate(text):
+            return f'exit {check(text,label,suite)}'
+        results.extend(run_profiles(lab,efi,out,label,CPUS,validate))
     if list(labels)==list(cases):
         (out/'summary.log').write_text('\n'.join(results)+'\n')
 

@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import sys
 from test_classes import BUILDS, CODES, CPUS, OLD, LIBS, check, digest, need
+from phone_pair import reports, check_profile, PHONES, targets
 from fixtures import HELPERS, IMPORTS, check_helper_code, here, inspect, inspect_client, exports
 
 
@@ -78,7 +79,7 @@ def check_messages(lab,out):
 
 
 def controls(lab):
-    work=lab/'storage-lab/pac-kernel/registers-arm64'
+    work=lab/'storage-lab/pac-kernel/paired'
     out=work/'build'
     archive=lab/'known-good/usb-log-test11/payload'
     lines=(work/'summary.log').read_text().splitlines()
@@ -101,10 +102,21 @@ def controls(lab):
             need(root.count(path.read_bytes())==1,'Wrong payload '+path.name)
         for variant in BUILDS:
             need(root.count((out/(variant+'.dylib')).read_bytes())==int(variant==label),'Unexpected library')
-        for cpu in CPUS:
-            text=(work/f'{label}-{cpu}.log').read_bytes().decode(errors='replace').replace('\r','')
+        for phone,cpu,path,text,result in reports(efi,work,label,CPUS,lines):
             check(text,label)
-            need(f'PASS {label} {cpu} exit {status}' in lines,'Missing matrix result')
+            need(result==f'exit {status}','Expected status mismatch')
+            other=next(p for p in PHONES if p!=phone)
+            for altered in (text.replace(phone.banner,other.banner),
+                            text.replace(f'panel of {phone.width}x',f'panel of {other.width}x'),
+                            text.replace(f'({phone.stride} bytes per row)','(4 bytes per row)'),
+                            text.replace('phys window ','missing window '),
+                            re.sub(r'memory\s+\d+ MB','memory 0 MB',text)):
+                try:
+                    check_profile(altered,phone)
+                except ValueError:
+                    rejected+=1
+                else:
+                    raise AssertionError(('Profile control accepted',path))
             changes=[('ARCH classes','ARCH classes\nFailed to send exception EXC_CORPSE_NOTIFY'),
                      ('ARCH finished','panic(cpu 0)\nARCH finished'),('a shell on the console',''),
                      ('ARCH classes','DYN main entered\nARCH classes'),
@@ -127,7 +139,7 @@ def controls(lab):
                     rejected+=1
                 else:
                     raise AssertionError((label,cpu,old))
-    print('PASS',len(CODES),'packages,',len(CODES)*len(CPUS),'serial logs,',rejected,'altered reports rejected')
+    print('PASS',len(CODES)*len(PHONES),'profile images,',len(CODES)*len(targets(CPUS)),'serial logs,',rejected,'altered reports rejected')
 
 
 if __name__=='__main__':

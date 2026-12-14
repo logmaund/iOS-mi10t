@@ -1,6 +1,6 @@
 # Local development fork
 
-The **Mi 10T** is the primary device. The **Razer Phone 2** is a test device for shared components. See [device profiles, checks and hardware status](devices/README.md). Run `python3 -B tools/check.py both` for the offline checks.
+The **Mi 10T** is the primary device. The **Razer Phone 2** is a test device for shared components. See [device profiles, checks and hardware status](devices/README.md). Run `python3 -B tools/check.py` for both offline profiles. The [paired QEMU guide](devices/paired-qemu.md) covers the default emulator suite and comparison results.
 
 The original project description and its author's handset results follow.
 

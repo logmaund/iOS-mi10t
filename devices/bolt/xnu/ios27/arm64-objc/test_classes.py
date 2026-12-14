@@ -1,5 +1,4 @@
 """QEMU only. Exercise a project class library alongside the archived C programs."""
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import os, re, shutil, sys
 from fixtures import BUILDS, build, here, need
@@ -7,9 +6,10 @@ from fixtures import BUILDS, build, here, need
 sys.path[:0]=[str(here.parent/'arm64e'),str(here.parent/'pac-kernel')]
 from run import build_root
 from build import digest
-from experiment import package, boot
+from experiment import package
+from phone_pair import run_profiles
 
-CPUS=('max','cortex-a55')
+CPUS=('max','profile-core')
 OLD={'bolt-dynamic':71,'bolt-chain':95,'bolt-indirect':42}
 LIBS={'libBolt.dylib':'libBolt2.dylib','libStage.dylib':'libStage7.dylib'}
 CODES=dict(base=57,changed=59,held=57,early=150,badload=133,missing=111)
@@ -74,7 +74,7 @@ def check(text,label):
 
 
 def run(lab):
-    work=lab/'storage-lab/pac-kernel/registers-arm64'
+    work=lab/'storage-lab/pac-kernel/paired'
     out=work/'build'
     build(lab,out)
     results=[f'{name} SHA-256 {digest(out/name)}' for name in ['classes','dyld',*[x+'.dylib' for x in BUILDS]]]
@@ -82,14 +82,10 @@ def run(lab):
         efi=stage(lab,work,label)
         before=digest(efi)
         results.append(f'{label} EFI SHA-256 {before}')
-        def exercise(cpu):
-            check(boot(lab,efi,cpu,work/f'{label}-{cpu}.log'),label)
-            need(digest(efi)==before,'EFI changed')
-            return f'PASS {label} {cpu} exit {CODES[label]}'
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            for line in pool.map(exercise,CPUS):
-                print(line,flush=True)
-                results.append(line)
+        def validate(text):
+            check(text,label)
+            return f'exit {CODES[label]}'
+        results.extend(run_profiles(lab,efi,work,label,CPUS,validate))
     (work/'summary.log').write_text('\n'.join(results)+'\n')
 
 

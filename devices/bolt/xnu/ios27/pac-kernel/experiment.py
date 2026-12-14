@@ -46,11 +46,11 @@ def package(lab,work,name,root):
     subprocess.run([sys.executable,'-B',vm/'package.py',vm],cwd=vm,env=env,check=True)
     return vm/'standalone/qemu/EFI/BOOT/BOOTAA64.EFI'
 
-def boot(lab,efi,cpu,log):
+def boot(lab,efi,cpu,log,*,memory=3072):
     log.unlink(missing_ok=True)
     subprocess.run(['bash',lab/'hakios/tools/bolt-test.sh','--until',r'panic\(|a shell on the console|XNU returned|ROUNDTRIP-FAIL',
                     '--seconds','42','--log',log,efi],cwd=lab,check=True,timeout=75,
-                   env=dict(os.environ,QEMU_CPU=cpu,QEMU_MEMORY='3072M',QEMU_ACCEL='tcg,tb-size=384'))
+                   env=dict(os.environ,QEMU_CPU=cpu,QEMU_MEMORY=f'{memory}M',QEMU_ACCEL='tcg,tb-size=384'))
     return log.read_text(errors='replace').replace('\r','')
 
 CPUS=('max','cortex-a710')
@@ -88,14 +88,10 @@ def check(text,mode):
 
 def run_pair(lab,work,mode,root):
     efi=package(lab,work,mode,root)
+    from phone_pair import run_profiles
     before=digest(efi)
     results=[mode+' EFI '+before]
-    for cpu in CPUS:
-        need(digest(efi)==before,'EFI changed')
-        log=work/(mode+'-'+cpu+'.log')
-        result=check(boot(lab,efi,cpu,log),mode)
-        results.append(f'PASS {mode} {cpu} {result}')
-        print(results[-1],flush=True)
+    results.extend(run_profiles(lab,efi,work,mode,CPUS,lambda text:check(text,mode)))
     return results
 
 def compare(lab):

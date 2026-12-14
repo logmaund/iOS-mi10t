@@ -12,7 +12,7 @@ python3 -B tools/check.py bolt
 python3 -B tools/check.py both
 ```
 
-The default checks Apollo. The second command uses only the Razer profile. The third exercises both. All three are offline. The runner checks the archive digest, extracts it under .local on first use and verifies 3,102 source files. Keep this reference copy unchanged. The Git history contains the archive, profiles and test tools. It excludes the generated working copy. No command here needs a phone.
+The default and the explicit `both` option check both profiles. The second command isolates the Razer host fixture. Use the [paired QEMU runner](paired-qemu.md) for emulator tests. All three are offline. The runner checks the archive digest, extracts it under .local on first use and verifies 3,102 source files. Keep this reference copy unchanged. The Git history contains the archive, profiles and test tools. It excludes the generated working copy. No command here needs a phone.
 
 ## What each profile means
 

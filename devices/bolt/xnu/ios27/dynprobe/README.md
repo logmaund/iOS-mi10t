@@ -1,5 +1,7 @@
 # Authenticated ARM64e library calls under emulated XNU
 
+New shared XNU runs use [both QEMU profiles](../../../../paired-qemu.md). The earlier single-machine measurements below describe the original experiments. The paired checks require fresh profile-specific logs.
+
 On December 13, 2026, the [experimental ARM64e kernel](../pac-kernel/README.md) started a dynamically linked, project-built executable in QEMU. The guest interpreter opened a separate library from the RAM disk. Replacing the library changed the program's result while the executable and interpreter stayed byte-identical. All eight guests returned to the shell.
 
 | RAM disk | QEMU max | QEMU Cortex-A710 | What happened |

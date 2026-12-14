@@ -1,0 +1,47 @@
+# Mi 10T and Razer Phone 2 in QEMU
+
+Both profiles boot the same XNU kernel and RAM disk for each case. A small, separately compiled UEFI loader gives XNU a different memory limit and a headless framebuffer for each phone. The guest still identifies its board as QEMU virt.
+
+| Setting | Apollo · Mi 10T | Bolt · Razer Phone 2 |
+| --- | ---: | ---: |
+| VM memory | 6 GiB | 3 GiB |
+| Loader cap | 4 GiB | 1.5 GiB |
+| XNU memory observed | 4,095 MiB | 1,407 MiB |
+| Panel in guest RAM | 1080 × 2400 | 1440 × 2560 |
+| Row bytes | 4,352 | 5,760 |
+| ARM64 CPU proxy | Cortex-A76 | Cortex-A55 |
+| Shared comparison CPU | QEMU max | QEMU max |
+
+The [Apollo profile](apollo/profile.toml) uses the collaborator’s 6 GiB configuration and 4 GiB request. Its 1,088-pixel stride adds eight pixels of synthetic padding per row. The [Bolt profile](bolt/profile.toml) uses the measured panel and the existing VM memory budget. The loader takes the largest available aligned range up to the cap. The observed Bolt range was 1,408 MiB. Each loader reserves the last MiB for logs.
+
+The guest writes a full-size buffer in allocated memory. The firmware’s original 800 × 600 console and the kernel’s 1125 × 2436 logical display are separate from this buffer. The tests check the panel size and stride reported by XNU. They do not test physical display output. Both profiles use one virtual CPU, QEMU timers, GIC and virtual device tree. The host checks each phone’s device tree separately.
+
+## Results on December 13, 2026
+
+| Workload | Apollo | Bolt |
+| --- | --- | --- |
+| [Objective-C ownership](bolt/xnu/ios27/arm64-objc/README.md) across six cases and two CPU configurations | 12/12 | 12/12 |
+| [Worker reuse](bolt/xnu/ios27/workers/README.md) with 128 jobs and an intentionally short count | Passed | Passed |
+| [ARM64e cleanup race](bolt/xnu/ios27/dynprobe/README.md) on Cortex-A710 | Passed | Passed |
+| [ARM64e pointer checks](bolt/xnu/ios27/pac-kernel/README.md) on max, 205 profiles twice | Passed | Passed |
+
+The six Objective-C cases returned 57, 59, 57, 150, 133 and 111 in both profiles. The last two deliberately fail startup or omit the library. Each boot must return to the Darwin shell. The additional three paired checks used existing project test packages. They are separate from the default 24-boot run.
+
+**What would help from a physical Mi 10T** is a read-only report of the panel stride, framebuffer format, and largest aligned memory range available to the loader. Compare these against the table before interpreting Apollo results as hardware predictions. The tests use project userland. Snapdragon controllers, Adreno graphics, touch, UFS, and Apple userland execution remain unverified here.
+
+## Run on the development Mac
+
+From the fork root, with the existing HakiOS, LLVM, QEMU, local metadata and archived kernels available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+"$lab/.venv/bin/python" -B tools/test-phones.py
+```
+
+Use `--verify-only` to repeat the offline checks and revalidate saved images and logs. The default command verifies a temporary extraction of the pinned source archive, checks both board descriptions, runs the paired Objective-C suite and verifies the results in `storage-lab/pac-kernel/paired` under the lab. It uses no phone or external disk.
+
+## Adding a shared test
+
+Use [run_profiles](bolt/xnu/ios27/pac-kernel/phone_pair.py) with the standalone QEMU package, a workload label and the guest result checker. It compiles only the virtual loader and verifies the embedded payload. Each case runs on both profiles for every selected CPU mode. Use `profile-core` for the two CPU proxies or a literal CPU like `max` or `cortex-a710` on both. Save the returned rows and use `reports` to verify the two EFI hashes, payload identity, guest geometry, RAM and expected outcomes.
+
+The paired path covers the current ARM64 Objective-C, dynamic ARM64e, worker and kernel comparison suites. Earlier standalone storage, boot-media and device diagnostics have their own harnesses. Their existing results are separate from these paired results. Historical reports without profile identifiers cannot satisfy the new paired checks.

@@ -1,5 +1,7 @@
 # ARM64 worker reuse, dynamic TLS and Objective-C synchronization
 
+New shared XNU runs use [both QEMU profiles](../../../../paired-qemu.md). The earlier single-machine measurements below describe the original experiments. The paired checks require fresh profile-specific logs.
+
 The [Razer Test 10 capture](../../usb-log/test10.md#verified-on-the-razer-phone-2) already shows native Darwin running the project's C program on the phone. This experiment builds a separate, statically linked ARM64 program for that same kernel. It boots in QEMU and has a Razer removable-media candidate. The physical Razer has yet to run the new program.
 
 ## What the program checks

@@ -1,4 +1,4 @@
-"""Local checks only. Default to Apollo. No downloads, flashing, or device access."""
+"""Local checks only. Default to both profiles. No downloads, flashing, or device access."""
 import argparse
 import hashlib
 import json
@@ -134,7 +134,8 @@ def profile(name, tmp):
     w,h = device['display']
     if name == 'apollo':
         # Exercise a padded stride without assigning an actual Apollo framebuffer.
-        video = [w,h,w+8,1,0x10000000,(w+8)*4*h]
+        stride = device['stride_pixels']
+        video = [w,h,stride,1,0x10000000,stride*4*h]
     else:
         measured = json.loads((folder/'razer-native.json').read_text())['gop']
         video = [w,h,measured['stride_pixels'],measured['format'],measured['base'],measured['bytes']]
@@ -185,12 +186,18 @@ def regressions(tmp):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('target',choices=['apollo','bolt','both'],nargs='?',default='apollo')
+    parser.add_argument('target',choices=['apollo','bolt','both'],nargs='?',default='both')
+    parser.add_argument('--fresh',action='store_true',
+                        help='Verify and use a temporary extraction of the pinned source archive')
     args = parser.parse_args()
-    sources()
-    sys.path.insert(0,str(CORE/'scripts'))
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
+        if args.fresh:
+            SOURCE = tmp / NAME
+            DEVICE = SOURCE / 'UniXNU-apollo-ios27'
+            CORE = SOURCE / 'UniXNU'
+        sources()
+        sys.path.insert(0,str(CORE/'scripts'))
         abi(tmp)
         for name in (['apollo','bolt'] if args.target=='both' else [args.target]):
             profile(name,tmp)

@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import lzma, sys
 from test_workers import check, digest, inspect, kernel, MATRIX, need, PROGRAMS
+from phone_pair import reports as paired_reports
 
 
 def controls(lab):
@@ -39,9 +40,9 @@ def controls(lab):
              f'{name} EFI SHA-256 {digest(efi)}' in summary,'Matrix image hash')
         data=efi.read_bytes()
         need(data.count(root)==1 and data.count(source.read_bytes())==1,'Embedded kernel and root')
-        for cpu in cpus:
-            need(f'PASS {name} {cpu} workers exit 0 short exit 119' in summary,'Missing result')
-            reports.append((name,work/f'{name}-{cpu}.log',PROGRAMS))
+        for phone,cpu,path,text,result in paired_reports(efi,work,name,cpus,summary):
+            need(result=='workers exit 0 short exit 119','Missing result')
+            reports.append((name,path,PROGRAMS))
 
     vm=work/'media/vm'
     packed=(vm/'standalone/ram.lzma').read_bytes()

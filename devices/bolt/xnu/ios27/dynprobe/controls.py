@@ -3,6 +3,7 @@ from pathlib import Path
 import argparse
 from test import CPUS, scenarios, paths, check, digest, kernel, need
 from profiles import compare
+from phone_pair import reports, targets
 
 
 def controls(lab,suite):
@@ -63,10 +64,8 @@ def controls(lab,suite):
         for name in ['app','dyld',*providers]:
             copies=int(name in ('app','dyld') or name in libraries.values())
             need(root.count((out/name).read_bytes())==copies,'Unexpected file on '+label+': '+name)
-        for cpu in CPUS:
-            # The serial console can emit CR CR LF. Normalize before multiline swaps.
-            text=(out/(label+'-'+cpu+'.log')).read_bytes().decode(errors='replace').replace('\r','')
-            need(check(text,label,suite)==status and f'PASS {label} {cpu} exit {status}' in summary,label)
+        for phone,cpu,path,text,result in reports(efi,out,label,CPUS,summary):
+            need(check(text,label,suite)==status and result==f'exit {status}',label)
             changes=[('ARCH finished',''),('a shell on the console',''),('DYN format 12 verified',''),
                      ('ARCH probe','panic(cpu 0)\nARCH probe'),('ARCH probe','a64emu: unexpected\nARCH probe'),
                      ('ROUNDTRIP-OK','ROUNDTRIP-FAIL'),('mismatches 0','mismatches 1'),
@@ -157,7 +156,7 @@ def controls(lab,suite):
                     rejected+=1
                 else:
                     raise AssertionError((label,cpu,old))
-    print('PASS',len(cases),'packages,',len(cases)*len(CPUS),'original reports,',rejected,'altered reports rejected')
+    print('PASS',len(cases),'packages,',len(cases)*len(targets(CPUS)),'original reports,',rejected,'altered reports rejected')
 
 
 if __name__=='__main__':

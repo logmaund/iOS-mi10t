@@ -1,5 +1,7 @@
 # XNU user pointer signing in QEMU
 
+New shared XNU runs use [both QEMU profiles](../../../../paired-qemu.md). The earlier single-machine measurements below describe the original experiments. The paired checks require fresh profile-specific logs.
+
 On December 13, 2026, a separate ARM64e build of XNU 12377.121.6 ran the same seven-slot test that stopped under the archived Test 10 kernel. Both the max and Cortex-A710 virtual CPUs produced the same change in behavior. A second RAM disk then exercised all 205 signing configurations from the [Mac comparison](../authlink/README.md) with two static project programs.
 
 | Kernel and program | QEMU max | QEMU Cortex-A710 |
@@ -34,4 +36,4 @@ py="$lab/.venv/bin/python"
 "$py" -B controls.py "$lab"
 ```
 
-The summaries are summary.log and matrix.log. The six guest logs are named by test mode and CPU. The comparison root SHA-256 was `50a8f500b45cd2bf00cd3e28c7b5734503bdf3d54b373abd6a4bd14a9db3d59f`. The kernel embeds the build time, so its hash can change across rebuilds.
+The summaries are summary.log and matrix.log. The 12 paired guest logs are named by mode, phone profile and CPU. The comparison root SHA-256 was `50a8f500b45cd2bf00cd3e28c7b5734503bdf3d54b373abd6a4bd14a9db3d59f`. The kernel embeds the build time, so its hash can change across rebuilds.
