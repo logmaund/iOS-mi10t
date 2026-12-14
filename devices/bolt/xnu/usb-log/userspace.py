@@ -11,7 +11,7 @@ def verify(data):
             raise RuntimeError('Missing userspace result: '+repr(check))
 
 
-def verify_pid1(data, dynamic=False, multi=False):
+def verify_pid1(data, dynamic=False, multi=False, runtime=False):
     """Require actual command output between the diagnostic boundaries."""
     start,end=b'BOLT05 BEGIN PID 1\n',b'BOLT05 END PID 1\n'
     data=data.replace(b'\r',b'')
@@ -27,11 +27,18 @@ def verify_pid1(data, dynamic=False, multi=False):
     if not re.search(rb'BOLT05 exec /bin/bolt-child\nfork: child (?:[2-9]|[1-9]\d+) ran it and exited with 53\n',body):
         raise ValueError('Independent Mach-O program did not confirm Darwin and parent PID 1')
     checks=[]
-    if dynamic or multi:
+    if dynamic or multi or runtime:
         checks.append((b'BOLT08 exec /bin/bolt-dynamic\n',71))
-    if multi:
+    if multi or runtime:
         checks.extend([(b'BOLT09 exec /bin/bolt-chain\n',95),
                        (b'BOLT09 exec /bin/bolt-indirect\n',42)])
+    if runtime:
+        # HakiOS reports wait status shifted by eight. Require the program's
+        # own successful output as well as its parent's zero exit report.
+        checks.append((b'BOLT10 exec /bin/bolt-c\n'
+                       b'BOLT10 Darwin C OK | page 16384 | target iPhone13,1 27.0.1 24A446\n',0))
+        if body.count(b'BOLT10 exec ')!=1 or body.count(b'BOLT10 Darwin C OK')!=1:
+            raise ValueError('Missing or duplicated runtime evidence')
     cursor=0
     children=set()
     for marker,want in checks:

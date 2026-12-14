@@ -4,11 +4,12 @@ import hashlib, os, shutil, subprocess, sys
 
 here = Path(__file__).resolve().parent
 lab = Path(sys.argv[1]).resolve()
-multi = sys.argv[2:] == ['--multi']
+runtime = sys.argv[2:] == ['--runtime']
+multi = runtime or sys.argv[2:] == ['--multi']
 dynamic = multi or sys.argv[2:] == ['--dynamic']
 aligned = dynamic or sys.argv[2:] == ['--aligned']
 pid1 = aligned or sys.argv[2:] == ['--pid1']
-version = 9 if multi else 8 if dynamic else 7 if aligned else 5
+version = 10 if runtime else 9 if multi else 8 if dynamic else 7 if aligned else 5
 out = lab / f'usb-log{version:02}/payload' if pid1 else lab / 'bolt-init-check'
 out.mkdir(exist_ok=True, parents=True)
 hak = lab / 'hakios'
@@ -56,6 +57,11 @@ if pid1:
         shutil.copytree(here/'multi',out/'tools/multi',dirs_exist_ok=True)
         shutil.copyfile(here/'multi/linker.c',out/'tools/dynamic/linker.c')
         additions+=(here/'multi/build.sh').read_text()
+    if runtime:
+        from runtime.target import label
+        (out/'ios-target').write_text(label(lab/'ios-inputs/24A446'))
+        shutil.copytree(here/'runtime',out/'tools/runtime',dirs_exist_ok=True)
+        additions+=(here/'runtime/build.sh').read_text()
     script=script.replace(mark,additions+mark)
 (out/'tools/qemu-root.sh').write_text(script)
 shutil.copytree(hak/'tools/qemu-init', out/'tools/qemu-init', dirs_exist_ok=True)
@@ -99,6 +105,11 @@ if pid1:
             check=check.replace(mark, f'    char {program}[] = "fork /bin/bolt-{program}";\n'
                                f'    say("BOLT09 exec /bin/bolt-{program}\\n");\n'
                                f'    run({program});\n'+mark)
+    if runtime:
+        check=check.replace(mark,r'''    char runtime[] = "fork /bin/bolt-c /etc/ios-target";
+    say("BOLT10 exec /bin/bolt-c\n");
+    run(runtime);
+'''+mark)
     source=source.replace(entry,check+'\n'+entry)
     extra='\tbolt_check();\n'
     # Poll with zero timeout. If timer delivery fails, still try to report earlier results.

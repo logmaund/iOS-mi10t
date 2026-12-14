@@ -22,7 +22,7 @@ for mode in ('qemu','bolt','qemu-normal'):
     if mode=='qemu' and pid1:
         required=[b'bolt_diag=5 ',b'POST back in UEFI',b'POST PID 1 log ready',b'CPU halted']
         forbidden=[b'panic(cpu',b'a shell on the console',b'STOPPED AT CHECKPOINT']
-        print('Timer ms',verify_pid1(data, dynamic=(test>=8), multi=(test==9)))
+        print('Timer ms',verify_pid1(data, dynamic=(test>=8), multi=(test>=9), runtime=(test==10)))
     elif mode=='qemu':
         required=[b'STOPPED AT CHECKPOINT 80',b'POST back in UEFI',b'POST confirmed checkpoint 80 and init log']
         forbidden=[b'loader_return_after=',b'a shell on the console']

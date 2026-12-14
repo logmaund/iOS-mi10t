@@ -59,10 +59,14 @@ with tempfile.TemporaryDirectory() as td:
                 b'BOLT05 END PID 1\n'+kernel[:-len(MARK)])
     if protocol.TEST>=8:
         kernel=kernel.replace(b'pipe: 7',b'BOLT08 exec /bin/bolt-dynamic\nfork: child 4 ran it and exited with 71\npipe: 7')
-    if protocol.TEST==9:
+    if protocol.TEST>=9:
         kernel=kernel.replace(b'pipe: 7', b'BOLT09 exec /bin/bolt-chain\n'
                 b'hakios: user exception trace\nfork: child 5 ran it and exited with 95\n'
                 b'BOLT09 exec /bin/bolt-indirect\nfork: child 6 ran it and exited with 42\npipe: 7')
+    if protocol.TEST==10:
+        kernel=kernel.replace(b'pipe: 7', b'BOLT10 exec /bin/bolt-c\n'
+                b'BOLT10 Darwin C OK | page 16384 | target iPhone13,1 27.0.1 24A446\n'
+                b'fork: child 7 ran it and exited with 0\npipe: 7')
     if TIMER:
         kernel=b'virtual timer on PPI 19\n'+kernel
     POST=(b'USB log test selected\nkernel returned: log at 1234, %d bytes\n'%len(kernel)
@@ -85,10 +89,15 @@ with tempfile.TemporaryDirectory() as td:
         for old,new in ((b'BOLT08 exec',b'BOLT07 exec'),(b'exited with 71',b'exited with 73')):
             assert old in POST
             cases.append((PRE,POST.replace(old,new)))
-    if protocol.TEST==9:
+    if protocol.TEST>=9:
         for old,new in ((b'bolt-chain',b'bolt-chaiX'),(b'bolt-indirect',b'bolt-indirecX'),
                         (b'exited with 95',b'exited with 99'),(b'exited with 42',b'exited with 44'),
                         (b'child 6 ran',b'child 5 ran')):
+            assert old in POST
+            cases.append((PRE,POST.replace(old,new)))
+    if protocol.TEST==10:
+        for old,new in ((b'24A446',b'24B119'),(b'16384',b'04096'),(b'BOLT10 Darwin',b'BOLT10 Failed'),
+                        (b'exited with 0',b'exited with 1'),(b'child 7 ran',b'child 6 ran')):
             assert old in POST
             cases.append((PRE,POST.replace(old,new)))
     for pre,post in cases:
