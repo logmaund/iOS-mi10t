@@ -31,6 +31,7 @@ The guest writes a full-size buffer in allocated memory. The firmware’s origin
 | [iOS service configurations, startup policies and Mach registration](bolt/xnu/ios27/config/README.md) with `--startup` | 4/4 | 4/4 |
 | [iOS shared cache and SpringBoard dependency walk](bolt/xnu/ios27/cache/README.md) with `--startup` | 4/4 | 4/4 |
 | [Cache layout inside the ARM64 and ARM64e project linkers](bolt/xnu/ios27/layout/README.md) with `--startup` | 4/4 | 4/4 |
+| [Independent client launches with shared cache files](bolt/xnu/ios27/layout/README.md#independent-launches) with `--startup` | 4/4 | 4/4 |
 | [Worker reuse](bolt/xnu/ios27/workers/README.md) with 128 jobs and an intentionally short count | Passed | Passed |
 | [ARM64e cleanup race](bolt/xnu/ios27/dynprobe/README.md) on Cortex-A710 | Passed | Passed |
 | [ARM64e pointer checks](bolt/xnu/ios27/pac-kernel/README.md) on max, 205 profiles twice | Passed | Passed |
@@ -50,7 +51,7 @@ lab="$HOME/.local/share/bolt-xnu"
 
 Use `--verify-only` to repeat the offline checks and revalidate saved images and logs. The default command verifies a temporary extraction of the pinned source archive, checks both board descriptions, runs the seven paired suites and verifies the results in `paired`, `services`, `mach`, `xpc`, `async-ipc`, `plist` and `bplist` under the lab’s `storage-lab/pac-kernel` directory. It uses local virtual disks only. No physical phone or external drive is needed.
 
-Use `--startup` for 32 additional boots with the [private 24A446 inputs](bolt/xnu/ios27/compat/README.md). Eight measure the original fixture parsers, eight test the [service configuration reader](bolt/xnu/ios27/config/README.md) against the original files, eight mount the [shared cache](bolt/xnu/ios27/cache/README.md) read-only, and eight check the [runtime layout](bolt/xnu/ios27/layout/README.md) in the project interpreters. This brings the total to 120 boots, 60 per profile. Combine it with `--verify-only` to recheck all the saved results.
+Use `--startup` for 40 additional boots with the [private 24A446 inputs](bolt/xnu/ios27/compat/README.md). Eight measure the original fixture parsers, eight test the [service configuration reader](bolt/xnu/ios27/config/README.md) against the original files, eight mount the [shared cache](bolt/xnu/ios27/cache/README.md) read-only, and eight check the [runtime layout](bolt/xnu/ios27/layout/README.md) in the project interpreters. Eight more check concurrent clients and a fresh launch after both have exited. This brings the total to 128 boots, 64 per profile. Combine it with `--verify-only` to recheck all the saved results.
 
 ## Adding a shared test
 

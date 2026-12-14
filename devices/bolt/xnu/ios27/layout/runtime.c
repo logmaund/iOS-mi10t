@@ -31,8 +31,10 @@ static int intact(void) {
 int layout_begin(void) {
     console_fd=syscall6(SYS_open,(long)"/dev/console",2|0x20000,0,0,0,0);
     if(console_fd<0) return 162;
+#ifndef EXEC_REUSE
     if(syscall6(167,(long)"apfs",(long)"/mnt",1,(long)"/dev/rvblk0",0,0)) return 163;
     say("DSC mounted 24A446 read only\n");
+#endif
     if(!index_cache() || !reserve_layout() || !map_cache() || !headers() ||
        !graph() || !intact() || failure) {
         say("LAYOUT failed line "); say_number(failure); say("\n");
@@ -44,12 +46,20 @@ int layout_begin(void) {
     return 0;
 }
 
-// After constructors and binds, require an inherited reader to see the same
-// relative addresses and independently discard its view before app entry.
+// Pause after constructors and binds, before handing control to the app.
 int layout_ready(void) {
     if(!intact()) return 165;
     say("LAYOUT dependency edges cached "); say_number(cache_hits);
     say(" project "); say_number(project_edges); say("\n");
+#ifdef EXEC_REUSE
+    snapshot.pid=syscall6(SYS_getpid,0,0,0,0,0,0);
+    Q ack=0;
+    if(!transfer(REPORT,&snapshot,sizeof(snapshot),1) ||
+       !transfer(CONTROL,&ack,sizeof(ack),0) || ack!=snapshot.pid ||
+       syscall6(SYS_close,REPORT,0,0,0,0,0) || syscall6(SYS_close,CONTROL,0,0,0,0,0) ||
+       !intact()) return 173;
+    say("REUSE client rechecked after resume\n");
+#else
     int child;
     long pid=syscall_fork(&child);
     if(pid<0) return 166;
@@ -61,12 +71,18 @@ int layout_ready(void) {
     int status=0;
     if(syscall6(7,pid,(long)&status,0,0,0,0)!=pid || status || !intact()) return 168;
     say("LAYOUT child inherited and released, parent intact\n");
+#endif
     return 0;
 }
 int layout_finish(int code) {
     int verified=intact();
     if(!release_layout() || !verified || failure) return 169;
-    say("LAYOUT parent released after result "); say_number(code); say("\n");
+#ifdef EXEC_REUSE
+    say("REUSE client released after result ");
+#else
+    say("LAYOUT parent released after result ");
+#endif
+    say_number(code); say("\n");
     syscall6(SYS_close,console_fd,0,0,0,0,0);
     return code;
 }

@@ -17,17 +17,34 @@ The [paired runner](../../../../paired-qemu.md) keeps the kernel, RAM disk and r
 4. The [ARM64 client](../arm64-objc/README.md) registers three classes and runs their load methods before main. The [ARM64e client](../dynprobe/README.md) checks 10 binds and 202 rebases. Both Beta initializers run before either Alpha initializer, once each.
 5. [The lifetime check](runtime.c) forks after initialization. The child checks relative addresses, headers and the export digest, releases its inherited mapping and exits. The parent waits for success, checks its view again, runs the client, checks the view once more and unmaps it. The shell observes exit 57.
 
-This establishes inheritance through fork for these fixtures. Independent processes still need a shared-region lifetime across exec. Resolving cached library names does not establish executable bindings, initialization of Apple's libraries or entry into SpringBoard. The opt-in `PAIRED_LAYOUT` mode leaves the ordinary test builds unchanged.
+The opt-in `PAIRED_LAYOUT` mode leaves the ordinary test builds unchanged.
+
+## Independent launches
+
+All eight additional boots passed on the same CPU matrix, four per profile. All 24 client processes returned 57.
+
+The `--reuse` case adds a [supervisor](supervisor.c) that mounts the same read-only disk once. The supervisor has no cache mappings to pass to its children. Each child calls `execve` on the same project client and starts a fresh interpreter. Each interpreter independently opens and maps the 78 files using read-only `MAP_SHARED` views. It requests a common base at 32 GiB via a nonfixed hint for the guarded reservation. A different address fails the test. Fixed mappings stay inside that allocation.
+
+| Checkpoint | Required observation |
+| --- | --- |
+| Before client entry | The supervisor holds two distinct processes at a pipe barrier after library initialization. |
+| Both clients ready | The two [reports](reuse.h) match on virtual address, length, device, inode, file index and offset for all 103 mappings. A changed last offset in a copy of the report fails the comparison. |
+| First client exits | The supervisor waits for status 57 before allowing the second client to recheck its headers and export digest, enter the application and exit with 57. |
+| Both clients gone | A third exec recreates the original layout from the mounted files, matches the saved report and exits with 57. |
+
+These checks establish agreement on the same file-backed ranges and independent lifetimes. They do not measure physical page residency or install a kernel-managed dyld shared region. This test uses a single controlled address and a single client binary per boot. Apple images remain data. Executable bindings to Apple libraries, their initializers and entry into SpringBoard remain open.
 
 ## Reproduce from the repository root
 
-Use the existing local lab with the [private inputs](../compat/README.md), both kernels and the QEMU tools installed. The first command after setup rebuilds and boots all eight cases. The second independently checks the artifacts and transcripts.
+Use the existing local lab with the [private inputs](../compat/README.md), both kernels and the QEMU tools installed. Run both modes to rebuild eight boots per mode and check their artifacts and transcripts.
 
 ```sh
 lab="$HOME/.local/share/bolt-xnu"
 suite=devices/bolt/xnu/ios27/layout
 "$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab"
 "$lab/.venv/bin/python" -B "$suite/controls.py" "$lab"
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --reuse
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --reuse
 ```
 
-The lab keeps `reference.json`, `summary.log` and per-CPU serial logs under `storage-lab/pac-kernel/layout`. [The controls](controls.py) verify the private disk hash, embedded binaries, paired boot reports and ordered guest output. They rejected 220 altered transcripts across the eight boots. To recheck the full saved suite, run `"$lab/.venv/bin/python" -B tools/test-phones.py --startup --verify-only`.
+The lab keeps `reference.json`, `summary.log` and per-CPU serial logs under `storage-lab/pac-kernel/layout` for fork and `storage-lab/pac-kernel/reuse` for independent launches. [The controls](controls.py) verify the private disk hash, embedded binaries, paired boot reports and ordered guest output. They rejected 220 altered transcripts for the fork runs and 604 for the independent launches. To recheck the full saved suite, run `"$lab/.venv/bin/python" -B tools/test-phones.py --startup --verify-only`.

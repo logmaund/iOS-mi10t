@@ -1,5 +1,9 @@
 // Single-threaded interpreter only. Ask XNU for a fresh, inaccessible
 // reservation and place files only inside it. Gaps and end guards stay inert.
+#ifdef EXEC_REUSE
+#include "reuse.h"
+static Snapshot snapshot;
+#endif
 static Q window,window_size,lowest,span;
 static W gaps;
 static int reserve_layout(void) {
@@ -17,7 +21,13 @@ static int reserve_layout(void) {
     MUST(lowest==LAYOUT_LOW && span==LAYOUT_SPAN && gaps==LAYOUT_GAPS);
     window_size=span+2*PAGE_BYTES;
     enum { anon_private=0x1002 };
-    long p=syscall6(197,0,window_size,0,anon_private,-1,0);
+    Q hint=0;
+#ifdef EXEC_REUSE
+    // A hint only. Never replace a mapping outside our own reservation.
+    hint=CACHE_HINT-PAGE_BYTES;
+#endif
+    long p=syscall6(197,hint,window_size,0,anon_private,-1,0);
+    MUST(!hint || (Q)p==hint);
     MUST(p>0 && !(p%PAGE_BYTES) && (Q)p+window_size>(Q)p);
     window=p;
     return 1;

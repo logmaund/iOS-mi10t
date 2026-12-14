@@ -11,7 +11,7 @@ from startup import inspect, ALPHA, BETA
 from fixture import SYSTEM
 
 
-def verify(lab,work):
+def verify(lab,work,reuse=False):
     _,report=reference(lab,work)
     lines=(work/'summary.log').read_text().splitlines()
     need(json.loads((work/'reference.json').read_text())==report,'Layout inventory')
@@ -30,9 +30,13 @@ def verify(lab,work):
             inspect(out/'libBeta.dylib',BETA,None,SYSTEM)
         root=case/'vm/root.img'
         image=root.read_bytes()
-        need((out/'launch.h').read_text()==header(report),'Compiled layout constants')
+        need((out/'launch.h').read_text()==header(report,reuse),'Compiled layout constants')
         for path in [app,'dyld',*libs.values()]:
             need(image.count((out/path).read_bytes())==1,'Wrong embedded file '+path)
+        if reuse:
+            supervisor=(case/'vm/fixtures/bin/supervisor').read_bytes()
+            need(supervisor and image.count(supervisor)==1 and b'/bin/linked\0' in supervisor,
+                 'Missing exec supervisor')
         loader=(out/'dyld').read_bytes()
         need(all(s.encode()+b'\0' in loader for s in [*report['roots'],report['entry']]),
              'Missing loader metadata')
@@ -44,20 +48,29 @@ def verify(lab,work):
              lines.count(f'{name} disk SHA-256 {DISK_SHA}')==1 and
              ram.count(image)==ram.count(source.read_bytes())==1,'Kernel, disk or EFI mismatch')
         for phone,cpu,path,text,outcome in reports(efi,work,name,cpus,lines):
-            need(check(text,name,report)==outcome,'Layout boot result')
+            need(check(text,name,report,reuse)==outcome,'Layout boot result')
             boots+=1
-            terms=[s for s in transcript(name,report) if not s.startswith('fork: ')]
-            terms+=['ran it and exited with 57','Rave24A446.D52gSystemCryptex','a shell on the console']
+            expected=transcript(name,report,reuse)
+            terms=[s for s in expected if not s.startswith('fork: ')]
+            terms+=['ran it and exited with '+('0' if reuse else '57'),'Rave24A446.D52gSystemCryptex','a shell on the console']
+            # Mutate each occurrence, including repeated launches.
+            positions={}
             for term in terms:
-                try: check(text.replace(term,'missing',1),name,report)
+                start=text.index(term,positions.get(term,0))
+                positions[term]=start+len(term)
+                altered=text[:start]+'missing'+text[start+len(term):]
+                try: check(altered,name,report,reuse)
                 except ValueError: rejected+=1
                 else: raise AssertionError((path,term))
     need(boots==sum(len(targets(c)) for c in MATRIX.values())==sum(l.startswith('PASS ') for l in lines),
          'Layout matrix incomplete')
-    print(f'PASS {boots} layout boots, {rejected} altered transcripts rejected')
+    mode='reuse' if reuse else 'layout'
+    print(f'PASS {boots} {mode} boots, {rejected} altered transcripts rejected')
 
 
 if __name__=='__main__':
     os.umask(0o077)
     lab=Path(sys.argv[1]).resolve()
-    verify(lab,lab/'storage-lab/pac-kernel/layout')
+    need(sys.argv[2:] in ([],['--reuse']),'Expected lab path and optional --reuse')
+    reuse=len(sys.argv)==3
+    verify(lab,lab/'storage-lab/pac-kernel'/('reuse' if reuse else 'layout'),reuse)

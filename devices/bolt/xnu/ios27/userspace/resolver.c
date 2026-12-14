@@ -108,7 +108,7 @@ static int index_cache(void) {
     return 1;
 }
 // Never request the cache's preferred addresses or original permissions.
-// Ask for independent private views and translate unslid addresses ourselves.
+// Ask for read-only file views and translate unslid addresses ourselves.
 #define PAGE_BYTES 16384
 #define FNV_SEED 14695981039346656037ULL
 static Q mix(Q h,const U *data,Q n) {
@@ -135,7 +135,11 @@ static int map_region(struct region *r) {
 #else
     enum { dsc_fstat64=339, dsc_mmap=197, rd=1, private_map=2 };
     Q target=0;
+#ifdef EXEC_REUSE
+    int flags=1; // MAP_SHARED, read only
+#else
     int flags=private_map;
+#endif
 #ifdef PAIRED_LAYOUT
     target=destination(r->addr,r->size);
     MUST(target);
@@ -150,6 +154,10 @@ static int map_region(struct region *r) {
     syscall6(SYS_close,fd,0,0,0,0,0);
     if(ptr<=0) { say("DSC mmap failed file "); say_number(r->file); say(" error "); say_number(-ptr); say("\n"); }
     MUST(ptr>0 && (!target || (Q)ptr==target));
+#ifdef EXEC_REUSE
+    MUST(r-regions<REGION_COUNT);
+    snapshot.maps[r-regions]=(Backing){(Q)ptr,r->size,r->offset,st.ino,(W)st.dev,r->file};
+#endif
     r->view=(const U *)ptr;
 #endif
     return 1;
@@ -174,7 +182,12 @@ static int map_cache(void) {
             samples++;
         }
     }
-    say("DSC private bytes "); say_number(total); say(" pages "); say_number(samples);
+#ifdef EXEC_REUSE
+    say("DSC shared bytes ");
+#else
+    say("DSC private bytes ");
+#endif
+    say_number(total); say(" pages "); say_number(samples);
     say(" digest "); say_number(checksum); say("\n");
     return 1;
 }

@@ -26,9 +26,11 @@ def main():
                    ('layout','test_layout.py'))
     for folder,runner in selected:
         suite=ios/folder
-        if not args.verify_only:
-            subprocess.run([sys.executable,'-Bu',suite/runner,lab],cwd=suite,check=True)
-        subprocess.run([sys.executable,'-B',suite/'controls.py',lab],cwd=suite,check=True)
+        modes=((),('--reuse',)) if folder=='layout' else ((),)
+        for flags in modes:
+            if not args.verify_only:
+                subprocess.run([sys.executable,'-Bu',suite/runner,lab,*flags],cwd=suite,check=True)
+            subprocess.run([sys.executable,'-B',suite/'controls.py',lab,*flags],cwd=suite,check=True)
 
 
 if __name__=='__main__':
