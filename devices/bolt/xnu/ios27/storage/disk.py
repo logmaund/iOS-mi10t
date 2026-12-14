@@ -23,11 +23,18 @@ def layout():
         start=end
     return parts,start+ALIGN
 
-def blocks():
+def blocks(extra=None):
     parts,size=layout()
+    kind=TYPE
+    if extra:
+        name,n,kind=extra
+        if n<=0 or n%ALIGN: raise ValueError('Expected a positive aligned sector count')
+        parts.append((name,None,size-ALIGN,size-ALIGN+n-1,None))
+        size+=n
     entries=bytearray(128*128)
-    for i,(name,_,a,b,_) in enumerate(parts):
-        struct.pack_into('<16s16sQQQ72s',entries,128*i,TYPE,guid(name),a,b,1<<60,name.encode('utf-16le'))
+    for i,(name,source,a,b,_) in enumerate(parts):
+        partition_type=kind if source is None else TYPE
+        struct.pack_into('<16s16sQQQ72s',entries,128*i,partition_type,guid(name),a,b,1<<60,name.encode('utf-16le'))
     def header(h,alt,p):
         sector=bytearray(SECTOR)
         struct.pack_into('<8s4I4Q16sQ3I',sector,0,b'EFI PART',65536,92,0,0,h,alt,34,size-34,
@@ -47,18 +54,22 @@ def verify(path):
         for lba,expected in blocks().items():
             f.seek(lba*SECTOR)
             if f.read(len(expected))!=expected: raise ValueError('GPT mismatch')
-        for name,_,a,b,sha in parts:
-            f.seek(a*SECTOR)
-            h=hashlib.sha256()
-            remaining=(b+1-a)*SECTOR
-            while remaining:
-                buf=f.read(min(remaining,4*1024**2))
-                if not buf: raise EOFError(name)
-                h.update(buf)
-                remaining-=len(buf)
-            if h.hexdigest()!=sha: raise ValueError('Mismatched content '+name)
-            print('PASS',name,a,b,flush=True)
+        verify_payloads(f)
     return path
+
+def verify_payloads(f):
+    parts,_=layout()
+    for name,_,a,b,sha in parts:
+        f.seek(a*SECTOR)
+        h=hashlib.sha256()
+        remaining=(b+1-a)*SECTOR
+        while remaining:
+            buf=f.read(min(remaining,4*1024**2))
+            if not buf: raise EOFError(name)
+            h.update(buf)
+            remaining-=len(buf)
+        if h.hexdigest()!=sha: raise ValueError('Mismatched content '+name)
+        print('PASS',name,a,b,flush=True)
 
 def build(lab):
     os.umask(0o077)

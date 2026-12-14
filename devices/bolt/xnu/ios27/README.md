@@ -4,6 +4,8 @@ On December 13, 2026, a separate ARM64 QEMU build of XNU read all three APFS vol
 
 This proves file access in the emulator. The virtual machine boots a separate EFI application and uses the project's small RAM root and init. Apple executables are opened as data only. The image is a data disk with no EFI loader. It is unsuitable for flashing to either phone.
 
+The [combined boot and data experiment](storage/README.md) adds an EFI partition to a separate local copy. It tests the entire boot from one virtual stick and includes a read-only adapter for writable media.
+
 ## Measurements
 
 The inputs match the Apollo profile for iPhone13,1, D52gAP, build 24A446. All three partition payloads matched the SHA-256 hashes of the staged images. The host also checked the protective MBR, primary and backup GPT checksums, partition identities, sizes and alignment.
@@ -54,6 +56,6 @@ The private inventory is in ios-inputs/24A446/inspection/inventory.json under th
 
 ## Remaining hardware work
 
-The /dev/ufs_ names come from the firmware client. The experiment does not exercise a physical UFS controller. The next hardware questions are whether the Razer firmware can run the service on a separate core and whether it exposes stable read-only USB partition handles. An ordinary writable flash drive would fail the current read-only check. The previous physical USB tests saw firmware exceptions during hotplug. No external drive was prepared for this experiment.
+The /dev/ufs_ names come from the firmware client. The experiment does not exercise a physical UFS controller. The next hardware questions are whether the Razer firmware can run the service on a separate core and whether it exposes stable read-only USB partition handles. An ordinary writable flash drive would fail the strict read-only check. The adapter has only been exercised under emulation. The previous physical USB tests saw firmware exceptions during hotplug. No external drive was prepared for this experiment.
 
 A successful storage test leaves the iOS runtime work open. The inventory found arm64e executables with chained fixups and ten library dependencies for launchd. Test 10's small linker and C runtime have only run the project's own programs. Apple startup, shared cache loading, graphics and input still require independent validation. The Mi 10T needs its own firmware and board tests.

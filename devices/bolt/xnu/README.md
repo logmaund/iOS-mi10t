@@ -8,7 +8,7 @@ The Razer Phone 2 reached the test shell on December 13, 2026, as shown in the [
 
 ## Storage experiment on the Mac
 
-[The iOS 27 storage test](ios27/README.md) mounted three APFS volumes together under XNU from a single emulated USB data disk. The Razer remains on Test 10.
+[The iOS 27 storage test](ios27/README.md) mounted three APFS volumes together under XNU from a single emulated USB data disk. The [combined image](ios27/storage/README.md) also boots Darwin from that same virtual stick. The Razer remains on Test 10.
 
 ## Earlier ESP32 hardware run
 

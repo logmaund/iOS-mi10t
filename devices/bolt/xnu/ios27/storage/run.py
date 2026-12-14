@@ -16,10 +16,10 @@ def sub(text,old,new):
     if text.count(old)!=1: raise ValueError(old)
     return text.replace(old,new)
 
-def build(lab,usb):
+def build(lab,usb,*,stick=None):
     out=lab/'storage-lab'
     hak=lab/'hakios'
-    vm=out/'vm'
+    vm=out/('stick-vm' if stick else 'vm')
     (vm/'tools').mkdir(parents=True,exist_ok=True)
     for n,source in [('bin',lab/'bin'),('hakios',hak),('kernel',hak/'kernel'),('tools/apfs',hak/'tools/apfs')]:
         if not (vm/n).exists(): (vm/n).symlink_to(source)
@@ -59,7 +59,11 @@ def build(lab,usb):
 end=s.index('/*\n * Whether the storage could',start)
 s=s[:start]+(lab/'volumes.h').read_text()+s[end:]
 ufs.write_text(s)""")
-    (vm/'volumes.h').write_text(f'#define IOSVOL_LOGICAL {int(usb)}\n'+(here/'volumes.h').read_text())
+    header=(here/'volumes.h').read_text()
+    if stick:
+        # This is still the QEMU-only target. Keep its normal build directory untouched.
+        header,s=stick(header,s)
+    (vm/'volumes.h').write_text(f'#define IOSVOL_LOGICAL {int(usb)}\n'+header)
     (vm/'package.py').write_text(s)
     subprocess.run([sys.executable,'-B',vm/'package.py',vm],check=True)
     return vm/'standalone/qemu/EFI/BOOT/BOOTAA64.EFI'

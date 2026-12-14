@@ -4,9 +4,12 @@ import os, re, struct, subprocess, sys, tempfile, zlib
 import disk
 import run
 
-def check_gpt(path):
+def check_gpt(path,esp=False):
     # Parse both tables independently of disk.blocks().
     parts,sectors=disk.layout()
+    if esp:
+        parts.append(('BOLTQEMU',None,sectors-2048,sectors-2048+131072-1,None))
+        sectors+=131072
     assert path.is_file() and not path.is_symlink() and path.stat().st_size==sectors*512
     with path.open('rb') as stream:
         def read(lba,n=512):
@@ -32,7 +35,8 @@ def check_gpt(path):
             last=33
             for i,(name,_,start,end,_) in enumerate(parts):
                 kind,uid,a,b,flags,label=struct.unpack_from('<16s16sQQQ72s',entries,128*i)
-                assert kind==disk.TYPE and uid==disk.guid(name)
+                expected=disk.TYPE if i<3 else bytes.fromhex('28732ac11ff8d211ba4b00a0c93ec93b')
+                assert kind==expected and uid==disk.guid(name)
                 assert last<a<=b<=sectors-34 and (a,b)==(start,end) and a%2048==0
                 assert flags==(1<<60) and label.decode('utf-16le').rstrip('\0')==name
                 last=b
