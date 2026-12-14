@@ -5,7 +5,10 @@ from reference import reference, here, need
 from test_services import build_root, check_boot, expected, run
 from fixtures import build
 
-RESULT='729 catalog jobs, 659 standalone jobs, typed configuration matched'
+RESULT='729 catalog jobs, 659 standalone jobs, six policy cases, two Mach endpoints'
+IPC=['IPC unresolved and disabled job stayed unpublished',
+     'IPC two Mach endpoints replied 11 and 12, duplicate and disabled names refused',
+     'IPC both names gone after worker exit']
 
 
 def host(work,rows):
@@ -21,26 +24,27 @@ def stage(lab,work):
     out=work/'build'
     build(lab,out)
     def programs(bindir,call):
-        call(lab/'bin/clang','-target','arm64-apple-ios16.5','-ffreestanding','-O2','-fno-builtin',
-             '-fno-stack-protector','-Wall','-Wextra','-Werror','-I',lab/'hakios/tools/qemu-init',
-             '-c',here/'inspect.c','-o','inspect.o')
-        call('/usr/bin/ld','-static','-arch','arm64','-platform_version','ios','16.5','16.5',
-             '-e','_start','inspect.o','-o',bindir/'inspect')
-        (bindir/'inspect').chmod(0o700)
+        for name in ('inspect','peer'):
+            call(lab/'bin/clang','-target','arm64-apple-ios16.5','-ffreestanding','-O2','-fno-builtin',
+                 '-fno-stack-protector','-Wall','-Wextra','-Werror','-I',lab/'hakios/tools/qemu-init',
+                 '-c',here/(name+'.c'),'-o',name+'.o')
+            call('/usr/bin/ld','-static','-arch','arm64','-platform_version','ios','16.5','16.5',
+                 '-e','_start',name+'.o','-o',bindir/name)
+            (bindir/name).chmod(0o700)
         shutil.copy2(out/'classes',bindir/'classes')
-    return build_root(lab,work,['inspect','classes'],programs,
+    return build_root(lab,work,['inspect','classes'],programs,helpers=['peer'],
                       libraries={'dyld':out/'dyld','libClasses.dylib':out/'base.dylib',
                                  'jobs.dat':work/'jobs.dat'})
 
 
 def checker(rows):
     app=expected('base')
-    want=['ARCH inspect',*rows,'fork: child ran it and exited with 0',*app[app.index('ARCH classes'):]]
+    want=['ARCH inspect',*rows,*IPC,'fork: child ran it and exited with 0',*app[app.index('ARCH classes'):]]
     def check(text,name):
         text=text.replace('\r','')
         check_boot(text,name)
         lines=[re.sub(r'^fork: child [0-9]+ ','fork: child ',line) for line in text.splitlines()
-               if line.startswith(('ARCH ','CONFIG ','DYN ','fork: '))]
+               if line.startswith(('ARCH ','CONFIG ','IPC ','DYN ','fork: '))]
         need(lines==want,(name,lines))
         return RESULT
     return check

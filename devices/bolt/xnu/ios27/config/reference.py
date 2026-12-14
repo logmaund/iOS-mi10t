@@ -1,5 +1,6 @@
 """Pack original files verbatim. Independently derive the expected guest transcript."""
 from pathlib import Path
+from policy import decisions
 import plistlib, struct, sys
 
 here=Path(__file__).resolve().parent
@@ -69,7 +70,7 @@ def summarize(records):
         ('keep true',sum(j.get('KeepAlive') is True for j in jobs)),
         ('keep dictionary',sum(isinstance(j.get('KeepAlive'),dict) for j in jobs)),
         ('launch events',sum('LaunchEvents' in j for j in jobs)),
-        ('digest',h)]
+        ('digest',h),*decisions(records)]
 
 
 def pack(blob):
@@ -90,7 +91,13 @@ def reference(lab):
     for group in (files.values(),invalid):
         data+=struct.pack('<I',len(group))
         for b in group: data+=pack(b)
+    demo=dict(Label='org.darwin.dual',Program='/bin/peer',RunAtLoad=True,
+              Disabled={'#IfFeatureFlagEnabled':'Demo/Active','#Else':True,
+                        '#Then':{'#IfFeatureFlagDisabled':'Demo/Paused','#Then':False,'#Else':True}},
+              MachServices={'org.darwin.left':True,'org.darwin.right':True,'org.darwin.off':False},
+              KeepAlive=dict(AfterInitialDemand=True,PathState={'/demo/ready':True},Crashed=True))
+    data+=pack(plistlib.dumps(demo,fmt=plistlib.FMT_BINARY))
     rows=[('catalog',len(index)),*summarize(index),('standalone',len(jobs)),
           ('XML',sum(v.startswith(b'<') for v in files.values())),*summarize(jobs),
-          ('rejected',len(invalid))]
+          ('rejected',len(invalid)),('project decisions',8)]
     return bytes(data),[f'CONFIG {k} {v}' for k,v in rows]

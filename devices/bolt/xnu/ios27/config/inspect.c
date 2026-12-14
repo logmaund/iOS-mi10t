@@ -1,5 +1,5 @@
 // One reader for the host check and both XNU guests. Only job data enters
-// this process. It never looks up or launches programs named in a plist.
+// the reader. The guest also tests a separate project worker at a fixed path.
 #include "service.h"
 #ifdef HOST
 #include <stdio.h>
@@ -49,6 +49,7 @@ static void fail(unsigned code,unsigned index) {
 }
 #endif
 
+#include "scenarios.h"
 static Tree tree;
 static uint8_t buf[3*1024*1024];
 static uint64_t hash;
@@ -65,10 +66,11 @@ static void fingerprint(Node *n) {
     for(Node *v=n;v<n->end;v++) value(v->type,v->value,v->bytes);
 }
 
-typedef struct { unsigned services,args,load,conditional,always,keep_map,events; } Stats;
+typedef struct { unsigned services,args,load,conditional,always,keep_map,events; Results runs[CASES]; } Stats;
 static void record(Stats *s,unsigned i) {
     ServiceConfig j;
     if(!service_config(&tree,&j)) fail(41,i);
+    evaluate(s->runs,&j,i);
     // Compare both the whole typed tree and the actual fields the service
     // manager would see, including the ProgramArguments fallback.
     fingerprint(j.root); fingerprint(j.label); fingerprint(j.program);
@@ -91,6 +93,7 @@ static void summary(Stats *s) {
     report("CONFIG keep dictionary",s->keep_map);
     report("CONFIG launch events",s->events);
     report("CONFIG digest",hash);
+    policy_summary(s->runs);
 }
 static unsigned word(void) {
     uint32_t n;
@@ -143,6 +146,24 @@ static void controls(void) {
         if(parse_tree(&tree,buf,n) && service_config(&tree,&job)) fail(47,i);
     }
     report("CONFIG rejected",count);
+    unsigned size=blob();
+    ServiceConfig j;
+    if(!parse_tree(&tree,buf,size) || !service_config(&tree,&j)) fail(48,0);
+    Context c={demo,unknown,CLEAN,0};
+    if(decide(&j,contexts)!=DEFER || decide(&j,contexts+1)!=BLOCK ||
+       decide(&j,contexts+2)!=BLOCK || decide(&j,&c)!=WAIT) fail(49,0);
+    c.demanded=1;
+    if(decide(&j,&c)!=DEFER) fail(50,0);
+    c.path=demo;
+    if(decide(&j,&c)!=START) fail(51,0);
+    c.path=no;
+    if(decide(&j,&c)!=WAIT) fail(52,0);
+    c.phase=CRASHED;
+    if(decide(&j,&c)!=START) fail(53,0);
+    report("CONFIG project decisions",8);
+#ifndef HOST
+    registry_test(&j);
+#endif
 }
 #ifdef HOST
 int main(int argc,char **argv) {

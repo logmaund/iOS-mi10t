@@ -64,7 +64,7 @@ All three examples use boolean KeepAlive. Our binary reader expects a dictionary
 
 ## Next engineering checks
 
-1. The new reader separates parsing from execution. Next, test policy evaluation with project services, leaving unsupported conditions unresolved.
+1. The [project policy test](../config/README.md) now checks startup decisions and private Mach registration. Device-specific load conditions and event delivery remain open.
 2. Bring the read-only system and cache views into the paired boot environment. Verify that the guest can locate each provider and walk startup metadata at runtime. Then exercise mapping, fixups and initialization together with project-built ARM64e libraries.
 3. Validate actual service contracts, starting with event delivery, process creation, bootstrap IPC and dispatch. The current IPC tests cover our protocol. Apple service behavior, graphics, input and physical Qualcomm hardware remain unverified.
 

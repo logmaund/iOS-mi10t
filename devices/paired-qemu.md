@@ -28,7 +28,7 @@ The guest writes a full-size buffer in allocated memory. The firmware’s origin
 | [Persistent XML plists](bolt/xnu/ios27/plist/README.md) and launch policies on two APFS disks | 8/8 | 8/8 |
 | [Binary launch policies](bolt/xnu/ios27/bplist/README.md), restart throttling and saved overrides | 8/8 | 8/8 |
 | [Optional iOS 27 startup comparison](bolt/xnu/ios27/compat/README.md) against build 24A446 | 4/4 | 4/4 |
-| [Original iOS XML and binary service configurations](bolt/xnu/ios27/config/README.md) with `--startup` | 4/4 | 4/4 |
+| [iOS service configurations, startup policies and Mach registration](bolt/xnu/ios27/config/README.md) with `--startup` | 4/4 | 4/4 |
 | [Worker reuse](bolt/xnu/ios27/workers/README.md) with 128 jobs and an intentionally short count | Passed | Passed |
 | [ARM64e cleanup race](bolt/xnu/ios27/dynprobe/README.md) on Cortex-A710 | Passed | Passed |
 | [ARM64e pointer checks](bolt/xnu/ios27/pac-kernel/README.md) on max, 205 profiles twice | Passed | Passed |
