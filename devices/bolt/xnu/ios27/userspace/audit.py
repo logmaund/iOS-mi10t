@@ -253,6 +253,127 @@ def verify_bindings(bindings,rows,reference):
     need(actual==reference,'Binding sequence disagrees with dyld_info')
 
 
+PAGE=16384
+SEED=14695981039346656037
+
+def mix(value,data):
+    for byte in data:
+        value=((value^byte)*1099511628211)&0xffffffffffffffff
+    return value
+
+def sample_pages(start,length,offset):
+    need(start>=0 and length>0 and offset>=0 and start+length<2**64
+         and offset+length<=2**32 and (start|length|offset)%PAGE==0,'Cache range')
+    count=length//PAGE
+    return sorted({0,count//2,count-1})
+
+def mapping_probe(cache):
+    value=SEED
+    total=samples=0
+    for start,end,_,offset in cache.maps:
+        size=end-start
+        pages=sample_pages(start,size,offset)
+        total+=size
+        value=mix(value,struct.pack('<QQQ',start,size,offset))
+        for page in pages:
+            value=mix(value,cache.read(start+page*PAGE,PAGE))
+            samples+=1
+    return dict(size=total,pages=samples,digest=value)
+
+def startup_target(base,offset,text):
+    target=base+offset
+    need(text and text[0]<=target<=text[1]-4 and target%4==0 and target<2**64,
+         'Initializer outside aligned __text')
+    return target
+
+def startup_probe(cache,order):
+    value=SEED
+    images={}
+    for name in order:
+        base=cache.images[name]
+        value=mix(value,struct.pack('<Q',base))
+        size=u32(cache.read(base,32),20)
+        cmds=cache.read(base+32,size)
+        cursor=0
+        text=None
+        offsets=[]
+        classes=categories=0
+        while cursor<size:
+            kind,length=struct.unpack('<II',cut(cmds,cursor,8))
+            need(length>=8 and kind not in (0x11,0x1a),'Unsupported startup command')
+            cmd=cut(cmds,cursor,length)
+            cursor+=length
+            if kind!=25: continue
+            count=u32(cmd,64)
+            need(length==72+80*count,'Section count')
+            start,span=struct.unpack('<QQ',cut(cmd,24,16))
+            for i in range(count):
+                s=cut(cmd,72+i*80,80)
+                label=s[:16].rstrip(b'\0')
+                section=u32(s,64)&255
+                need(section not in (9,10,21),'Unexpected function pointer list')
+                if section!=22 and label not in (b'__text',b'__objc_nlclslist',b'__objc_nlcatlist'):
+                    continue
+                addr,n=struct.unpack_from('<QQ',s,32)
+                need(start<=addr<=addr+n<=start+span<2**64,'Section outside segment')
+                if label==b'__text':
+                    need(text is None and section==0 and u32(cmd,60)&4,'Code section')
+                    text=(addr,addr+n)
+                    continue
+                need(n<=65536 and (addr|n)%4==0,'Startup table alignment')
+                raw=cache.read(addr,n)
+                value=mix(mix(value,s[:48]),raw)
+                if section==22:
+                    need(n and not offsets and label==b'__init_offsets','Initializer section')
+                    need(u32(cmd,60)&3==1,'Writable or unreadable initializer table')
+                    offsets=[x for x, in struct.iter_unpack('<I',raw)]
+                else:
+                    need((addr|n)%8==0,'Objective-C list alignment')
+                    if label==b'__objc_nlclslist': classes+=n//8
+                    else: categories+=n//8
+        for off in offsets:
+            value=mix(value,cache.read(startup_target(base,off,text),4))
+        if offsets or classes or categories:
+            images[name]=dict(offsets=len(offsets),classes=classes,categories=categories)
+    totals={k:sum(row[k] for row in images.values()) for k in ('offsets','classes','categories')}
+    return dict(images=images,with_offsets=sum(bool(row['offsets']) for row in images.values()),
+                digest=value,**totals)
+
+
+def dependency_plan(direct,graph):
+    """Model a dependency walk, without inferring dyld's runtime callback order."""
+    active=set()
+    done=set()
+    order=[]
+    back_edges=[]
+    deferred=0
+    for root in direct:
+        if root in done: continue
+        stack=[(root,iter(graph[root]))]
+        active.add(root)
+        while stack:
+            name,edges=stack[-1]
+            edge=next(edges,None)
+            if edge is None:
+                stack.pop()
+                active.remove(name)
+                done.add(name)
+                order.append(name)
+                continue
+            child,mode=edge
+            if mode=='upward':
+                deferred+=1
+            elif child not in graph:
+                need(mode=='weak','Missing startup dependency')
+            elif child in active:
+                back_edges.append((name,child))
+            elif child not in done:
+                active.add(child)
+                stack.append((child,iter(graph[child])))
+    need(done==set(graph) and len(order)==len(graph),'Incomplete startup traversal')
+    return dict(order=order,back_edges=back_edges,deferred=deferred)
+
+
 def audit(lab):
     out=lab/'storage-lab/userspace'
     folder=out/'inspect'
@@ -276,16 +397,21 @@ def audit(lab):
     need(len(direct)==10 and len(table)==705,'Profile mismatch')
     queue=deque(direct)
     visited=set()
+    discovery=[]
     outside={}
     while queue:
         lib=queue.popleft()
         if lib in visited: continue
         visited.add(lib)
+        discovery.append(lib)
         for dep,mode in cache.image(lib)['dependencies']:
             if dep in cache.images: queue.append(dep)
             else: outside.setdefault(dep,set()).add(mode)
     need(all(v=={'weak'} for v in outside.values()),'Required dependency missing')
     report['closure']=sorted(visited)
+    report['mapping_probe']=mapping_probe(cache)
+    report['startup']=startup_probe(cache,discovery)
+    report['plan']=dependency_plan(direct,{lib:cache.image(lib)['dependencies'] for lib in discovery})
     report['outside_cache']={k:sorted(v) for k,v in outside.items()}
     report['direct']={name:dict(subcache=cache.location(cache.images[name],32)[0],
                                 uuid=cache.image(name)['uuid']) for name in direct}

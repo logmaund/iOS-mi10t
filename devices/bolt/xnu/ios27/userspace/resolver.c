@@ -3,6 +3,8 @@
 #ifdef LOCAL_AUDIT
 #include <stdint.h>
 #include <stdio.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
 #define SYSTEM ""
@@ -62,7 +64,7 @@ static int fetch(const char *path,Q pos,U *buf,W n) {
     return 1;
 }
 
-struct region { Q addr,size,offset; unsigned file; };
+struct region { Q addr,size,offset; unsigned file; const U *view; };
 static struct region regions[128];
 static W region_count;
 static char files[78][160];
@@ -103,13 +105,96 @@ static int index_cache(void) {
     MUST(region_count==103);
     return 1;
 }
-static int read_vm(Q addr,U *buf,W n) {
+// Never request the cache's preferred addresses or original permissions.
+// Ask for independent private views and translate unslid addresses ourselves.
+#define PAGE_BYTES 16384
+#define FNV_SEED 14695981039346656037ULL
+static Q mix(Q h,const U *data,Q n) {
+    for(Q j=0;j<n;j++) h=(h^data[j])*1099511628211ULL;
+    return h;
+}
+static int map_region(struct region *r) {
+    const char *path=files[r->file];
+    Q end=r->offset+r->size;
+    MUST(!((r->addr|r->offset|r->size)%(Q)PAGE_BYTES) && end>r->offset && end<=((Q)1<<32));
+#ifdef LOCAL_AUDIT
+    int fd=open(path,O_RDONLY);
+    MUST(fd>=0);
+    struct stat st;
+    void *ptr=MAP_FAILED;
+    if(!fstat(fd,&st) && st.st_size>=(off_t)end)
+        ptr=mmap(0,r->size,PROT_READ,MAP_PRIVATE,fd,r->offset);
+    close(fd);
+    MUST(ptr!=MAP_FAILED);
+    r->view=ptr;
+#else
+    enum { dsc_fstat64=339, dsc_mmap=197, rd=1, private_map=2 };
+    long fd=syscall6(SYS_open,(long)path,0,0,0,0,0);
+    MUST(fd>=0);
+    struct stat64_head st;
+    long ptr=-1;
+    if(!syscall6(dsc_fstat64,fd,(long)&st,0,0,0,0) && st.size>=(long)end)
+        ptr=syscall6(dsc_mmap,0,r->size,rd,private_map,fd,r->offset);
+    syscall6(SYS_close,fd,0,0,0,0,0);
+    if(ptr<=0) { say("DSC mmap failed file "); say_number(r->file); say(" error "); say_number(-ptr); say("\n"); }
+    MUST(ptr>0);
+    r->view=(const U *)ptr;
+#endif
+    return 1;
+}
+static int map_cache(void) {
+    Q checksum=FNV_SEED,total=0;
+    W samples=0;
+    for(W i=0;i<region_count;i++) MUST(map_region(regions+i));
+    for(W i=0;i<region_count;i++) {
+        struct region *r=regions+i;
+        Q count=r->size/PAGE_BYTES, pages[]={0,count/2,count-1};
+        total+=r->size;
+        checksum=mix(checksum,(const U *)&r->addr,8);
+        checksum=mix(checksum,(const U *)&r->size,8);
+        checksum=mix(checksum,(const U *)&r->offset,8);
+        for(W j=0;j<3;j++) {
+            if(j && pages[j]==pages[j-1]) continue;
+            Q off=pages[j]*PAGE_BYTES;
+            MUST(fetch(files[r->file],r->offset+off,head,PAGE_BYTES));
+            MUST(dsc_same(head,r->view+off,PAGE_BYTES));
+            checksum=mix(checksum,r->view+off,PAGE_BYTES);
+            samples++;
+        }
+    }
+    say("DSC private bytes "); say_number(total); say(" pages "); say_number(samples);
+    say(" digest "); say_number(checksum); say("\n");
+    return 1;
+}
+static void unmap_cache(void) {
+    W count=0;
+    for(W i=0;i<region_count;i++) {
+        struct region *r=regions+i;
+        if(!r->view) continue;
+#ifdef LOCAL_AUDIT
+        long status=munmap((void *)r->view,r->size);
+#else
+        long status=syscall6(73,(long)r->view,r->size,0,0,0,0);
+#endif
+        if(status && !failure) failure=__LINE__;
+        if(!status) count++;
+        r->view=0;
+    }
+    say("DSC unmapped "); say_number(count); say("\n");
+}
+static const U *view_at(Q addr,Q n) {
     for(W i=0;i<region_count;i++) {
         const struct region *r=regions+i;
-        if(addr>=r->addr && n<=r->size && addr-r->addr<=r->size-n)
-            return fetch(files[r->file],r->offset+(addr-r->addr),buf,n);
+        if(r->view && addr>=r->addr && n<=r->size && addr-r->addr<=r->size-n)
+            return r->view+(addr-r->addr);
     }
-    MUST(0);
+    return 0;
+}
+static int read_vm(Q addr,U *buf,W n) {
+    const U *data=view_at(addr,n);
+    MUST(data);
+    for(W i=0;i<n;i++) buf[i]=data[i];
+    return 1;
 }
 
 struct library {
@@ -180,6 +265,66 @@ static int sites(const char *path,W size) {
     say("\n");
     return 1;
 }
+// For this profile initializers are offsets, never already-bound pointers.
+// Count non-lazy Objective-C lists separately. Do not interpret their pointers.
+static W init_images,init_count,objc_classes,objc_categories;
+static Q init_hash=FNV_SEED;
+static int startup_sections(Q base,const U *b,W n) {
+    Q text=0,text_size=0,table=0,bytes=0;
+    const U *cmd=b+32;
+    init_hash=mix(init_hash,(const U *)&base,8);
+    for(W i=0;i<n;i++,cmd+=word(cmd+4)) {
+        W kind=word(cmd),len=word(cmd+4);
+        MUST(kind!=0x11 && kind!=0x1a); // LC_ROUTINES and LC_ROUTINES_64
+        if(kind!=25) continue;
+        MUST(len>=72 && (len-72)%80==0 && word(cmd+64)==(len-72)/80);
+        Q start=wide(cmd+24),size=wide(cmd+32);
+        MUST(start+size>=start);
+        for(W j=0;j<word(cmd+64);j++) {
+            const U *s=cmd+72+80*j;
+            W type=word(s+64)&255;
+            Q addr=wide(s+32),length=wide(s+40);
+            MUST(type!=9 && type!=10 && type!=21);
+            int code=dsc_same(s,(const U *)"__text",7);
+            int cls=dsc_same(s,(const U *)"__objc_nlclslist",16);
+            int cat=dsc_same(s,(const U *)"__objc_nlcatlist",16);
+            if(!code && !cls && !cat && type!=22) continue;
+            MUST(addr>=start && length<=size && addr-start<=size-length);
+            if(code) {
+                MUST(!text && (word(cmd+60)&4) && type==0);
+                text=addr; text_size=length;
+                continue;
+            }
+            MUST(length<=65536 && !(addr%4));
+            const U *data=view_at(addr,length);
+            MUST(data);
+            init_hash=mix(init_hash,s,48);
+            init_hash=mix(init_hash,data,length);
+            if(type==22) {
+                MUST(!table && dsc_same(s,(const U *)"__init_offsets",15) && length && !(length%4));
+                MUST((word(cmd+60)&3)==1);
+                table=addr; bytes=length;
+            } else {
+                MUST(!(length%8) && !(addr%8));
+                if(cls) objc_classes+=length/8;
+                if(cat) objc_categories+=length/8;
+            }
+        }
+    }
+    if(!bytes) return 1;
+    init_images++;
+    const U *offsets=view_at(table,bytes);
+    MUST(offsets && text && text_size>=4);
+    for(Q off=0;off<bytes;off+=4) {
+        Q target=base+word(offsets+off);
+        MUST(target>=base && !(target%4) && target>=text && target-text<=text_size-4);
+        const U *first=view_at(target,4);
+        MUST(first);
+        init_hash=mix(init_hash,first,4);
+        init_count++;
+    }
+    return 1;
+}
 static int parse(struct library *lib,W kind,const char *path) {
     U *b=commands;
     if(path) { MUST(fetch(path,0,b,sizeof(commands))); }
@@ -231,6 +376,7 @@ static int parse(struct library *lib,W kind,const char *path) {
         pos+=length;
     }
     MUST(pos==32+size && identity==1);
+    if(!path) MUST(startup_sections(lib->address,b,n));
     if(path) { MUST(chain==1 && entry==1); }
     else if(export_len) {
         MUST(link && export_off>=fileoff && export_len<=filesize && export_off-fileoff<=filesize-export_len);
@@ -309,13 +455,46 @@ static int provider(int id,const char *name,W depth,struct route *route) {
     }
     return 0;
 }
-static Q hash=14695981039346656037ULL;
+static Q hash=FNV_SEED;
 static void record(const char *s) {
     do { hash=(hash^(U)*s)*1099511628211ULL; } while(*s++);
+}
+// Dependency walk only. Defer upward edges and record back edges rather than
+// treating a cyclic graph as a topological order. Never call target functions.
+enum { unseen, visiting, complete };
+static U state[80];
+static W scheduled,cycles,deferred;
+static int plan_library(W id) {
+    MUST(id<used && state[id]==unseen);
+    state[id]=visiting;
+    const struct library *lib=libs+id;
+    for(W i=0;i<lib->count;i++) {
+        W child=lib->dep[i];
+        if(lib->mode[i]==0x80000023) { deferred++; continue; }
+        if(!child) { MUST(lib->mode[i]==0x80000018); continue; }
+        MUST(child<used);
+        if(state[child]==visiting) {
+            say("DSC back edge "); say(lib->name); say(" -> "); say(libs[child].name); say("\n");
+            cycles++;
+        } else if(state[child]==unseen) {
+            MUST(plan_library(child));
+        }
+    }
+    state[id]=complete;
+    if(id) { record(lib->name); scheduled++; }
+    return 1;
+}
+static int plan_startup(void) {
+    hash=FNV_SEED;
+    MUST(plan_library(0) && scheduled==used-1);
+    say("DSC plan "); say_number(scheduled); say(" deferred "); say_number(deferred);
+    say(" back edges "); say_number(cycles); say(" digest "); say_number(hash); say("\n");
+    return 1;
 }
 static int resolve_all(void) {
     say("DSC begin\n");
     MUST(index_cache());
+    MUST(map_cache());
     say("DSC 78 files 103 mappings\n");
     static struct library interpreter;
     MUST(parse(&interpreter,7,SYSTEM "usr/lib/dyld") && !interpreter.count);
@@ -323,6 +502,9 @@ static int resolve_all(void) {
     say("DSC dyld and launchd headers OK\n");
     for(W i=1;i<used;i++) MUST(parse(libs+i,6,0));
     say("DSC closure "); say_number(used-1); say(" weak edges outside "); say_number(weak_missing); say("\n");
+    say("DSC init images "); say_number(init_images); say(" offsets "); say_number(init_count);
+    say(" objc classes "); say_number(objc_classes); say(" categories "); say_number(objc_categories);
+    say(" digest "); say_number(init_hash); say("\n");
     W imports=word(fixups+8),symbols=word(fixups+12),total=libs[0].size,direct=0;
     MUST(symbols<=total && imports<=symbols && symbols-imports>=705*4);
     for(W i=0;i<705;i++) {
@@ -339,7 +521,7 @@ static int resolve_all(void) {
     say("DSC direct "); say_number(direct); say(" reexport "); say_number(705-direct); say("\n");
     say("DSC ordered digest "); say_number(hash); say("\n");
     MUST(bound==1024);
-    hash=14695981039346656037ULL;
+    hash=FNV_SEED;
     for(W i=0;i<bound;i++) {
         struct binding b=bindings[i];
         MUST(b.index<705);
@@ -350,11 +532,14 @@ static int resolve_all(void) {
         record(route->steps);
         for(W j=0;route->steps[j];j++) record(libs[route->targets[j]].name);
     }
-    say("DSC binding routes "); say_number(bound); say(" digest "); say_number(hash); say("\nDSC end\n");
-    return 1;
+    say("DSC binding routes "); say_number(bound); say(" digest "); say_number(hash); say("\n");
+    return plan_startup();
 }
 void check_userspace(void) {
-    if(!resolve_all()) { say("DSC failed at line "); say_number(failure); say("\n"); }
+    int ok=resolve_all();
+    unmap_cache();
+    if(ok && !failure) say("DSC end\n");
+    else { say("DSC failed at line "); say_number(failure); say("\n"); }
 }
 #ifdef LOCAL_AUDIT
 int main(void) { check_userspace(); return failure!=0; }

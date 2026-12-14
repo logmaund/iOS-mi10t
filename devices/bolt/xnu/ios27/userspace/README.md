@@ -31,9 +31,30 @@ The Mac matched every binding in file order against a fresh dyld_info report, in
 | Whole library then named symbol | 17 | 0 | 25 | 25 |
 | Total | 705 | 115 | 909 | 1,024 |
 
-The second FNV-1a checksum was 8703350795840793667 on the Mac and in the guest. It covers each site's little-endian two-byte import index, one authentication byte, a zero-terminated path string and each destination library name terminated by zero. The path uses L for an entire library, S for a named symbol and the empty string for a direct lookup. The summary labels direct lookups D. This checks routing and import identities. It leaves runtime mapping, address adjustment and execution untested.
+The second FNV-1a checksum was 8703350795840793667 on the Mac and in the guest. It covers each site's little-endian two-byte import index, one authentication byte, a zero-terminated path string and each destination library name terminated by zero. The path uses L for an entire library, S for a named symbol and the empty string for a direct lookup. The summary labels direct lookups D. This checks routing and import identities. It leaves address adjustment and execution untested.
 
 The [three-library test](../dynprobe/README.md#three-library-test) exercises the two-step pattern with project-owned symbols.
+
+## Shared cache mappings and startup metadata
+
+The native Mac reader and the XNU guest each held 103 private read-only mappings open simultaneously across 78 cache files. They mapped 5,934,891,008 bytes of virtual address space, about 5.53 GiB. The operating system chose each address independently. The reader translated the preferred cache addresses to locations within those views. These are demand-paged file mappings. The test does not require 5.53 GiB of physical memory, reserve the original address range, apply slides or request executable pages.
+
+The readers compared the first, middle and last 16 KiB pages of each region against ordinary file reads, skipping duplicate positions in short regions. The 283 sampled pages and the region address, size and offset fields gave FNV-1a 355335801797105856 in both builds and in the independent Python reader. The C resolver then read cached library headers, export tries and startup tables through the views. All 103 views were released. Sampling does not verify every byte.
+
+The 56-library walk found the following 14 initializer offsets. Each resolved to a four-byte-aligned location within its own library's executable `__text` section. The test read the first four bytes at each location as data. The startup checksum of 7598684392163396425 covers library bases in discovery order, selected section names and ranges, raw tables and the target bytes. The checks follow Apple's [Mach-O section definitions](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h) and [initializer validation](https://github.com/apple-oss-distributions/dyld/blob/main/common/MachOAnalyzer.cpp).
+
+| Library | Initializer offsets |
+| --- | ---: |
+| libSystem.B.dylib | 1 |
+| libc++.1.dylib | 2 |
+| libc++abi.dylib | 1 |
+| libswiftCore.dylib | 6 |
+| libswift_Concurrency.dylib | 3 |
+| libsystem_trace.dylib | 1 |
+
+Six libraries also supplied 70 non-lazy Objective-C class list entries in total. The reader counted eight-byte slots without dereferencing them. It found no non-lazy category entries. These counts do not establish how many methods will run.
+
+The dry run starts from the ten direct dependencies in load command order. It defers 57 upward links, skips the absent weak reference and visits each reachable image once. A link from libsystem_trace to libsystem_asl returns to an active library. Both readers record this edge, avoid recursion through it and finish all 56 libraries. The resulting completion order gives FNV-1a 2217183419250303345 over zero-terminated library names. This is a model for testing cycle handling. Actual dyld initialization order, Objective-C registration and calls to initializers remain unverified.
 
 ## Reproduce on the Mac
 
@@ -52,7 +73,7 @@ py="$lab/.venv/bin/python"
 
 [check.py](check.py) compiles [resolver.c](resolver.c) twice. The Mac version reads staged files. The guest version reads through XNU system calls and the three read-only APFS mounts on a disposable clone of the virtual USB disk. Both feed each requested library, symbol, provider and weak/strong flag in order into FNV-1a. Each field ends with a zero byte. The expected 64-bit value is 3006449947074960934. This checksum detects discrepancies and is separate from the SHA-256 verification of input files.
 
-The resolver is deliberately specific to this profile. The test requires the cache UUID, file counts, exact ordered result and fixup totals. The 21 controls cover metadata, site order, intermediate libraries, provider changes and incomplete logs.
+The resolver is deliberately specific to this profile. The test requires the cache UUID, file counts, exact ordered result and fixup totals. The 55 negative controls cover metadata, site order, intermediate libraries, provider changes, incomplete logs, mapping ranges, initializer targets and graph traversal. Positive controls exercise small mappings, target boundaries and a synthetic dependency cycle.
 
 The private output files relative to the lab are storage-lab/userspace/audit.json, storage-lab/userspace/host.log and storage-lab/stick-userspace.log. The four counts on each DSC sites line use the order of the four fixup columns above. The QEMU harness ends the guest after the final marker.
 

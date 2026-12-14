@@ -36,15 +36,33 @@ def verify(text,report,guest=False):
     need(expected==3006449947074960934,'Unexpected provider list')
     paths=binding_fingerprint(report)
     need(paths==ROUTE_DIGEST and len(report['bindings'])==1024,'Unexpected binding routes')
+    mapping=report['mapping_probe']
+    need(mapping==dict(size=5934891008,pages=283,digest=355335801797105856),'Unexpected cache sample')
+    startup=report['startup']
+    counts=tuple(startup[k] for k in ('with_offsets','offsets','classes','categories','digest'))
+    need(counts==(6,14,70,0,7598684392163396425),'Unexpected startup tables')
+    plan=report['plan']
+    order=plan['order']
+    digest=audit.mix(audit.SEED,b''.join(name.encode()+b'\0' for name in order))
+    need(sorted(order)==report['closure'] and digest==2217183419250303345,'Startup traversal mismatch')
+    need(plan['deferred']==57 and plan['back_edges']==[
+        ['/usr/lib/system/libsystem_trace.dylib','/usr/lib/system/libsystem_asl.dylib']],
+        'Unexpected dependency cycle')
     prefix='/mnt/' if guest else ''
     def sites(name):
         counts=report[name]['sites']
         values=[counts.get(k,0) for k in ['rebase','bind','auth-rebase','auth-bind']]
         return 'DSC sites '+prefix+name+' '+' '.join(map(str,values))
-    lines=['DSC begin','DSC 78 files 103 mappings',sites(audit.DYLD),sites(audit.LAUNCH),
+    lines=['DSC begin','DSC private bytes {size} pages {pages} digest {digest}'.format(**mapping),
+           'DSC 78 files 103 mappings',sites(audit.DYLD),sites(audit.LAUNCH),
            'DSC dyld and launchd headers OK',
-           'DSC closure 56 weak edges outside 1','DSC direct 103 reexport 602',
-           'DSC ordered digest '+str(expected),'DSC binding routes 1024 digest '+str(paths),'DSC end']
+           'DSC closure 56 weak edges outside 1',
+           'DSC init images {} offsets {} objc classes {} categories {} digest {}'.format(*counts),
+           'DSC direct 103 reexport 602',
+           'DSC ordered digest '+str(expected),'DSC binding routes 1024 digest '+str(paths),
+           'DSC back edge '+' -> '.join(plan['back_edges'][0]),
+           'DSC plan 56 deferred 57 back edges 1 digest '+str(digest),
+           'DSC unmapped 103','DSC end']
     actual=[s for s in text.splitlines() if s.startswith('DSC ')]
     need(actual==lines,'Resolver mismatch: '+repr(actual))
 
@@ -62,6 +80,8 @@ def main(lab):
     print('PASS Mac resolver')
     bootcheck.test(out,'userspace',probe=here/'resolver.c')
     verify((out/'stick-userspace.log').read_text(errors='replace'),report,guest=True)
+    print('PASS 103 private mappings, 283 sampled pages, 14 initializer targets, 70 class list entries')
+    print('PASS 56 libraries visited once, 57 upward edges deferred, one dependency cycle recorded')
     print('PASS XNU and host agree on 705 imports and 1024 binding routes')
 
 if __name__=='__main__':
