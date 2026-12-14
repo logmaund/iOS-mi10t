@@ -8,7 +8,7 @@ A valid job for an idle service causes the manager to fork and exec the selected
 
 [The dictionary codec](dictionary.h) supports up to eight fields in 128 bytes. Each field stores a one-byte key length, type and value length followed by the key and value. Keys are unique, printable ASCII strings of 1–16 bytes. Values are printable ASCII text, little-endian unsigned 64-bit integers, booleans or binary data. [The Mach envelope](channel.h) carries a version, request serial, field count and payload length. Replies echo the request serial.
 
-This is a project protocol inspired by XPC. It uses our own programs and linker. It has no Apple libxpc wire compatibility, launchd integration or iOS framework support. Each manager handles one outstanding client request. Concurrent activation, unexpected worker death and recovery from a failed launch remain untested.
+This is a project protocol inspired by XPC. It uses our own programs and linker. It has no Apple libxpc wire compatibility, launchd integration or iOS framework support. This manager handles one outstanding client request. The separate [asynchronous suite](../async-ipc/README.md) tests concurrent batches and controlled worker termination. Recovery from a failed launch remains untested.
 
 ## Guest checks
 
