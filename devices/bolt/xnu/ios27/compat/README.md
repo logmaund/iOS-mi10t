@@ -1,5 +1,7 @@
 # iOS 27.0.1 startup comparison
 
+This comparison preserves the original service managers as a baseline. The [new configuration reader](../config/README.md) parses the full catalog and standalone files in a separate paired test.
+
 On December 14, 2026, Apollo and Bolt reproduced the same two gaps. The project interpreter has no usable iOS shared cache in its boot environment. The project service managers accept none of the job definitions tested from build 24A446. Each comparison boot ran our own PID 1 and returned to the Darwin shell. Apple programs stayed on the Mac.
 
 ## Paired measurements
@@ -50,7 +52,7 @@ The second pass uses Python plistlib to serialize each of the 729 catalog dictio
 | Binary Label matched | 368 | 636 |
 | XML within size limit | 148 | 0 |
 
-The guest measures size, binary table opening, exact label matches and complete job acceptance. The Mac independently classifies the limits by path. All 729 indexed jobs omit at least one key the current [binary parser](../bplist/binary.h) requires. Of these jobs, 391 declare multiple Mach services, 419 include LaunchEvents and 55 explicitly set RunAtLoad to true. KeepAlive appears as a boolean in 62 jobs and as a dictionary in 66.
+The guest measures size, binary table opening, exact label matches and complete job acceptance. The Mac independently classifies the limits by path. All 729 indexed jobs omit at least one key the original [binary parser](../bplist/binary.h) requires. Of these jobs, 391 declare multiple Mach services, 419 include LaunchEvents and 55 explicitly set RunAtLoad to true. KeepAlive appears as a boolean in 62 jobs and as a dictionary in 66.
 
 | Catalog example | Re-encoded bytes | Mach services | Missing fields required by our binary parser |
 | --- | ---: | ---: | --- |
@@ -62,7 +64,7 @@ All three examples use boolean KeepAlive. Our binary reader expects a dictionary
 
 ## Next engineering checks
 
-1. Separate reading a job from authorizing its execution. Preserve absent fields, decode multiple services and both KeepAlive forms, and surface unsupported conditions explicitly. Use the three examples above as read-only regression cases. Keep project programs as the only runnable jobs.
+1. The new reader separates parsing from execution. Next, test policy evaluation with project services, leaving unsupported conditions unresolved.
 2. Bring the read-only system and cache views into the paired boot environment. Verify that the guest can locate each provider and walk startup metadata at runtime. Then exercise mapping, fixups and initialization together with project-built ARM64e libraries.
 3. Validate actual service contracts, starting with event delivery, process creation, bootstrap IPC and dispatch. The current IPC tests cover our protocol. Apple service behavior, graphics, input and physical Qualcomm hardware remain unverified.
 

@@ -6,7 +6,7 @@ This proves file access in the emulator. The virtual machine boots a separate EF
 
 The [combined boot and data experiment](storage/README.md) adds an EFI partition to a separate local copy. It tests the entire boot from one virtual stick and includes a read-only adapter for writable media.
 
-See the [paired startup comparison](compat/README.md) for the guest runtime, import inventory and launch policy results on Apollo and Bolt.
+See the [paired startup comparison](compat/README.md) for the guest runtime and import inventory. The [service configuration reader](config/README.md) tests the original launch catalog and daemon files on Apollo and Bolt.
 
 ## Measurements
 

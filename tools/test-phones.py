@@ -20,7 +20,9 @@ def main():
     lab=args.lab.resolve()
     os.umask(0o077)
     subprocess.run([sys.executable,'-B',root/'tools/check.py','both','--fresh'],cwd=root,check=True)
-    selected=suites+(('compat','test_compat.py'),) if args.startup else suites
+    selected=suites
+    if args.startup:
+        selected+=(('compat','test_compat.py'),('config','test_config.py'))
     for folder,runner in selected:
         suite=ios/folder
         if not args.verify_only:
