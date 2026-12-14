@@ -38,12 +38,14 @@ def expected(label):
         rows.extend(['ARCH '+program,f'fork: child ran it and exited with {status}'])
     rows.append('ARCH classes')
     if label!='missing':
-        rows.extend(['DYN two classes registered','DYN Root +load'])
+        rows.extend(['DYN three classes registered','DYN NSObject +load','DYN Root +load'])
         if label=='badload':
             rows.append('DYN Child invalid state')
         else:
-            rows.extend(['DYN Child +load','DYN main entered','DYN override super and inheritance',
-                         'DYN two pools three weak slots','DYN app changed and restored child ivar'])
+            rows.extend(['DYN Child +load','DYN main entered','DYN class and metaclass graph verified',
+                         'DYN override super and inheritance',
+                         'DYN two pools three weak slots','DYN live instances agree on class self and ancestry',
+                         'DYN app changed and restored child ivar'])
             if label=='held': rows.append('DYN strong owner outlives inner pool')
             rows.append('DYN child dealloc')
             if label=='early':
@@ -69,7 +71,7 @@ def check(text,label):
 
 
 def run(lab):
-    work=lab/'storage-lab/pac-kernel/messages-arm64'
+    work=lab/'storage-lab/pac-kernel/introspection-arm64'
     out=work/'build'
     build(lab,out)
     results=[f'{name} SHA-256 {digest(out/name)}' for name in ['classes','dyld',*[x+'.dylib' for x in BUILDS]]]

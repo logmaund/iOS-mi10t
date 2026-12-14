@@ -1,4 +1,4 @@
-// Host verification of the guest's six-slot binding operation. Operates
+// Host verification of the guest's 18-slot binding operation. Operates
 // entirely on heap copies of the project fixtures and never calls their code.
 #include <stdint.h>
 #include <stdio.h>
@@ -26,7 +26,7 @@ int main(int argc,char **argv) {
     if(!app || !copy || !lib) return 2;
     size_t n=read_image(argv[1],app,4),m=read_image(argv[2],lib,5);
     unsigned length=(unsigned)strtoul(argv[3],0,10);
-    if(n<=3*PAGE || length<=96 || length>n-3*PAGE || m<=4*PAGE || m!=files[0].bytes) return 3;
+    if(n<=3*PAGE || length<=SYMBOLS || length>n-3*PAGE || m<=4*PAGE || m!=files[0].bytes) return 3;
     Info info;
     memcpy(&info,lib+CLASS_INFO,sizeof(info));
     if(info.rebase!=4*PAGE || info.rebases>m-info.rebase ||
@@ -34,8 +34,9 @@ int main(int argc,char **argv) {
     byte *trie=lib+info.exports;
     memcpy(copy,app,n);
     if(!bind_messages(copy,length,lib,trie,info.length)) return 5;
-    if(memcmp(app,copy,2*PAGE) || memcmp(app+2*PAGE+48,copy+2*PAGE+48,n-2*PAGE-48)) return 6;
-    for(unsigned i=0;i<6;i++) {
+    unsigned stop=2*PAGE+8*APP_SLOTS;
+    if(memcmp(app,copy,2*PAGE) || memcmp(app+stop,copy+stop,n-stop)) return 6;
+    for(unsigned i=0;i<APP_SLOTS;i++) {
         uintptr_t addr;
         memcpy(&addr,copy+2*PAGE+8*i,8);
         if(addr<(uintptr_t)lib || addr>=(uintptr_t)lib+m) return 7;
@@ -44,7 +45,7 @@ int main(int argc,char **argv) {
 
     // Keep the library fixed and vary one property of the app at a time.
     // Even a failure in the last slot must leave the entire chain intact.
-    for(unsigned i=0;i<8;i++) {
+    for(unsigned i=0;i<10;i++) {
         memcpy(copy,app,n);
         uint32_t *fix=(uint32_t *)(copy+3*PAGE);
         uint64_t *slots=(uint64_t *)(copy+2*PAGE);
@@ -55,11 +56,13 @@ int main(int argc,char **argv) {
             case 2: fix[20]=2; break;           // wrong library
             case 3: slots[0]^=1; break;         // wrong function
             case 4: slots[3]^=1ULL<<52; break;  // early end
-            case 5: slots[5]=slots[4]&0xfffffffffULL; break; // duplicate selector
-            case 6: bytes--; break;             // truncated final name
+            case 5: slots[APP_SLOTS-1]=slots[APP_BINDS]&0xfffffffffULL; break; // duplicate selector
+            case 6: bytes=SYMBOLS+(fix[20+APP_BINDS-1]>>9)+1; break;             // truncated final name
             case 7: extent=3; break;            // truncated export trie
+            case 8: slots[5]=slots[12]; break;  // class instead of metaclass
+            case 9: slots[10]=slots[11]; break; // child in parent slot
         }
-        byte before[48];
+        byte before[8*APP_SLOTS];
         memcpy(before,slots,sizeof(before));
         if(bind_messages(copy,bytes,lib,trie,extent) || memcmp(before,slots,sizeof(before))) return 10+i;
     }

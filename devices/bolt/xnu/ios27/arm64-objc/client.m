@@ -2,6 +2,15 @@
 // The library lends its ARC-owned instances only for the duration of inspect.
 #include "init.h"
 #include "../dynprobe/classes.h"
+extern Class object_getClass(id);
+extern Class class_getSuperclass(Class);
+extern const char *class_getName(Class);
+extern _Bool class_isMetaClass(Class);
+extern Class objc_getClass(const char *);
+extern Class objc_opt_class(id);
+extern id objc_opt_self(id);
+extern char base_meta __asm__("_OBJC_METACLASS_$_NSObject");
+static int check_graph(void);
 extern int run_probe(int (*inspect)(void *,void *));
 static int (*volatile run)(int (*)(void *,void *))=run_probe;
 static int inspect(void *a,void *b);
@@ -18,6 +27,7 @@ static inline __attribute__((always_inline)) int app_report(const char *s,unsign
 
 int main(void) {
     if(!REPORT("main entered")) return 137;
+    if(!check_graph() || !REPORT("class and metaclass graph verified")) return 140;
     int value=run(inspect);
     if(value!=5 && value!=7) return value;
     if([BoltRoot probe:2]!=3 || [BoltChild bias:3]!=5) return 138;
@@ -28,11 +38,42 @@ int main(void) {
     return 52+from_class;
 }
 
+static int same_text(const char *a,const char *b) {
+    while(*a && *a==*b) { a++; b++; }
+    return *a==*b;
+}
+
+static int check_graph(void) {
+    Class base=[NSObject class],root=[BoltRoot class],child=[BoltChild class];
+    Class bm=object_getClass(base),rm=object_getClass(root),cm=object_getClass(child);
+    if(!base || !root || !child || base==root || root==child || child==base ||
+       objc_getClass("NSObject")!=base || objc_getClass("BoltRoot")!=root ||
+       objc_getClass("BoltChild")!=child || objc_getClass("UnknownClass")) return 0;
+    if(!same_text(class_getName(child),"BoltChild") || !same_text(class_getName(rm),"BoltRoot") ||
+       !same_text(class_getName(base),"NSObject") || !same_text(class_getName(0),"")) return 0;
+    if(class_getSuperclass(child)!=root || class_getSuperclass(root)!=base ||
+       class_getSuperclass(base) || class_getSuperclass(0)) return 0;
+    if(!class_isMetaClass(cm) || !class_isMetaClass(rm) || !class_isMetaClass(bm) ||
+       class_isMetaClass(root) || class_isMetaClass(0) || bm!=(Class)&base_meta ||
+       object_getClass(cm)!=bm || object_getClass(rm)!=bm || object_getClass(bm)!=bm ||
+       class_getSuperclass(cm)!=rm || class_getSuperclass(rm)!=bm || class_getSuperclass(bm)!=base)
+        return 0;
+    return objc_opt_class(child)==child && objc_opt_self(root)==[BoltRoot self] &&
+           !object_getClass(0) && !objc_opt_self(0) && !objc_opt_class(0);
+}
+
 static int inspect(void *a,void *b) {
     BoltRoot *outer=a;
     BoltChild *inner=b;
-    if([outer probe:1]!=11) return 0;
+    Class root=[BoltRoot class],child=[BoltChild class];
+    if([outer probe:1]!=11 || object_getClass(outer)!=root || [outer class]!=root ||
+       ![outer isKindOfClass:[NSObject class]] || [outer isKindOfClass:child]) return 0;
+    if([inner self]!=inner || objc_opt_self(inner)!=inner ||
+       [inner class]!=object_getClass(inner) || objc_opt_class(inner)!=[inner class]) return 0;
     if(!inner) return [inner probe:9]==0 && REPORT("app nil returns zero");
+    if([inner class]!=child || ![inner isKindOfClass:root] || ![inner isKindOfClass:child] ||
+       ![inner isKindOfClass:[NSObject class]] || [inner isKindOfClass:0] ||
+       !REPORT("live instances agree on class self and ancestry")) return 0;
     observed=[inner probe:0];
     if([inner bias:4]!=7 || [inner probe:0]!=observed+4 || [inner bias:-4]!=3) return 0;
     return (observed==5 || observed==7) && REPORT("app changed and restored child ivar");

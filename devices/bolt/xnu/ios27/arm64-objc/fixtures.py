@@ -6,7 +6,11 @@ here=Path(__file__).resolve().parent
 dyn=here.parent/'dynprobe'
 usb=here.parents[1]/'usb-log'
 LIB='/usr/lib/libClasses.dylib'
-IMPORTS=('_objc_msgSend','_run_probe','_OBJC_CLASS_$_BoltRoot','_OBJC_CLASS_$_BoltChild')
+IMPORTS=('_objc_msgSend','_objc_opt_class','_objc_opt_self','_object_getClass',
+         '_class_getSuperclass','_OBJC_METACLASS_$_NSObject','_class_isMetaClass',
+         '_class_getName','_objc_getClass','_run_probe','_OBJC_CLASS_$_BoltRoot',
+         '_OBJC_CLASS_$_BoltChild','_OBJC_CLASS_$_NSObject')
+SELECTORS={b'probe:',b'bias:',b'class',b'self',b'isKindOfClass:'}
 BUILDS={'base':(2,0,0),'changed':(4,0,0),'held':(2,3,0),'early':(2,4,0),'badload':(2,0,1)}
 
 def need(ok,message):
@@ -49,30 +53,35 @@ def inspect(path,tools):
     need(pos==32+size and names==[LIB.encode()] and info is not None,'Library identity')
     need(segments==[(b'__TEXT',0,32768,5),(b'__DATA_CONST',32768,16384,3),
                     (b'__DATA',49152,16384,3),(b'__LINKEDIT',65536,len(data)-65536,1)],'Segments')
-    need(sections[b'__objc_classlist']==(32768,16) and sections[b'__objc_nlclslist']==(32784,16)
-         and sections[b'__mod_init_func']==(32800,8) and sections[b'__objc_data']==(49152,160),
-         'Expected two classes and a single initializer')
+    need(sections[b'__objc_classlist']==(32768,24) and sections[b'__objc_nlclslist']==(32792,24)
+         and sections[b'__mod_init_func']==(32816,8) and sections[b'__objc_data']==(49152,240),
+         'Expected three classes and a single initializer')
     listing=subprocess.check_output(['/usr/bin/dyld_info','-fixups','-objc','-inits','-exports',path],text=True)
     rows=re.findall(r'(0x\w+)\s+rebase\s+(0x\w+)',listing)
     records={int(k,16):int(v,16) for k,v in rows}
     other=subprocess.check_output([tools/'llvm-objdump','--macho','--rebase',path],text=True)
     sites=tuple(int(s,16) for s in re.findall(r'(0x\w+)\s+pointer',other))
-    need(len(rows)==len(records)==47 and sites==tuple(sorted(records)),'LLVM and dyld rebase agreement')
+    need(len(rows)==len(records)==67 and sites==tuple(sorted(records)),'LLVM and dyld rebase agreement')
     for site,target in records.items():
         need(32768<=site<65536 and site%8==0 and 16384<=target<65536 and
              struct.unpack_from('<Q',data,site)[0]==target,'Metadata pointer')
-    root,child=records[32768],records[32776]
-    need((root,child)==(49152,49232)==(records[32784],records[32792]) and
-         records[child+8]==root and records[records[child]+8]==records[root],'Class ancestry')
+    base,root,child=classes=tuple(records[32768+i*8] for i in range(3))
+    need(classes==(49152,49232,49312)==tuple(records[32792+i*8] for i in range(3)),
+         'Class and non-lazy class lists')
+    meta=records[base]
+    need(records[root+8]==base and records[child+8]==root and records[meta+8]==base and
+         records[records[root]+8]==meta and records[records[child]+8]==records[root] and
+         all(records[records[cls]]==meta for cls in classes),'Class and metaclass ancestry')
     start,n=sections[b'__text']
-    need(start==16384 and start+n<=32768 and start<=records[32800]<start+n,'Code bounds')
-    need(re.search(fr'0x{records[32800]:08X}\s+_class_init',listing) and
+    need(start==16384 and start+n<=32768 and start<=records[32816]<start+n,'Code bounds')
+    need(re.search(fr'0x{records[32816]:08X}\s+_class_init',listing) and
          re.search(r'0x[0-9A-Fa-f]+\s+_run_probe',listing),'Constructor and export')
-    for method in ('+[BoltRoot load]','+[BoltChild load]','-[BoltRoot dealloc]',
+    for method in ('+[NSObject load]','+[NSObject class]','-[NSObject class]','+[NSObject self]',
+                   '-[NSObject self]','-[NSObject isKindOfClass:]','-[NSObject dealloc]','+[BoltRoot load]','+[BoltChild load]','-[BoltRoot dealloc]',
                    '-[BoltRoot probe:]','-[BoltChild probe:]','-[BoltRoot bias:]'):
         need(method in listing,method)
-    need(sections[b'__objc_selrefs']==(0xc220,64) and
-         all(off in records for off in range(0xc220,0xc260,8)), 'Library selector table')
+    need(sections[b'__objc_selrefs']==(0xc310,96) and
+         all(off in records for off in range(0xc310,0xc370,8)), 'Library selector table')
     need(set(exports(path))==set(IMPORTS),'Exports')
     return info,sites
 
@@ -85,21 +94,21 @@ def exports(path):
 def inspect_client(path,tools):
     listing=subprocess.check_output(['/usr/bin/dyld_info','-segments','-fixups',path],text=True)
     fixes=re.findall(r'__DATA\s+(\w+)\s+(0x\w+)\s+(bind|rebase)\s+(\S+)',listing)
-    need([row[0] for row in fixes]==['__got','__data']+['__objc_classrefs']*2+['__objc_selrefs']*2
-         and [int(row[1],16) for row in fixes]==list(range(0x100008000,0x100008030,8)),
-         'Six adjacent application fixups')
-    need([row[2:] for row in fixes[:4]]==[('bind','libClasses/'+name) for name in IMPORTS],
-         'Expected two functions and two classes')
+    need([row[0] for row in fixes]==['__got']*9+['__data']+['__objc_classrefs']*3+['__objc_selrefs']*5
+         and [int(row[1],16) for row in fixes]==list(range(0x100008000,0x100008090,8)),
+         'Eighteen adjacent application fixups')
+    need([row[2:] for row in fixes[:len(IMPORTS)]]==[('bind','libClasses/'+name) for name in IMPORTS],
+         'Expected runtime functions, classes and root metaclass')
     data=path.read_bytes()
     names=[]
-    for _,_,kind,target in fixes[4:]:
+    for _,_,kind,target in fixes[len(IMPORTS):]:
         off=int(target,16)-0x100000000
         need(kind=='rebase' and 16384<=off<32768,'Application selector')
         names.append(data[off:data.index(b'\0',off,32768)])
-    need(set(names)=={b'probe:',b'bias:'},'Application selector names')
-    stub=re.search(r'(0x\w+)\s+__stubs\s+12\b',listing)
+    need(set(names)==SELECTORS,'Application selector names')
+    stub=re.search(r'(0x\w+)\s+__stubs\s+96\b',listing)
     code=subprocess.check_output([tools/'llvm-objdump','--macho','-d',path],text=True)
-    need(stub and len(re.findall(r'\bbl\s+'+stub[1]+r'\b',code))==9,'Compiler message sends')
+    need(stub and len(re.findall(r'\bbl\s+'+stub[1].lower()+r'\b',code))==28,'Compiler message sends')
     headers=subprocess.check_output([tools/'llvm-objdump','--macho','--private-headers',path],text=True)
     chain=re.findall(r'cmd LC_DYLD_CHAINED_FIXUPS\s+cmdsize 16\s+dataoff 49152\s+datasize (\d+)',headers)
     need(len(chain)==1,'Chained application imports')
@@ -117,7 +126,7 @@ def build(lab,out):
     classic=[*ld,'-no_fixup_chains']
     flags=['-DBOLT_CLASS_LIBRARY','-DOBJECT_TEST','-DPOOL_TEST']
     cc(dyn/'pools.m','pools.o',*flags,'-fvisibility=hidden','-O0','-fobjc-arc','-fno-objc-exceptions','-fno-exceptions')
-    cc(dyn/'class_runtime.c','runtime.o',*flags,'-fvisibility=hidden')
+    cc(dyn/'class_runtime.c','runtime.o',*flags,'-fvisibility=hidden','-Oz')
     (out/'exports').write_text('\n'.join(IMPORTS)+'\n')
     files=[]
     layouts=[]
@@ -130,16 +139,18 @@ def build(lab,out):
         files.append((len(data),zlib.crc32(data)))
     need(len(set(layouts))==1 and len(set(files))==len(files),'Unexpected library variants')
     info,sites=layouts[0]
-    header=[f'#define CLASS_INFO {info}u','#define CLASS_INIT 32800u','static const ClassFile files[]={']
+    header=[f'#define CLASS_INFO {info}u','#define CLASS_INIT 32816u','static const ClassFile files[]={']
     header.extend(f'    {{{n}u,{crc}u}},' for n,crc in files)
     # The guest discovers the rebase sites from the library. Give it a
     # count and an ordered checksum for comparison with both host tools.
     checksum=2166136261
     for site in sites: checksum=((checksum^site)*16777619)&0xffffffff
-    header+=['};','#define CLASS_SELREFS 0xc220u','#define CLASS_SELECTORS 8u',
+    header+=['};','#define CLASS_SELREFS 0xc310u','#define CLASS_SELECTORS 12u',
              f'#define CLASS_POINTERS {len(sites)}u',f'#define CLASS_SITE_HASH {checksum}u']
+    header += [f'#define APP_BINDS {len(IMPORTS)}u',f'#define APP_SELECTORS {len(SELECTORS)}u',
+               '#define APP_NAMES { '+', '.join(f'"{name}"' for name in IMPORTS)+' }']
     (out/'class_layout.h').write_text('\n'.join(header)+'\n')
-    cc(here/'client.m','client.o','-DOBJECT_TEST','-DPOOL_TEST')
+    cc(here/'client.m','client.o',*flags)
     call(*ld,'-fixup_chains','-no_data_const','-o','classes','client.o','base.dylib')
     inspect_client(out/'classes',tools)
     cc(usb/'multi/linker.c','linker.o','-DBOLT_CLASS_LIBRARY','-I',here,'-I',out)

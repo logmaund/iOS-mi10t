@@ -34,6 +34,8 @@ static int relocate_classes(byte *base,const Info *info) {
         unsigned times,skip=0;
         if((op&0xf0)==0x50) { // DO_REBASE_IMM_TIMES
             times=imm;
+        } else if(op==0x60) { // DO_REBASE_ULEB_TIMES
+            times=operand(&p,end);
         } else if(op==0x70 || op==0x80) {
             // DO_REBASE_ADD_ADDR_ULEB or DO_REBASE_ULEB_TIMES_SKIPPING_ULEB
             times=op==0x70 ? 1 : operand(&p,end);

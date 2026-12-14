@@ -17,7 +17,9 @@ def compare_names(lab,library):
     common=defined & wanted
     need(len(wanted)==23 and report['startup']['classes']==70,'Revisit iOS startup inventory')
     need(common=={'_class_createInstance','_objc_retain','_objc_release',
-                  '_objc_msgSendSuper2','__objc_empty_cache'},'Check changed project symbol inventory')
+                  '_objc_msgSendSuper2','__objc_empty_cache','_object_getClass',
+                  '_OBJC_CLASS_$_NSObject','_OBJC_METACLASS_$_NSObject',
+                  '_objc_opt_self','_objc_opt_class'},'Check changed project symbol inventory')
     print('Local symbol names shared with the inventory:',', '.join(sorted(common)))
     print('Names absent from this fixture:',', '.join(sorted(wanted-defined)))
 
@@ -35,7 +37,7 @@ def check_rebases(lab,out):
             actual=subprocess.check_output([tool,path],text=True)
             need(tuple(map(int,actual.splitlines()))==sites,'Guest and host disagree on rebase locations')
         need(len(layouts)==1,'Class layouts')
-        print('PASS guest decoder agrees on all 47 sites in five libraries, 10 invalid streams rejected')
+        print('PASS guest decoder agrees on all 67 sites in five libraries, 10 invalid streams rejected')
 
 
 def check_messages(lab,out):
@@ -58,11 +60,11 @@ def check_messages(lab,out):
                 expected+=matches
             actual=subprocess.check_output([tool,app,path,str(length)],text=True)
             need(list(map(int,actual.splitlines()))==expected,'App and library disagree on binding')
-    print('PASS four imports and two shared selectors in five libraries, 40 invalid bindings rejected')
+    print('PASS 13 imports and five shared selectors in five libraries, 50 invalid bindings rejected')
 
 
 def controls(lab):
-    work=lab/'storage-lab/pac-kernel/messages-arm64'
+    work=lab/'storage-lab/pac-kernel/introspection-arm64'
     out=work/'build'
     archive=lab/'known-good/usb-log-test11/payload'
     lines=(work/'summary.log').read_text().splitlines()
@@ -94,7 +96,8 @@ def controls(lab):
                      (f'exited with {status}\nARCH finished','exited with 0\nARCH finished')]
             changes.extend((row,'') for row in text.splitlines() if row.startswith(('ARCH ','DYN ','fork: ')))
             if label!='missing':
-                changes.append(('DYN Root +load','DYN Root +load\nDYN Root +load'))
+                changes.extend([('DYN Root +load','DYN Root +load\nDYN Root +load'),
+                                ('DYN NSObject +load\nDYN Root +load','DYN Root +load\nDYN NSObject +load')])
             if label not in ('badload','missing'):
                 changes.extend([('DYN Root +load\nDYN Child +load','DYN Child +load\nDYN Root +load'),
                                 ('DYN Child +load\nDYN main entered','DYN main entered\nDYN Child +load'),
