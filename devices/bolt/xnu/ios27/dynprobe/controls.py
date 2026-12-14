@@ -23,6 +23,12 @@ def controls(lab,suite):
                                   ('AlphaEdge',ALPHA,BETA),('BetaEdge',BETA,ALPHA),
                                   ('BadBeta',BETA,None)]:
             inspect(out/('lib'+name+'.dylib'),identity,dep,SYSTEM)
+    if suite=='objc':
+        from fixture import SYSTEM
+        from class_probe import inspect, BUILDS, check_inventory
+        check_inventory(lab)
+        layouts=[inspect(out/('Obj'+name+'.dylib'),lab/'bin',SYSTEM) for name,_,_ in BUILDS]
+        need(layouts.count(layouts[0])==len(layouts),'Changed class layout')
     rejected=0
     for label,(libraries,status,steps) in cases.items():
         package=work/(prefix+label)
@@ -61,6 +67,12 @@ def controls(lab,suite):
                     changes.append(('\n'.join(ordered),'\n'.join(reversed(ordered))))
                     changes.append((alpha,'DYN Alpha second\nDYN Alpha first'))
                     changes.append((f'exited with {status}','exited with 58' if status==57 else 'exited with 57'))
+            if suite=='objc':
+                changes.append(('ARCH finished','DYN Child +load\nARCH finished'))
+                if status<100:
+                    changes.extend([('DYN Root +load\nDYN Child +load','DYN Child +load\nDYN Root +load'),
+                                    ('DYN Child +load','DYN Child +load\nDYN Child +load'),
+                                    (f'exited with {status}','exited with 59' if status==57 else 'exited with 57')])
             for old,new in changes:
                 need(old in text,('Missing control source',label,cpu,old))
                 try:
@@ -75,7 +87,7 @@ def controls(lab,suite):
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     modes=parser.add_mutually_exclusive_group()
-    for mode in ('relay','startup'):
+    for mode in ('relay','startup','objc'):
         modes.add_argument('--'+mode,action='store_const',dest='suite',const=mode)
     parser.add_argument('lab',type=Path)
     args=parser.parse_args()

@@ -79,8 +79,8 @@ def plan(tools,out,profiles,dependency,roots):
     (out/'plan.h').write_text(header)
 
 
-def build(lab,out,*,via_relay=False,initializers=False):
-    need(not (via_relay and initializers),"Separate test suites")
+def build(lab,out,*,via_relay=False,initializers=False,classes=False):
+    need(sum((via_relay,initializers,classes))<=1,"Separate test suites")
     out.mkdir(parents=True,exist_ok=True)
     tools=lab/'bin'
     def call(*args):
@@ -104,6 +104,11 @@ def build(lab,out,*,via_relay=False,initializers=False):
         f'slots->slot{i}={sources[p[:2]]};\n' for i,p in enumerate(profiles)))
     target,dependency,flags=['libProbe2.dylib'],PROBE,[]
     roots=[]
+    if classes:
+        import class_probe
+        flags=['-DCLASS_TEST']
+        roots=[class_probe.LIB]
+        target+=class_probe.link(lab,out,here,cc,ld,call,SYSTEM)
     if initializers:
         import startup
         flags=['-DSTARTUP_TEST']

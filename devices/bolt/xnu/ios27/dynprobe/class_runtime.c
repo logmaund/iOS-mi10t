@@ -1,0 +1,112 @@
+// Two-class, single-threaded experiment. Compiled into the project dylib.
+// Only the two int(int) class selectors and void +load are supported.
+#include "init.h"
+#include <ptrauth.h>
+
+typedef struct ClassRecord ClassRecord;
+typedef struct { int32_t name,types,imp; } RelativeMethod;
+typedef struct { uint32_t flags,count; RelativeMethod entries[]; } Methods;
+typedef struct {
+    uint64_t prefix[3];
+    const char *name;
+    const Methods * __ptrauth(2,1,0xc310) methods;
+} ReadOnly;
+struct ClassRecord {
+    ClassRecord * __ptrauth(2,1,0x6ae1) isa;
+    ClassRecord * __ptrauth(2,1,0xb5ab) parent;
+    uint64_t unused[2];
+    const ReadOnly * __ptrauth(2,1,0x61f8) ro;
+};
+typedef struct { ClassRecord *receiver,*current; } Super;
+typedef int (*Message)(ClassRecord *,const char *,int);
+typedef void (*Load)(ClassRecord *,const char *);
+unsigned long _objc_empty_cache[2];
+static ClassRecord *root,*child;
+static unsigned sequence,sends,super_calls,inherited;
+extern int exercise_classes(void);
+
+static void note(const char *s,unsigned length) {
+    long fd=syscall6(SYS_open,(long)"/dev/console",2|0x20000,0,0,0,0);
+    if(fd<0) return;
+    syscall6(SYS_write,fd,(long)s,length,0,0,0);
+    syscall6(SYS_close,fd,0,0,0,0,0);
+}
+#define STEP(s) note("DYN " s "\n",sizeof("DYN " s))
+void note_load(unsigned step) {
+    sequence=sequence*10+step;
+    if(step==1) STEP("Root +load");
+    else if(step==2) STEP("Child +load");
+    else STEP("Child invalid state");
+}
+
+static int class_same(const char *a,const char *b) {
+    while(*a && *a==*b) { ++a; ++b; }
+    return *a==*b;
+}
+static const void *relative(const int32_t *field) {
+    return (const char *)field+*field;
+}
+static const char *selector(const RelativeMethod *m) {
+    return *(const char *const *)relative(&m->name);
+}
+static const RelativeMethod *lookup(ClassRecord *meta,const char *cmd) {
+    const Methods *methods=meta->ro->methods;
+    if(!methods || methods->flags!=0x8000000c || methods->count>3) return 0;
+    for(unsigned i=0;i<methods->count;i++) {
+        const RelativeMethod *m=methods->entries+i;
+        if(class_same(selector(m),cmd)) return m;
+    }
+    return 0;
+}
+static int invoke(const RelativeMethod *m,ClassRecord *receiver,const char *cmd,int arg) {
+    if(!m || selector(m)!=cmd || !(class_same(cmd,"probe:") || class_same(cmd,"bias:"))) return -100;
+    Message fn=(Message)ptrauth_sign_unauthenticated(relative(&m->imp),ptrauth_key_function_pointer,0);
+    return fn(receiver,cmd,arg);
+}
+
+// These symbols satisfy the ordinary sends emitted by Clang for classes.m.
+// They are private to this one fixture and do not implement a variadic ABI.
+int objc_msgSend(ClassRecord *receiver,const char *cmd,int arg) {
+    if(receiver!=root && receiver!=child) return -100;
+    ++sends;
+    const RelativeMethod *m=lookup(receiver->isa,cmd);
+    if(!m && receiver==child) {
+        ++inherited;
+        m=lookup(receiver->isa->parent,cmd);
+    }
+    return invoke(m,receiver,cmd,arg);
+}
+int objc_msgSendSuper2(const Super *s,const char *cmd,int arg) {
+    if(s->receiver!=child || s->current!=child->isa) return -100;
+    ++super_calls;
+    return invoke(lookup(s->current->parent,cmd),s->receiver,cmd,arg);
+}
+
+static unsigned loaded;
+static int load_once(ClassRecord *cls) {
+    unsigned bit=cls==root ? 1 : 2;
+    if(loaded&bit) return 1;
+    if(cls==child && !load_once(cls->parent)) return 0;
+    const RelativeMethod *m=lookup(cls->isa,"load");
+    if(!m) return 0;
+    Load fn=(Load)ptrauth_sign_unauthenticated(relative(&m->imp),ptrauth_key_function_pointer,0);
+    fn(cls,selector(m));
+    loaded|=bit;
+    return 1;
+}
+
+int run_probe(ClassRecord *const *classes,ClassRecord *const *nonlazy) {
+    root=classes[0];
+    child=classes[1];
+    if(root!=nonlazy[0] || child!=nonlazy[1] || root->parent || child->parent!=root ||
+       child->isa->parent!=root->isa || !class_same(root->ro->name,"BoltRoot") ||
+       !class_same(child->ro->name,"BoltChild")) return 132;
+    STEP("two classes registered");
+    // Ask for the child first, then revisit both. Each must run exactly once.
+    if(!load_once(nonlazy[1]) || !load_once(nonlazy[0]) || !load_once(nonlazy[1]) ||
+       sequence!=12 || loaded!=3) return 133;
+    int result=exercise_classes();
+    if(sends!=3 || super_calls!=1 || inherited!=1 || (result!=5 && result!=7)) return 134;
+    STEP("override super and inheritance");
+    return result;
+}

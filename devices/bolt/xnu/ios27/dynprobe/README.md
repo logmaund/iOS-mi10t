@@ -56,6 +56,26 @@ The startup suite runs four project-owned C constructors in two additional ARM64
 
 The project loader uses a fixed build plan, handles one peer per library and exports no system services to the fixtures. The state values and app handoff are specific to this test. The experiment leaves real dyld startup order, shared-cache execution, Objective-C registration and hardware compatibility open.
 
+## Objective-C class startup and message dispatch
+
+The [read-only inventory](../userspace/README.md) found 23 launchd imports supplied by libobjc.A and libobjcMsgSend across 134 binding sites, including 86 authenticated sites. Its dependency walk also counted 70 non-lazy class list entries. The imports include objc_msgSendSuper2, class_createInstance, objc_retain and objc_release. These counts describe the iOS files. The test below runs only project-owned code.
+
+[classes.m](classes.m) defines BoltRoot and BoltChild without Foundation. Clang emitted three class message sends and one super send. [The project runtime](class_runtime.c) handles just these two classes, their class-level +load methods and the two integer selectors. The test requests the child first and revisits both classes. It checks that each +load runs once in [superclass-first order](https://github.com/apple-oss-distributions/objc4/blob/main/runtime/objc-loadmethod.mm). It then calls a root method, an override that calls super and an inherited method. The counters require three ordinary sends, one super send and one inherited lookup.
+
+[The host checker](class_probe.py) compares the five method implementations with dyld_info, checks their type encodings, class and metaclass links and verifies the generated message calls in the disassembly. The three project library variants share the same layout. [The guest loader](class_loader.h) checks the fixture against this fixed plan and prepares 18 plain and 13 authenticated data references. The code page is never writable. The three metadata pages become read-only before class registration. The separate data page stays writable for class references and test state.
+
+| Class library on the RAM disk | QEMU max | Cortex-A710 | Observation |
+| --- | ---: | ---: | --- |
+| Original | 57 | 57 | Both classes loaded once and the override returned 5 |
+| Different override | 59 | 59 | Same app and interpreter, override returned 7 |
+| Wrong child state | 133 | 133 | Stopped after +load, before the three sends |
+| Absent | 130 | 130 | Stopped before class registration |
+| Unrelated project library | 131 | 131 | Stopped before class registration |
+
+All ten guests returned to the shell. The checker verified five packages and rejected 168 altered reports. A clean rebuild reproduced the executable, interpreter and libraries byte for byte. Logs and the build summary are in storage-lab/pac-kernel/objc/full in the private lab.
+
+The runtime is specific to these two compiled classes and method signatures. It does not provide general Objective-C compatibility, instance allocation, reference counting, Foundation, or execution of iOS programs. The Razer remains on Test 10.
+
 ## Reproduce on the development Mac
 
 Use the [ARM64e kernel build and matrix reference](../pac-kernel/README.md), the existing [iOS inspection inputs](../userspace/README.md), and the local Apple and LLVM toolchains. From this directory run the commands below. The test starts the pair of QEMU models concurrently per case. The existing guest root builder emits Mac SDK warnings while cross-compiling.
@@ -70,6 +90,8 @@ py="$lab/.venv/bin/python"
 "$py" -B controls.py --relay "$lab"
 "$py" -Bu test.py --startup "$lab"
 "$py" -B controls.py --startup "$lab"
+"$py" -Bu test.py --objc "$lab"
+"$py" -B controls.py --objc "$lab"
 ```
 
 The private output directory is storage-lab/pac-kernel/dynprobe/full. It contains summary.log, eight serial logs, the generated layout and the fixture images. [controls.py](controls.py) checks the files in each of the four packaged disks, verifies each original report and rejects 84 altered reports. Rebuilding the prior static test with the shared RAM disk helper reproduced its original SHA-256.

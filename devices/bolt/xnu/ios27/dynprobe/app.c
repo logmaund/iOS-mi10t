@@ -11,7 +11,7 @@ static volatile Table table __attribute__((section("__DATA,__bolt")))={
 #undef SLOT
 };
 
-#ifdef STARTUP_TEST
+#if defined(STARTUP_TEST) || defined(CLASS_TEST)
 static volatile unsigned receipt __attribute__((section("__DATA,__receipt")))=0;
 #endif
 
@@ -33,6 +33,10 @@ int main(void) {
 #ifdef STARTUP_TEST
     if(receipt==1234) return result+1;
     if(receipt!=3412) return 93;
+#endif
+#ifdef CLASS_TEST
+    if(receipt==7) return result+2;
+    if(receipt!=5) return 94;
 #endif
     return result;
 }

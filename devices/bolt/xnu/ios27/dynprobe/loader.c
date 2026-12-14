@@ -36,6 +36,10 @@ static int matches(const Byte *p,const Byte *end,const char *s) {
     return 0;
 }
 
+#ifdef CLASS_TEST
+#include "class_loader.h"
+#endif
+
 #ifdef STARTUP_TEST
 #include "startup.h"
 #endif
@@ -119,6 +123,10 @@ static int run_test(Byte *app) {
     const int *imported_data=(Data)(lib+bias);
     const int *local_data=(Data)(app+LOCAL_BIAS_OFFSET);
 #include "assign.inc"
+#ifdef CLASS_TEST
+    int class_error=exercise_objc(app);
+    if(class_error) return class_error;
+#endif
 #ifdef STARTUP_TEST
     int startup_error=initialize(app);
     if(startup_error) return startup_error;
