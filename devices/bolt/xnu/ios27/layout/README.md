@@ -1,5 +1,7 @@
 # Runtime layout and project dynamic linkers
 
+See the [SpringBoard startup goal and first calls](springboard.md) for the next paired milestone.
+
 On December 14, 2026 both QEMU profiles launched project programs while holding the original iOS 27.0.1 build 24A446 shared cache at its relative virtual addresses. The cache supplied read-only metadata. The original modes use project code. The [libkernel startup mode](libkernel/README.md) adds Apple initialization code built from the local XNU sources.
 
 | Profile | ARM64 Objective-C client | ARM64e constructor client | Expected return |
