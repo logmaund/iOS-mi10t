@@ -2,6 +2,54 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Container migration and persistent image cleanup
+
+The paired `--sb-migration` test extends the restore workload through word 800 of iOS 27.0.1 build 24A446’s `_SBSystemAppMain`. This is a prefix of 801 words with conditional branches. A matching boot skips all cleanup. Each of the other three cases runs the inherited image cleanup method. Only the older build takes the two-container migration branch.
+
+| Guest scenario | Legacy directory sweep | Persistent cache |
+| --- | --- | --- |
+| No restore identifier or prior build | Skip | Create singleton, clear |
+| Same identifier and build | Skip | Keep memory and disk contents |
+| Changed identifier, prior build `13Z99` | Sweep current and system containers | Reuse singleton, clear |
+| Malformed identifier, prior build `24A446b` | Skip | Reuse singleton, clear |
+
+### Code and filesystem boundaries
+
+* [The relocation model](migration_model.py) checks 13 original source ranges, selector targets, class names, inheritance, object sizes and block layouts. The guest verifies the bytes of each pinned range from the read-only shared cache. The two build modes use the same control flow with pointer authentication instructions retained on ARM64e. Debug logging is disabled and unsupported exception paths trap.
+* The original `BSPathProviderFactory` methods select the current and system providers. The relocated `cachesPath` implementations use a Foundation search and an appended `Caches` component respectively. [Guest adapters](libkernel/libs/migration_lab.h) supply the system Library URL, URL operations and directory attributes. The system fixture is nested below the disposable current cache mount, so the top-level enumeration must respect the skip-descendants option.
+* The original migration loop visits 18 current entries in two batches and three system entries in one batch. The file adapter uses XNU directory reads and directory-only opens. In each container, only the directory `old.sharedimagecache` and its marker may be removed. The regular file `file.sharedimagecache` and the directory `old.SharedImageCache` must survive with their contents intact. The test checks both target directories remain intact outside the older-build case.
+* `+[SBFMappedImageCache systemAppPersistenteCache]` runs the once path. The inherited `initWithUniqueIdentifier:` asks the factory for a current provider and the options method stores it. The project supplies the final options-based initializer, two seeded memory stores and a synthetic `Persistent` directory. The getter is reused across the four scenarios within one client.
+* The inherited `-[BSUIMappedImageCache removeAllImagesWithCompletion:]` builds a stack block with a nil completion. The adapter copies the invoke pointer and retains the cache for deferred delivery through the guest main lane. The test verifies the old file still exists before draining the queue. The original callback sends both memory clears and the directory remove and create messages. The file manager bridge limits deletion to the known fixtures. XNU must report an empty directory after recreation and a fresh file must round-trip there.
+* This tests the targeted startup sequence. It does not implement a general container service, arbitrary directory deletion, full mapped image storage or the production cache queue. `next-messages.json` marks the next user and wallpaper checks at word 801 onward as unexecuted. Saving the new build and restore identifier and displaying the UI remain pending.
+
+### Running the migration test
+
+Use the same [private inputs](../../../../paired-qemu.md) as the restore workload. From the fork root run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-migration
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-migration
+```
+
+The paired runner also includes this workload in `--startup`. Its manifests and logs are local under `storage-lab/pac-kernel/apple-sb-migration`.
+
+### Paired migration results
+
+Each row includes two builds with three client launches per boot and four startup scenarios per launch. The kernel and RAM disk were identical within each pair.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across 16 boots, 48 clients ran 192 cases, removed 96 legacy directories, cleared 288 memory stores and recreated the persistent directory 144 times. All 48 matching cases kept the seeded contents. The interpreter binaries, RAM disks, catalogs and guest runtime records matched across builds. Host controls rejected 13 modified migration ranges, 6,428 mutated words across the startup sequence and 3,516 altered transcripts per build.
+
+The interpreter string tables reached 32,808 bytes on ARM64 and 33,152 on ARM64e. The guest framework audit now keeps at most 64 KiB of strings and 2,048 names, with a separate bound on the symbol records.
+
 ## File manager and restore cache cleanup
 
 The paired `--sb-restore` workload continues past the identifier comparison. A matching identifier and build skip the sweep at word 280. The other cases run word 281 through the build threshold decision at word 430 of `_SBSystemAppMain`. The checkpoint observes each branch before continuing to the test's own cleanup.

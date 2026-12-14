@@ -192,4 +192,7 @@ def plan(lab,report,arch):
     if 'restore' in report:
         from restore_model import extend
         extend(lab,report,arch,parts)
+    if 'migration' in report:
+        from migration_model import extend
+        extend(lab,report,arch,parts)
     return parts

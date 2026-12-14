@@ -50,8 +50,10 @@ static int fw_table(const U *h,W end,int local,FrameworkTable *t,struct library 
 
 // Read this project's interpreter on the guest root, separate from /mnt.
 // Keep the strings alive while later image checks reuse the fixup workspace.
-static U fw_strings[32768];
-static const char *fw_names[1024];
+// The two migration interpreters have more than 32 KiB of symbol strings.
+// Keep explicit bounds for both tables and the shared nlist scratch space.
+static U fw_strings[65536];
+static const char *fw_names[2048];
 static W fw_count;
 static int fw_local(void) {
     FrameworkTable t;

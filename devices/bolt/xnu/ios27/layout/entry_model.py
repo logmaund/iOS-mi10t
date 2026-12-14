@@ -105,6 +105,8 @@ LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 SHARED_REFS={
     'path_text':[(1,'ldr x19',0xf9400013),(28,'ldr x0',0xf9400000)],
     'search_flags':[(1,'ldrb w8',0x39400008)],
+    'factories':[(i,'ldr x0',0xf9400000) for i in (1,6)],
+    'flags8':[(1,'ldr d8',0xfd400008)],
     'restore_locals':[(i,'ldr x0',0xf9400000) for i in (1,105,257)],
     'locals':[(i,'ldr x0',0xf9400000) for i in (1,105)],
     'builds':[(i,'ldr x0',0xf9400000) for i in (1,17)],
@@ -199,6 +201,17 @@ def assembly(values,parts=None):
                            ('list_drop',23),('list_drop',19)]:
                 sym=f'_lab_{fn}{reg}'
                 extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb _lab_{fn}\n'
+        if '_lab_image_get' in parts:
+            # The provider loop uses sp+200 for the current batch size.
+            extra=extra.replace('stp w21, w20, [sp, #200]', 'stp w21, w20, [sp, #40]')
+            extra+='.globl _lab_image_drop19\n_lab_image_drop19:\nmov x0, x19\nb _lab_image_drop\n'
+            extra+='.globl _lab_hold_nil19\n_lab_hold_nil19:\nmov x0, x19\nb _lab_hold_nil\n'
+            extra+='.globl _lab_pdrop24\n_lab_pdrop24:\nmov x0, x24\nb _lab_pdrop\n'
+            for fn,regs in [('mig_drop',(8,19,21,22,24,25,28)),('mig_hold',(8,20,22,25)),
+                            ('name_drop',(19,)),('options_drop',(21,))]:
+                for reg in regs:
+                    sym=f'_lab_{fn}{reg}'
+                    extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb _lab_{fn}\n'
         extra+='.globl _lab_release_x1\n_lab_release_x1:\nmov x0, x1\nb _objc_release\n'
     landing=''
     if parts and '_lab_setup_entry' in parts:
@@ -207,6 +220,9 @@ def assembly(values,parts=None):
         if '_lab_build_init' in parts:
             landing=landing.replace('mov w6, w20','ldr w6, [sp, #204]')
             checkpoint='ldr w4, [sp, #200]\nmov x7, sp\n'
+            if '_lab_image_get' in parts:
+                landing=landing.replace('[sp, #204]','[sp, #44]')
+                checkpoint=checkpoint.replace('[sp, #200]','[sp, #40]')
             if '_lab_file_init' in parts and '_lab_default_manager' not in parts:
                 checkpoint='str x21, [sp, #64]\n'+checkpoint
     elif parts and '_lab_is_multi' in parts:
@@ -316,7 +332,7 @@ def verify_binary(lab,binary,values,parts=None):
                     if load in SHARED_REFS:
                         for delta,_,base in SHARED_REFS[load]:
                             op=actual[i+delta]
-                            scale=8 if base&~31==0xf9400000 else 1
+                            scale=8 if base&~31 in (0xf9400000,0xfd400000) else 1
                             need(op&~(4095<<10)==base|reg<<5 and
                                  page(pc,word)+(op>>10&4095)*scale==symbols[sym],'Shared data reference')
                         continue
@@ -351,6 +367,10 @@ def verify_binary(lab,binary,values,parts=None):
             raise AssertionError((name,i,'Altered instruction accepted'))
     if parts:
         for label,spec in parts.items(): check(label,*spec)
+        if '_lab_image_get' in parts:
+            for label,value in [('cache_component','Caches'),('cache_extension','sharedimagecache'),
+                                ('persistent_name','Persistent')]:
+                need(section('_lab_'+label,len(value)+1)==value.encode()+b'\0','Migration literal '+value)
         if '_lab_language_invoke' in parts:
             from language_model import NAME
             need(section('_lab_lang_name',len(NAME)+1)==NAME.encode()+b'\0','Language notification literal')
@@ -362,7 +382,7 @@ def verify_binary(lab,binary,values,parts=None):
         if '_lab_is_multi' in parts:
             if '_lab_setup_entry' in parts:
                 x,y,z=struct.unpack('<3I',section('_lab_sb_stop',12))
-                need(x&0x9f00001f==0x90000008 and y&0xffc003ff==0xb9400105 and z==(0xb940cfe6 if '_lab_build_init' in parts else 0x2a1403e6) and
+                need(x&0x9f00001f==0x90000008 and y&0xffc003ff==0xb9400105 and z==(0xb9402fe6 if '_lab_image_get' in parts else 0xb940cfe6 if '_lab_build_init' in parts else 0x2a1403e6) and
                      page(symbols['_lab_sb_stop'],x)+4*(y>>10&4095)==symbols['_lab_submitted'] and
                      symbols['_lab_io_resume']==symbols['_lab_sb_prefix']+125*4,'I/O landing')
                 from io_model import FORMAT
@@ -518,5 +538,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'restore' in report:
         from restore_model import continuation
+        continuation(cache,entry,result)
+    if 'migration' in report:
+        from migration_model import continuation
         continuation(cache,entry,result)
     return result

@@ -64,6 +64,12 @@ static const char *library(void) {
 Item *lab_search_user(unsigned directory,unsigned mask,unsigned expand) {
 #ifdef LAB_RESTORE
     if(directory==13) {
+#ifdef LAB_MIGRATION
+        if(root.refs) {
+            if(mask!=1 || expand!=1 || search.refs || pass!=2 || root.refs!=1) record_error(__LINE__);
+            return &search;
+        }
+#endif
         if(mask!=1 || expand!=1 || search.refs || root.refs) record_error(__LINE__);
         strlcpy(root.value,library(),capacity);
         strlcat(root.value,"/Caches",capacity);

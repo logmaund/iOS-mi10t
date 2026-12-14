@@ -14,6 +14,15 @@ void lab_lang_enqueue(dispatch_queue_t queue,void *block) {
     CHECK(!main_running && !lab_lang_pending());
     dispatch_async(queue,^{ lab_language_invoke(block); });
 }
+#ifdef LAB_MIGRATION
+// Serialize the image task on the test main lane after its caller returns.
+// The callback context is owned by the image adapter, never the caller's stack.
+extern void lab_image_task(void);
+void lab_schedule_image(void *queue) {
+    CHECK(queue==&main_lane && pthread_self()==initial && !main_running && !lab_lang_pending());
+    dispatch_async(&main_lane,^{ CHECK(queue==&main_lane); lab_image_task(); });
+}
+#endif
 void lab_lang_pump(void) {
     lock();
     CHECK(main_lane.items_head && main_lane.items_head==main_lane.items_tail);

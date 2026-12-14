@@ -117,6 +117,10 @@ int lab_pool_checkpoint(void *pool,uintptr_t guard,int argc,const char **argv
     extern int lab_sql_result(unsigned);
     REQUIRE(lab_sql_result(stops));
 #ifdef LAB_LANGUAGE
+#ifdef LAB_MIGRATION
+    extern int lab_drain_images(unsigned);
+    REQUIRE(lab_drain_images(stops));
+#endif
     REQUIRE(lab_language_result(stops));
 #ifdef LAB_VERSION
     REQUIRE(lab_version_result(stops,frame));
@@ -240,7 +244,9 @@ int lab_entry_test(void) {
 }
 void lab_entry_report(void) {
 #ifdef LAB_DEFAULTS
-#ifdef LAB_RESTORE
+#ifdef LAB_MIGRATION
+    say("LIBKERNEL SB defaults 801 instructions, ");
+#elif defined(LAB_RESTORE)
     say("LIBKERNEL SB defaults 431 instructions, ");
 #elif defined(LAB_PATHS)
     say("LIBKERNEL SB defaults 281 instructions, ");

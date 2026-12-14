@@ -61,6 +61,11 @@ const char lab_prefix2[]="com.apple.SpringBoard.notificationCenterLinen";
 const char lab_prefix3[]="com.apple.SpringBoard.folderSwitcherLinen";
 const char lab_prefix4[]="com.apple.springboard.newsstand";
 enum { total=18, prefix_count=5 };
+#ifdef LAB_MIGRATION
+enum { entries=total+5 };
+#else
+enum { entries=total };
+#endif
 static const char targets[prefix_count][64]={
     "com.apple.springboard-imagecache","SpringBoardIconCache.data",
     "com.apple.SpringBoard.notificationCenterLinen-x","com.apple.SpringBoard.folderSwitcherLinen",
@@ -73,7 +78,7 @@ static const char keep[total-prefix_count][64]={
 typedef struct {
     unsigned refs,count;
     uintptr_t mutations;
-    const char *items[total];
+    const char *items[entries];
 } List;
 typedef struct {
     uintptr_t index;
@@ -82,7 +87,7 @@ typedef struct {
     uintptr_t extra[5];
 } State;
 static List prefixes,listing;
-static char names[total][64];
+static char names[entries][64];
 static Item candidate;
 static unsigned removed;
 List *lab_array_alloc(void *cls) {
@@ -152,7 +157,13 @@ static int target_number(const char *full) {
         if(join_cache(exact,root.value,targets[i]) && !strcmp(exact,full)) return (int)i;
     return -1;
 }
+#ifdef LAB_MIGRATION
+static unsigned remove_persistent(void *,Item *,void *);
+#endif
 unsigned lab_unlink_cache(void *obj,uintptr_t cmd,Item *item,void *err) {
+#ifdef LAB_MIGRATION
+    if(item!=&candidate) return remove_persistent(obj,item,err);
+#endif
     int i=target_number(candidate.value);
     if(obj!=&bridge || item!=&candidate || item->refs!=1 || err || i<0 || pass==1 ||
        (removed&(1u<<i)) || syscall6(10,(long)item->value,0,0,0,0,0)) {
@@ -164,13 +175,13 @@ unsigned lab_unlink_cache(void *obj,uintptr_t cmd,Item *item,void *err) {
     return 1;
 }
 // XNU getdirentries64 lays out d_reclen, d_namlen and d_name at 16, 18 and 21.
-static int enumerate_files(const char *dir) {
+static int enumerate_files(const char *dir,List *result,char storage[][64]) {
     unsigned char buffer[4096];
     int64_t base=0;
     long fd=syscall6(SYS_open,(long)dir,0x100000,0,0,0,0);
     if(fd<0) return 0;
-    listing.count=0;
-    listing.mutations++;
+    result->count=0;
+    result->mutations++;
     for(;;) {
         long n=syscall6(344,fd,(long)buffer,sizeof(buffer),(long)&base,0,0);
         if(n==-4) continue;
@@ -185,11 +196,11 @@ static int enumerate_files(const char *dir) {
             const char *name=(const char *)buffer+off+21;
             if(strnlen(name,length+1)!=length || strchr(name,'/')) goto bad;
             if(strcmp(name,".") && strcmp(name,"..")) {
-                unsigned i=listing.count;
-                if(i==total) goto bad;
-                memcpy(names[i],name,length+1);
-                listing.items[i]=names[i];
-                listing.count++;
+                unsigned i=result->count;
+                if(i==entries) goto bad;
+                memcpy(storage[i],name,length+1);
+                result->items[i]=storage[i];
+                result->count++;
             }
             off+=record;
         }
@@ -201,7 +212,7 @@ bad:
 }
 List *lab_directory(void *obj,uintptr_t cmd,Item *dir,void *err) {
     if(obj!=&bridge || dir!=&root || !dir->refs || err || listing.refs ||
-       !cache_root(dir->value) || !enumerate_files(dir->value) || listing.count!=total) {
+       !cache_root(dir->value) || !enumerate_files(dir->value,&listing,names) || listing.count!=entries) {
         record_error(__LINE__);
         return NULL;
     }
@@ -216,7 +227,13 @@ void lab_legacy(void) {
     if(pass!=2) record_error(__LINE__);
     legacy++;
 }
+#ifdef LAB_MIGRATION
+#include "migration_lab.h"
+#endif
 int lab_sweep_setup(void) {
+#ifdef LAB_MIGRATION
+    migration_setup();
+#endif
     lab_fm_class=&fm_type;
     lab_array_class=&array_type;
     return 1;
@@ -247,6 +264,9 @@ static int begin_cache(void) {
     CHECK(!result);
     for(unsigned i=0;i<prefix_count;i++) CHECK(seed(targets[i]));
     for(unsigned i=0;i<total-prefix_count;i++) CHECK(seed(keep[i]));
+#ifdef LAB_MIGRATION
+    CHECK(seed_containers(mounted));
+#endif
     return 1;
 }
 static int inspect_cache(const char *name,int gone) {
@@ -267,7 +287,7 @@ int lab_sweep_result(unsigned i,void **frame) {
     unsigned ran=i+1-(i>=1);
     CHECK(i==pass && !errors && created==1 && lab_fm==&instance && instance.bridge==&bridge);
     CHECK(requests==ran && scans==ran && logs==ran && batches==2*ran);
-    CHECK(prefix_checks==total*prefix_count*ran && removals==prefix_count*ran);
+    CHECK(prefix_checks==entries*prefix_count*ran && removals==prefix_count*ran);
     CHECK(legacy==(i>=2) && modern+legacy==ran && !listing.refs && !candidate.refs);
     if(i==1) {
         CHECK(unchanged==1 && !removed && manager_refs==1 && !prefixes.refs);
@@ -286,6 +306,9 @@ int lab_sweep_result(unsigned i,void **frame) {
     }
     for(unsigned j=0;j<prefix_count;j++) CHECK(inspect_cache(targets[j],i!=1));
     for(unsigned j=0;j<total-prefix_count;j++) CHECK(inspect_cache(keep[j],0));
+#ifdef LAB_MIGRATION
+    CHECK(migration_result(i,ran));
+#endif
     CHECK(cache_root(mounted) && !syscall6(159,(long)mounted,0,0,0,0,0));
     // Unmount must reveal the unmodified APFS files.
     for(unsigned j=0;j<prefix_count;j++) CHECK(inspect_cache(targets[j],0));
@@ -296,9 +319,12 @@ void lab_sweep_report(void) {
     say("LIBKERNEL SB restore NSFileManager "); say_number(created); say(" creation, ");
     say_number(requests); say(" requests, "); say_number(unchanged); say(" matching boot skipped\n");
     say("LIBKERNEL SB restore "); say_number(scans); say(" cache scans, ");
-    say_number(batches); say(" batches, "); say_number(total*scans); say(" entries, ");
+    say_number(batches); say(" batches, "); say_number(entries*scans); say(" entries, ");
     say_number(prefix_checks); say(" prefix checks\nLIBKERNEL SB restore "); say_number(removals);
     say(" removals, "); say_number(preserved); say(" preserved, ");
     say_number(untouched); say(" untouched, "); say_number(legacy); say(" legacy, ");
     say_number(modern); say(" other\n");
+#ifdef LAB_MIGRATION
+    migration_report();
+#endif
 }

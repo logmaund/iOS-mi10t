@@ -67,6 +67,13 @@ static int defaults_setup(void) {
     }
     MUST(lab_user_setup(fields));
 #endif
+#ifdef LAB_MIGRATION
+    for(W i=0;i<sizeof(migration_ranges)/sizeof(migration_ranges[0]);i++) {
+        const Q *row=migration_ranges[i];
+        const U *bytes=view_at(row[0],row[1]);
+        MUST(bytes && mix(FNV_SEED,bytes,row[1])==row[2]);
+    }
+#endif
 #ifdef LAB_RESTORE
     extern int lab_sweep_setup(void);
     for(W i=0;i<sizeof(restore_ranges)/sizeof(restore_ranges[0]);i++) {
