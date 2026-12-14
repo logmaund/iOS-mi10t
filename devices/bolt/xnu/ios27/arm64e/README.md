@@ -22,6 +22,8 @@ The Cortex-A55 guest logged HakiOS emulation. The max guest did not produce dist
 
 The experimental guest loader still handles only the plain ARM64 format 2 fixture. Nothing in this experiment runs iOS launchd, loads its shared libraries for execution, or changes the Razer. The main open question is how to support authenticated dynamic loading in a guest that actually implements pointer authentication. The successful static run alone cannot answer that.
 
+The [address-diversity comparison](../authlink/README.md) checks function and data pointers under this kernel and tests 205 signing configurations with a native Mac application.
+
 ## Reproduce on the Mac
 
 Use the [Test 10 workspace](../../usb-log/test10.md). The guest build uses the lab Clang, the Apple static linker, and iOS 16.5 as a compiler deployment target. The upstream freestanding RAM root builder emits macOS sysroot warnings. Both boot logs must show successful program output and a return to the shell. The native comparison requires an Apple Silicon Mac that accepts locally built ARM64e programs.

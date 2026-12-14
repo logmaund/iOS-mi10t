@@ -13,9 +13,8 @@ def sub(s,before,after):
     need(s.count(before)==1,'Source drift: '+before)
     return s.replace(before,after)
 
-def build(lab):
+def package_guest(lab,work,programs,compile_programs):
     hak=lab/'hakios'
-    work=lab/'storage-lab/arm64e'
     vm=work/'vm'
     archive=lab/'known-good/usb-log-test10'
     tools=vm/'tools'
@@ -33,36 +32,19 @@ def build(lab):
     main=tools/'qemu-init/main.c'
     text=sub(main.read_text(),r'mov x0, sp\n\tb _start_with_stack',r'mov x0, sp\n\tand sp, x0, #-16\n\tb _start_with_stack')
     insert='\tsay("a shell on the console:'
-    commands=''.join('\t{ char cmd[]="fork /bin/'+a+'"; say("ARCH '+a+'\\n"); run(cmd); }\n' for a in apps)
+    commands=''.join('\t{ char cmd[]="fork /bin/'+a+'"; say("ARCH '+a+'\\n"); run(cmd); }\n' for a in programs)
     main.write_text(sub(text,insert,commands+'\tsay("ARCH finished\\n");\n'+insert))
     script=(hak/'tools/qemu-root.sh').read_text()
     mark='python3 "$HERE/tools/apfs/mkapfs.py"'
+    copies=''.join('cp "$HERE/fixtures/bin/'+name+'" "$W/root/bin/"\n' for name in programs)
     (tools/'qemu-root.sh').write_text(sub(script,mark,'mkdir -p "$W/root/bin"\n'
-        'cp "$HERE/fixtures/bin/arm64" "$HERE/fixtures/bin/arm64e" "$W/root/bin/"\n'+mark))
+        + copies + mark))
     bindir=vm/'fixtures/bin'
     bindir.mkdir(parents=True,exist_ok=True)
-    for arch in apps:
-        obj=work/(arch+'.o')
-        file=bindir/arch
-        call(L/'clang','-target',arch+'-apple-ios16.5','-ffreestanding','-O2','-fno-builtin',
-             '-I',hak/'tools/qemu-init','-fno-stack-protector','-Wall','-Wextra','-Werror',
-             '-c',here/'probe.c','-o',obj)
-        call('/usr/bin/ld','-static','-arch',arch,'-platform_version','ios','16.5','16.5',
-             '-e','_start',obj,'-o',file)
-        file.chmod(0o700)
-        details=subprocess.check_output([L/'llvm-otool','-hv','-l',file],text=True)
-        (work/(arch+'.headers')).write_text(details)
-        listing=subprocess.check_output([L/'llvm-objdump','-d',file],text=True)
-        (work/(arch+'.listing')).write_text(listing)
-        need('LC_UNIXTHREAD' in details and 'LC_LOAD_DYLIB' not in details and
-             'LC_LOAD_DYLINKER' not in details and 'LC_DYLD_CHAINED_FIXUPS' not in details,'Not standalone')
-        need((file.read_bytes()[8]&255)==(2 if arch=='arm64e' else 0),'CPU subtype')
-        for instruction in ['blraa','blraaz','pacia','retab']:
-            present=re.search(r'\b'+instruction+r'\b',listing) is not None
-            need(present==(arch=='arm64e'),instruction)
+    compile_programs(bindir,call)
     call('bash',tools/'qemu-root.sh',vm/'root.img')
     root=(vm/'root.img').read_bytes()
-    for arch in apps:
+    for arch in programs:
         need(root.count((bindir/arch).read_bytes())==1,'Unexpected app '+arch)
     package=(src/'package.py').read_text()
     need(hashlib.sha256(package.encode()).hexdigest()=='e9eddb0f9b8da835e84485a05bd9b660ef4d21f923aa92a97c556fdb1200a0d1','Review changed packaging')
@@ -71,6 +53,32 @@ def build(lab):
     (vm/'package.py').write_text(package)
     call(sys.executable,'-B',vm/'package.py',vm)
     return vm/'standalone/qemu/EFI/BOOT/BOOTAA64.EFI'
+
+def build(lab):
+    hak=lab/'hakios'
+    L=lab/'bin'
+    work=lab/'storage-lab/arm64e'
+    def compile_programs(bindir,call):
+        for arch in apps:
+            obj=work/(arch+'.o')
+            file=bindir/arch
+            call(L/'clang','-target',arch+'-apple-ios16.5','-ffreestanding','-O2','-fno-builtin',
+                 '-I',hak/'tools/qemu-init','-fno-stack-protector','-Wall','-Wextra','-Werror',
+                 '-c',here/'probe.c','-o',obj)
+            call('/usr/bin/ld','-static','-arch',arch,'-platform_version','ios','16.5','16.5',
+                 '-e','_start',obj,'-o',file)
+            file.chmod(0o700)
+            details=subprocess.check_output([L/'llvm-otool','-hv','-l',file],text=True)
+            (work/(arch+'.headers')).write_text(details)
+            listing=subprocess.check_output([L/'llvm-objdump','-d',file],text=True)
+            (work/(arch+'.listing')).write_text(listing)
+            need('LC_UNIXTHREAD' in details and 'LC_LOAD_DYLIB' not in details and
+                 'LC_LOAD_DYLINKER' not in details and 'LC_DYLD_CHAINED_FIXUPS' not in details,'Not standalone')
+            need((file.read_bytes()[8]&255)==(2 if arch=='arm64e' else 0),'CPU subtype')
+            for instruction in ['blraa','blraaz','pacia','retab']:
+                present=re.search(r'\b'+instruction+r'\b',listing) is not None
+                need(present==(arch=='arm64e'),instruction)
+    return package_guest(lab,work,apps,compile_programs)
 
 def check(text,cpu):
     text=text.replace('\r','')
