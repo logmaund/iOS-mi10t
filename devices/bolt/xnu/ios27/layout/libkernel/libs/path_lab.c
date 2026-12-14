@@ -183,6 +183,9 @@ static Item *failure(unsigned value) {
     code=value;
     return &error;
 }
+#ifdef LAB_SNAPSHOTS
+static int copy_restore_bytes(const void *,size_t);
+#endif
 unsigned lab_path_bytes(void *cls,uintptr_t cmd,Item *item,long limit,void **out,size_t *length,
                         unsigned char *mapped,unsigned long options,unsigned char progress,Item **err) {
     if(cls!=lab_data_class || item!=&path || !expected_path() || limit!=0x7fffffffffffffffL ||
@@ -205,6 +208,9 @@ unsigned lab_path_bytes(void *cls,uintptr_t cmd,Item *item,long limit,void **out
     if(syscall6(SYS_close,fd,0,0,0,0,0)) record_error(__LINE__);
     else closes++;
     if(n<0 || size>=sizeof(bytes)) { record_error(__LINE__); return 0; }
+#ifdef LAB_SNAPSHOTS
+    CHECK(copy_restore_bytes(bytes,size));
+#endif
     *length=size;
     *out=size?bytes:NULL;
     pending=size!=0;
@@ -311,10 +317,18 @@ int lab_path_result(unsigned i,void **frame) {
     CHECK(searches==opens && joins==opens);
     CHECK(lab_search_token==UINTPTR_MAX && initializations==1 && comparisons==opens);
     CHECK(frame[112/8]==&path && path.refs==1 && expected_path());
+#ifdef LAB_SNAPSHOTS
+    // The write path releases the original read error and replaces sp+144.
+    CHECK(!err && !error.refs);
+    err=frame[328/8];
+#endif
     CHECK(frame[328/8]==err && code==(i==0?260:i==3?261:0));
     CHECK(same==(i==1) && matches==(i>=1) && unchanged==matches);
     if(code) {
-        CHECK(!value && err==&error && err->refs==1);
+        CHECK(!value && err==&error);
+#ifndef LAB_SNAPSHOTS
+        CHECK(err->refs==1);
+#endif
         CHECK(missing==1 && debug_logs==1 && invalid==(i==3) && error_logs==invalid);
     } else {
         CHECK(!err && value==&file && value->refs==1);
@@ -322,7 +336,9 @@ int lab_path_result(unsigned i,void **frame) {
         CHECK(strlen(value->value)==size);
     }
     lab_pdrop(value);
+#ifndef LAB_SNAPSHOTS
     lab_pdrop(err);
+#endif
     lab_pdrop(&path);
     CHECK(!root.refs && !search.refs && !components.refs && !combined.refs && !path.refs);
     CHECK(!file.refs && !error.refs && !domain.refs && !log_object.refs && !errors);

@@ -250,7 +250,9 @@ int lab_entry_test(void) {
 }
 void lab_entry_report(void) {
 #ifdef LAB_DEFAULTS
-#ifdef LAB_WALLPAPER
+#ifdef LAB_SNAPSHOTS
+    say("LIBKERNEL SB defaults 1254 instructions, ");
+#elif defined(LAB_WALLPAPER)
     say("LIBKERNEL SB defaults 1007 instructions, ");
 #elif defined(LAB_MIGRATION)
     say("LIBKERNEL SB defaults 801 instructions, ");
@@ -301,6 +303,10 @@ void lab_entry_report(void) {
     extern void lab_sweep_report(void);
 #ifdef LAB_WALLPAPER
     extern void lab_wall_report(void);
+#ifdef LAB_SNAPSHOTS
+    extern void lab_snap_report(void);
+    lab_snap_report();
+#endif
     lab_wall_report();
 #endif
     lab_sweep_report();

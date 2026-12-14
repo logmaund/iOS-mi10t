@@ -197,8 +197,9 @@ def header(report):
             'static const char version_plist[]='+json.dumps(report['version_plist'])+';\n')
 
 
-def lines():
-    return ['LIBKERNEL SB version SBBootDefaults slot 56, 2 bindings, 4 build reads, 4 restore reads',
+def lines(snapshots=False):
+    reads=7 if snapshots else 4
+    return [f'LIBKERNEL SB version SBBootDefaults slot 56, 2 bindings, {reads} build reads, {reads} restore reads',
             'LIBKERNEL SB version iPhone OS 27.0.1 build 24A446, 1 plist load, 4 copies',
             'LIBKERNEL SB version SBFBuildVersion 8 startup parses, 9 comparisons, 8 destroyed']
 

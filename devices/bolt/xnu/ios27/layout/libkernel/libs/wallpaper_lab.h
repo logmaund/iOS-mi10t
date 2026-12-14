@@ -141,6 +141,10 @@ unsigned lab_wall_create(void *obj,Item *item,unsigned parents,void *attrs,void 
     return 0;
 }
 unsigned lab_move_file(void *obj,uintptr_t cmd,Item *src,Item *dst,unsigned opts,void *err) {
+#ifdef LAB_SNAPSHOTS
+    extern unsigned lab_restore_move(void *,Item *,Item *,unsigned,void *);
+    if(dst==&path) return lab_restore_move(obj,src,dst,opts,err);
+#endif
     int i=wall_index(&wall_src,wall_library.value);
     if(obj!=&bridge || opts || err || pass<2 || src!=&wall_src || dst!=&wall_dst ||
        src->refs!=1 || dst->refs!=1 || i<0 || wall_index(dst,sb_dir.value)!=i ||
@@ -352,7 +356,11 @@ void lab_group_leave(void *o) {
     else wall_group.remaining--;
 }
 void lab_wall_manager_drop(FileManager *o) {
+#ifdef LAB_SNAPSHOTS
+    if(o!=lab_fm || manager_refs!=2) record_error(__LINE__);
+#else
     if(o!=lab_fm || manager_refs!=4) record_error(__LINE__);
+#endif
     else manager_refs--;
 }
 void lab_wall_task(unsigned step) {
@@ -400,12 +408,14 @@ static int wallpaper_result(unsigned i,unsigned ran) {
     CHECK(attempt_mask==(i<2?0:63) && remove_mask==attempt_mask);
     CHECK(attempts==6*wall_matches && moved==(i<2?0:i==2?6:8) && missing_src==(i==3?4:0));
     CHECK(stale==(i<2?0:i==2?5:7));
+#ifndef LAB_SNAPSHOTS
     if(i!=1) {
         CHECK(wall_names.refs==1 && wall_library.refs==1 && sb_dir.refs==1);
         lab_wall_list_drop(&wall_names);
         lab_pdrop(&wall_library);
         lab_pdrop(&sb_dir);
     }
+#endif
     CHECK(!wall_names.refs && !wall_library.refs && !sb_dir.refs);
     for(unsigned j=0;j<6;j++) {
         unsigned tag=(source_set()&(1u<<j))?j+1:0;

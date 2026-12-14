@@ -133,7 +133,11 @@ int lab_defaults_result(unsigned pass,unsigned value) {
     CHECK(lab_local_once==UINTPTR_MAX && lab_misc_once==UINTPTR_MAX);
     unsigned refs=1+local_sends;
 #ifdef LAB_RESTORE
+#ifdef LAB_SNAPSHOTS
+    if(pass!=1) refs++;
+#else
     if(pass!=1) refs+=2;
+#endif
 #endif
     CHECK(weak_local && weak_misc && lab_retain_count(weak_local)==refs && lab_retain_count(weak_misc)==2);
     return 1;

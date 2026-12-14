@@ -10,7 +10,13 @@ extern Counter *lab_local_object,*lab_boot_getter(void *,const char *);
 extern void lab_make_boot(void *),lab_bind_boot(void *),lab_version_make(void *);
 extern const char lab_init_name[];
 
-typedef struct { unsigned refs; char value[32]; } Text;
+#ifdef LAB_SNAPSHOTS
+// Include the terminating byte of a canonical UUID string.
+enum { text_capacity=37, text_slots=48 };
+#else
+enum { text_capacity=32, text_slots=32 };
+#endif
+typedef struct { unsigned refs; char value[text_capacity]; } Text;
 typedef struct {
     void *isa;
     Text *representation;
@@ -27,13 +33,18 @@ extern long lab_vmajorBuildNumber(Build *),lab_vminorBuildNumber(Build *);
 extern long lab_build_compare(Build *,const char *,Build *,unsigned);
 
 static unsigned errors,pass,allocs,destroyed,comparisons;
-static Text strings[32],letters;
+static Text strings[text_slots],letters;
 static Build builds[2];
 #ifdef LAB_RESTORE
 static Build threshold_build;
 Text lab_threshold={0,"14A9999"};
+#ifdef LAB_SNAPSHOTS
+#define OLD_VERSION "12Z99"
+#define OLD_MAJOR 12
+#else
 #define OLD_VERSION "13Z99"
 #define OLD_MAJOR 13
+#endif
 #else
 #define OLD_VERSION "23Z99"
 #define OLD_MAJOR 23
@@ -50,7 +61,7 @@ static char build_type,charset_type,text_type;
 void *lab_build_class,*lab_charset_class,*lab_text_class;
 
 static Text *slice(const char *p,size_t n) {
-    if(!p || n>=sizeof(strings[0].value) || used>=32) { errors++; return NULL; }
+    if(!p || n>=sizeof(strings[0].value) || used>=text_slots) { errors++; return NULL; }
     Text *s=&strings[used++];
     memcpy(s->value,p,n);
     s->value[n]=0;
@@ -326,11 +337,64 @@ long lab_wall_compare(Build *lhs,uintptr_t cmd,Build *rhs,unsigned precision) {
     return lhs?lab_build_compare(lhs,"compareBuildVersion:withPrecision:",rhs,precision):0;
 }
 #endif
+#ifdef LAB_SNAPSHOTS
+Text lab_first_floor={0,"13A297"},lab_second_floor={0,"17A370"};
+static unsigned floors,build_writes;
+long lab_major_compare(Build *lhs,uintptr_t cmd,Build *rhs,unsigned precision) {
+    if(!lhs || !rhs || precision) { errors++; return 0; }
+    return lab_build_compare(lhs,"compareBuildVersion:withPrecision:",rhs,precision);
+}
+long lab_snap_compare(Build *lhs,uintptr_t cmd,Text *label,unsigned precision) {
+    if(!lhs || label!=(floors%2?&lab_second_floor:&lab_first_floor) || precision!=2) {
+        errors++; return 0;
+    }
+    floors++;
+    long result=lab_compare_threshold(lhs,"compareBuildVersionString:withPrecision:",label,precision);
+    if((result<0)!=(pass==2)) errors++;
+    return result;
+}
+unsigned lab_old_identifier(void *prior,const char *candidate) {
+    Text *s=prior;
+    if(!matches(s,restore)) errors++;
+    return s && !strcmp(s->value,candidate);
+}
+// Keep the initial inputs intact for the parser assertions. Write through
+// separate backing values, then read both keys via the registered selectors.
+static char saved_build[32],saved_restore[text_capacity];
+void lab_write_build(void *obj,uintptr_t cmd,Text *label) {
+    if(obj!=weak_boot || !matches(label,"24A446") || pass==1) { errors++; return; }
+    build_writes++;
+    strlcpy(saved_build,label->value,sizeof(saved_build));
+}
+int lab_store_id(void *obj,const char *label) {
+    if(obj!=weak_boot || pass==1 || strlen(label)!=36) return 0;
+    return strlcpy(saved_restore,label,sizeof(saved_restore))==36;
+}
+static int check_settings(unsigned i) {
+    CHECK(!lab_first_floor.refs && !lab_second_floor.refs);
+    CHECK(floors==(i<2?0:(i-1)*2) && build_writes==i+1-(i>=1));
+    if(i!=1) {
+        // Exercise the same dynamic getters on the newly written values.
+        previous=saved_build;
+        restore=saved_restore;
+        Text *a=(Text *)lab_send_previous(weak_boot),*b=(Text *)lab_send_restore(weak_boot);
+        char expected[]="00000000-0000-4000-8000-000000000000";
+        expected[35]+=(char)i;
+        CHECK(matches(a,"24A446") && matches(b,expected));
+        saved_restore[0]=saved_build[0]=0;
+    }
+    return 1;
+}
+#endif
 int lab_version_result(unsigned i,void **frame) {
     Counter *provider=frame[104/8];
     Build *now=frame[160/8],*old=frame[152/8];
     Text *identifier=frame[168/8];
-    CHECK(i==pass && !errors && gets==i+1 && previous_reads==gets && restore_reads==gets);
+    unsigned expected_reads=gets;
+#ifdef LAB_SNAPSHOTS
+    expected_reads+=i-(i>=2);
+#endif
+    CHECK(i==pass && !errors && gets==i+1 && previous_reads==expected_reads && restore_reads==expected_reads);
     CHECK(lab_boot_once==UINTPTR_MAX && bindings==2 && weak_boot && weak_boot==provider);
     CHECK(lab_retain_count(provider)==3 && matches(identifier,restore));
     CHECK(lab_version_token==UINTPTR_MAX && frame[72/8]==&dictionary && lab_version_dict==&dictionary);
@@ -342,8 +406,10 @@ int lab_version_result(unsigned i,void **frame) {
     CHECK(!threshold_build.refs && !lab_threshold.refs);
     if(i!=1) {
         CHECK(frame[128/8]==old && frame[136/8]==now);
+#ifndef LAB_SNAPSHOTS
         lab_vdrop(old);
         lab_vdrop(now);
+#endif
     }
 #endif
     CHECK(parsed(now,"24A446",24,"A",446,""));
@@ -358,6 +424,9 @@ int lab_version_result(unsigned i,void **frame) {
     }
 #ifdef LAB_PATHS
     CHECK(lab_path_result(i,frame));
+#ifdef LAB_SNAPSHOTS
+    CHECK(check_settings(i));
+#endif
 #endif
     lab_vdrop(now);
     lab_vdrop(old);

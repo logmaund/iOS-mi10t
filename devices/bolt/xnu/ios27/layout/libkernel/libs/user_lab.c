@@ -168,8 +168,12 @@ int lab_user_result(unsigned pass,unsigned branch,unsigned multi) {
     CHECK(weak && weak==lab_manager && lab_manager_once==UINTPTR_MAX);
     CHECK(shared==pass+1+again && created==1 && traces==pass+1 && sources==traces);
     if(again!=extra_manager_reads(pass)) {
+#ifdef LAB_SNAPSHOTS
+        CHECK(lab_retain_count(weak)==3);
+#else
         CHECK(lab_retain_count(weak)==4);
         objc_release(weak);
+#endif
     } else CHECK(lab_retain_count(weak)==2);
     values[pass]=multi;
     branches[branch]++;

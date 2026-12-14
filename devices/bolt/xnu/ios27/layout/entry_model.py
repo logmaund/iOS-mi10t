@@ -105,6 +105,8 @@ LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 SHARED_REFS={
     'path_text':[(1,'ldr x19',0xf9400013),(28,'ldr x0',0xf9400000)],
     'search_flags':[(1,'ldrb w8',0x39400008)],
+    'snapshot_flag':[(1,'strb w2',0x39000002)],
+    'defaults_receivers':[(i,'ldr x0',0xf9400000) for i in (1,51,115)],
     'pt_receivers':[(i,'ldr x0',0xf9400000) for i in (1,8,15,33)],
     'factories':[(i,'ldr x0',0xf9400000) for i in (1,6)],
     'flags8':[(1,'ldr d8',0xfd400008)],
@@ -221,6 +223,13 @@ def assembly(values,parts=None):
                 for reg in regs:
                     sym=f'_lab_{fn}{reg}'
                     extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb _lab_{fn}\n'
+        if '_lab_snap_delete' in parts:
+            for fn,regs in [('sd_drop',(19,20,21,22)),('manager_drop',(8,21)),('list_drop_keys',(21,)),
+                            ('wall_list_drop',(21,)),('pdrop',(8,27)),('list_drop',(8,)),('release_x',(27,28))]:
+                for reg in regs:
+                    sym=f'_lab_{fn}{reg}'
+                    target='_objc_release' if fn=='release_x' else '_lab_'+fn
+                    extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb {target}\n'
         extra+='.globl _lab_release_x1\n_lab_release_x1:\nmov x0, x1\nb _objc_release\n'
     landing=''
     if parts and '_lab_setup_entry' in parts:
@@ -373,6 +382,10 @@ def verify_binary(lab,binary,values,parts=None):
             raise AssertionError((name,i,'Altered instruction accepted'))
     if parts:
         for label,spec in parts.items(): check(label,*spec)
+        if '_lab_snap_delete' in parts:
+            from snapshot_model import KEYS
+            for index,value in KEYS.items():
+                need(section(f'_lab_key{index}',len(value)+1)==value.encode()+b'\0','Defaults key '+value)
         if '_lab_wall_get' in parts:
             from wallpaper_model import NAMES
             literals=[(f'wall_name{i}',name) for i,name in enumerate(NAMES)]
@@ -555,5 +568,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'wallpaper' in report:
         from wallpaper_model import continuation
+        continuation(cache,entry,result)
+    if 'snapshots' in report:
+        from snapshot_model import continuation
         continuation(cache,entry,result)
     return result

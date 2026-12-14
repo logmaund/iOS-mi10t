@@ -2,6 +2,55 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Snapshot cleanup and restore writes
+
+The paired `--sb-snapshots` workload follows the 24A446 `_SBSystemAppMain` branches through word 1253. A matching boot takes the shortcut at 280. Word 1254 starts a common release sequence. The next new service at 1268 is `+[SBChronoApplicationProcessStateObserver sharedInstance]`. That call, the session image cache and the UI remain outside this test.
+
+| Input | System snapshots | Legacy flag | Preferences and restore file |
+| --- | --- | --- | --- |
+| First boot with no build or identifier | Keep | Off | Create |
+| Matching identifier and build | Keep | Off | Unchanged |
+| Changed identifier, build 12Z99 | Delete | On | Replace |
+| Malformed identifier, build 24A446b | Delete | Off | Replace |
+
+The [relocation model](snapshot_model.py) pins six ranges from the shared cache and checks the original selectors, class references, preference names and register assignments. The guest checks these ranges again before calling the relocated code. The code span includes branches, skipped instructions and traps for unsupported error paths. Each case executes only the instructions on its path.
+
+Both prior-build mismatch cases use the build parser to compare against `13A297` and `17A370`. The earlier fixture uses 12Z99 here so both legacy decisions are taken. The original controller setters write separate bytes. The snapshot deletion routine uses a guest path and quiet logging, then calls the file manager to remove a seeded directory. A sibling marker must survive.
+
+The relocated software defaults getter creates one provider at offset 280. Apple's alert routine clears the seven-day, three-day and tomorrow flags. The migration method removes old preferences and a domain, transfers a widget setting when present, enumerates orientation keys and resets a UIKit picker preference. A similar key must survive. The [adapters](libkernel/libs/snapshot_lab.h) supply process-local defaults suites, reference tracking and a deterministic UUID source.
+
+The guest reads the original identifier from read-only APFS. Writes target only the corresponding file under a disposable guest RAM mount. The harness checks temporary file creation, UTF-8 write, a modeled backup exclusion, removal, rename, close and independent readback. It checks both defaults through the existing getters. No backup service runs. A write failure traps instead of entering Apple's recovery path. Changes disappear on unmount or process exit.
+
+### Next startup dependency
+
+Static inspection of the observer initializer found the visible predicates for widgets and controls, a widget extension provider, an interaction event service and two Chrono queue labels. The queued block requests the provider’s `containers`. Runtime coverage stops before observer initialization.
+
+### Paired snapshot results
+
+Each row covers two independently packaged builds. Every boot launches three clients and each client tests all four restore cases. The kernel and RAM disk match within each profile pair.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across 16 boots, 48 clients completed 192 cases. They purged 96 snapshot directories, reset 432 warning flags and transferred 96 widget settings. All 144 new identifiers matched on readback. The other 48 cases preserved the matching identifier and skipped the migration. Both packages produced identical interpreter binaries, RAM disks, reports and runtime records.
+
+### Running the snapshots workload
+
+From the fork root, with the [private 24A446 inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-snapshots
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-snapshots
+```
+
+The workload is included in `--startup`. Its logs and generated catalogs stay under `storage-lab/pac-kernel/apple-sb-snapshots`.
+
 ## Login sessions and wallpaper migration
 
 The paired `--sb-wallpaper` workload extends the 24A446 `_SBSystemAppMain` prefix through word 1006. It stops before the snapshot decision at word 1007. A matching identifier and build still take the earlier shortcut. The length describes the span of code examined. Each case follows its own branches.

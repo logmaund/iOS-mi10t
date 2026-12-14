@@ -51,7 +51,12 @@ void *lab_bridge_init(void *obj,uintptr_t cmd,void *manager) {
 FileManager *lab_fm_hold(FileManager *obj) {
     if(obj!=&instance || obj!=lab_fm || instance.bridge!=&bridge || lab_fm_token!=UINTPTR_MAX)
         record_error(__LINE__);
+#ifdef LAB_SNAPSHOTS
+    extern int lab_lang_running(void);
+    if(manager_refs++==1 && !lab_lang_running()) requests++;
+#else
     if(manager_refs++==1) requests++;
+#endif
     return obj;
 }
 
@@ -163,6 +168,11 @@ static unsigned remove_persistent(void *,Item *,void *);
 unsigned lab_unlink_cache(void *obj,uintptr_t cmd,Item *item,void *err) {
 #ifdef LAB_MIGRATION
 #ifdef LAB_WALLPAPER
+#ifdef LAB_SNAPSHOTS
+    extern int lab_snapshot_target(Item *);
+    extern unsigned lab_snapshot_remove(void *,Item *,void **);
+    if(lab_snapshot_target(item)) return lab_snapshot_remove(obj,item,err);
+#endif
     extern unsigned lab_wall_remove(void *,Item *,void *);
     extern int lab_wall_target(Item *);
     if(lab_wall_target(item)) return lab_wall_remove(obj,item,err);
@@ -240,6 +250,9 @@ void lab_legacy(void) {
 #include "migration_lab.h"
 #ifdef LAB_WALLPAPER
 #include "wallpaper_lab.h"
+#ifdef LAB_SNAPSHOTS
+#include "snapshot_lab.h"
+#endif
 #endif
 #endif
 int lab_sweep_setup(void) {
@@ -283,6 +296,9 @@ static int begin_cache(void) {
     CHECK(seed_containers(mounted));
 #ifdef LAB_WALLPAPER
     CHECK(seed_wallpaper());
+#ifdef LAB_SNAPSHOTS
+    CHECK(seed_snapshots());
+#endif
 #endif
 #endif
     return 1;
@@ -314,12 +330,17 @@ int lab_sweep_result(unsigned i,void **frame) {
         untouched+=total;
     } else {
         CHECK(removed==31 && frame[56/8]==lab_local_object && frame[248/8]==&prefixes);
+#ifdef LAB_SNAPSHOTS
+        CHECK(frame[312/8]==&root && frame[320/8]==lab_fm && manager_refs==1);
+        CHECK(!prefixes.refs && !root.refs && cache_root(root.value));
+#else
         CHECK(frame[312/8]==&root && frame[320/8]==lab_fm && manager_refs==3);
         CHECK(prefixes.refs==1 && root.refs==1 && cache_root(root.value));
         lab_list_drop(&prefixes);
         lab_pdrop(&root);
         objc_release(lab_local_object);
         manager_refs-=2;
+#endif
         preserved+=total-prefix_count;
     }
     for(unsigned j=0;j<prefix_count;j++) CHECK(inspect_cache(targets[j],i!=1));
@@ -328,6 +349,9 @@ int lab_sweep_result(unsigned i,void **frame) {
     CHECK(migration_result(i,ran));
 #ifdef LAB_WALLPAPER
     CHECK(wallpaper_result(i,ran));
+#ifdef LAB_SNAPSHOTS
+    CHECK(snapshot_result(i,ran));
+#endif
 #endif
 #endif
     CHECK(cache_root(mounted) && !syscall6(159,(long)mounted,0,0,0,0,0));
