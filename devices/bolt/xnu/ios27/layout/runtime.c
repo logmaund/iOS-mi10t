@@ -19,6 +19,9 @@ static void log_line(const char *s,unsigned n) {
 #include "method_index.h"
 #ifdef LAB_IVARS
 #include "ivar_index.h"
+#ifdef LAB_PROPERTIES
+#include "property_index.h"
+#endif
 #endif
 #endif
 #endif
@@ -126,6 +129,14 @@ int layout_begin(void) {
 #ifdef LAB_IVARS
     if(!code && !lab_ivar_test()) code=186;
     if(!code && !callbacks_intact()) code=187;
+#ifdef LAB_PROPERTIES
+    if(!code && !property_index()) {
+        say("LIBKERNEL property index failure "); say_number(failure); say("\n");
+        code=188;
+    }
+    if(!code && !lab_property_test()) code=189;
+    if(!code && !callbacks_intact()) code=190;
+#endif
 #endif
 #endif
 #endif
@@ -227,6 +238,9 @@ int layout_begin(void) {
     lab_instance_report();
 #ifdef LAB_IVARS
     field_report();
+#ifdef LAB_PROPERTIES
+    property_report();
+#endif
 #endif
 #endif
 #endif

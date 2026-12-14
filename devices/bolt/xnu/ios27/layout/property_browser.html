@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>SpringBoard properties · Bolt and Apollo</title>
+<style>
+*{box-sizing:border-box}
+body{background:#10151b;color:#edf3fb;font:15px/1.5 system-ui,sans-serif;margin:0}
+main{max-width:1280px;padding:clamp(16px,4vw,50px);margin:auto}
+header,nav,.tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+header,th{color:#92ddcb;font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+h1{font-size:clamp(26px,4vw,44px);letter-spacing:-.04em;margin:16px 0 0}
+p,small,nav{color:#b1c3d6}p{margin:6px 0 20px}
+section{display:flex;gap:14px;flex-wrap:wrap;margin:24px 0}
+article{background:#192633;border-left:3px solid #92ddcb;flex:1;padding:14px;min-width:138px;color:#b1c3d6}
+strong{display:block;font-size:26px;color:#eef6ff;font-variant-numeric:tabular-nums}
+button,input,select{padding:10px 13px;border:1px solid #47576b;border-radius:6px;background:#192633;color:inherit;font:inherit}
+button{cursor:pointer;color:#92ddcb}button:disabled{opacity:.4;cursor:default}input{flex:1;min-width:210px}
+:focus-visible{outline:2px solid #92ddcb}
+nav{margin:14px 0}.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;background:#141f2a;table-layout:fixed;min-width:830px}
+th,td{text-align:left;padding:12px;vertical-align:top;overflow-wrap:anywhere;border-bottom:1px solid #304052}
+th:nth-child(1){width:31%}th:nth-child(2){width:22%}th:last-child{width:16%}
+code,small{display:block;font:13px/1.6 ui-monospace,monospace}small{margin-top:4px}
+td:last-child{color:#ffc989}.live td:last-child{color:#92ddcb}tbody tr:hover{background:#1a2a3b}
+</style>
+<main>
+<header><b>Darwin · Bolt + Apollo</b><span>iOS 27 · 24A446</span></header>
+<h1>SpringBoard properties</h1>
+<p>QEMU runs linked copies of checked scalar accessors on project objects. Cache addresses below identify the original methods. The full application hasn't started.</p>
+<section id="stats"></section>
+<div class="tools">
+<input type="search" id="query" placeholder="Search classes, fields or selectors" aria-label="Search properties">
+<select id="scope" aria-label="Property coverage">
+<option value="live">Tested accessors</option><option>read/write</option><option>read only</option>
+<option value="other">Unsupported</option><option value="all">All declarations</option></select>
+<button id="sample">Show SBApplication</button><button id="reset">Reset</button>
+</div>
+<nav><span id="count" aria-live="polite"></span><div><button id="back">Previous</button> <button id="next">Next</button></div></nav>
+<div class="scroll"><table><thead><tr><th>Property and class</th><th>Field and attributes</th><th>Selectors and cache addresses</th><th>Coverage</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p>Unsupported properties include object references, nontrivial methods and classes without a supported default initializer. A blank setter on a tested property means read only.</p>
+</main>
+<script>
+const rows=__PROPERTIES__
+const $=id=>document.getElementById(id)
+function add(parent,tag,text){
+ const el=document.createElement(tag)
+ if(text!==undefined)el.textContent=text
+ parent.append(el)
+ return el
+}
+const live=rows.filter(r=>r[6])
+for(const [n,label] of [[rows.length,'Declarations'],[new Set(live.map(r=>r[0])).size,'Tested classes'],[live.length,'Getters'],[live.filter(r=>r[7]).length,'Setters']]){
+ const box=add($('stats'),'article')
+ add(box,'strong',n.toLocaleString('en-US'))
+ add(box,'span',label)
+}
+let page=0,filtered=[]
+const size=40
+function render(){
+ const from=page*size,to=Math.min(filtered.length,from+size)
+ $('count').textContent=filtered.length?(from+1)+'–'+to+' of '+filtered.length+' properties':'No matching properties'
+ $('back').disabled=page===0
+ $('next').disabled=to===filtered.length
+ $('rows').replaceChildren()
+ for(const [cls,name,attrs,field,get,set,ga,sa,status] of filtered.slice(from,to)){
+   const tr=add($('rows'),'tr')
+   if(ga)tr.className='live'
+   const title=add(tr,'td')
+   add(title,'b',name)
+   add(title,'small',cls)
+   const ivar=add(tr,'td')
+   add(ivar,'code',field||'—')
+   add(ivar,'small',attrs)
+   const methods=add(tr,'td')
+   add(methods,'code',get||'—')
+   if(ga)add(methods,'small',ga)
+   if(set)add(methods,'code',set)
+   if(sa)add(methods,'small',sa)
+   add(tr,'td',status)
+ }
+}
+function filter(){
+ const q=$('query').value.trim().toLowerCase(),scope=$('scope').value
+ filtered=rows.filter(r=>(scope==='all'||(scope==='live'?!!r[6]:scope==='other'?!r[6]:r[8]===scope)) &&
+    (!q||r.some(v=>v.toLowerCase().includes(q))))
+ page=0
+ render()
+}
+$('back').onclick=()=>{if(page){page--;render()}}
+$('next').onclick=()=>{if((page+1)*size<filtered.length){page++;render()}}
+$('query').oninput=$('scope').onchange=filter
+$('sample').onclick=()=>{$('query').value='SBApplication';$('scope').value='all';filter()}
+$('reset').onclick=()=>{$('query').value='';$('scope').value='live';filter()}
+filter()
+</script>
+</html>

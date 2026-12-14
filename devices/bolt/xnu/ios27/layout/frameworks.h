@@ -49,15 +49,15 @@ static int fw_table(const U *h,W end,int local,FrameworkTable *t,struct library 
 }
 
 // Read this project's interpreter on the guest root, separate from /mnt.
-static const char *fw_names[512];
+static const char *fw_names[1024];
 static W fw_count;
 static int fw_local(void) {
     FrameworkTable t;
     const char *path="/usr/lib/dyld";
     MUST(fetch(path,0,head,sizeof(head)) && word(head+20)<=sizeof(head)-32);
-    MUST(fw_table(head,32+word(head+20),1,&t,0) && t.count<=512);
+    MUST(fw_table(head,32+word(head+20),1,&t,0) && t.count<=sizeof(fw_names)/sizeof(*fw_names));
     W bytes=t.count*16;
-    MUST(t.length<=sizeof(fixups)-bytes);
+    MUST(bytes<=sizeof(fixups) && t.length<=sizeof(fixups)-bytes);
     MUST(fetch(path,t.symbols+16ULL*t.first,fixups,bytes));
     MUST(fetch(path,t.strings,fixups+bytes,t.length));
     for(W i=0;i<t.count;i++) {

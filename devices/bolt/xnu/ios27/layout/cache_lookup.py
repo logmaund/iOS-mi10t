@@ -10,7 +10,7 @@ class Rows(list):
     writerow=list.append
 
 
-def reference_lookup(cache,report,instances=False,ivars=False):
+def reference_lookup(cache,report,instances=False,ivars=False,properties=False):
     classes,entries=Rows(),Rows()
     report['methods']=inspect_methods(cache,report['roots'][0],output=(classes,entries))
     if instances:
@@ -19,6 +19,9 @@ def reference_lookup(cache,report,instances=False,ivars=False):
     if ivars:
         from ivar_index import index
         report['ivars']=index(cache,classes)
+    if properties:
+        from property_index import scan
+        report['properties']=scan(cache,classes,entries,report)
     return resolve(classes,entries,report['dependencies'])
 
 

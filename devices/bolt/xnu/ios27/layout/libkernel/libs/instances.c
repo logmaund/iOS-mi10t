@@ -56,6 +56,9 @@ static bool eligible(ClassRecord *cls,bool designated) {
 bool lab_instance_eligible(ClassRecord *cls) { return eligible(cls,false); }
 bool lab_instance_bound(ClassRecord *start,const LabMethod *m) {
 #ifdef LAB_IVARS
+#ifdef LAB_PROPERTIES
+    if(lab_property_bound(m)) return true;
+#endif
     if(lab_field_bound(m)) return true;
 #endif
     enum Op op=operation(m);
@@ -147,6 +150,9 @@ bool lab_reject_init(Counter *obj) {
 
 int lab_instance_send(void *obj,ClassRecord *actual,const LabMethod *m,uintptr_t arg,uintptr_t *out) {
 #ifdef LAB_IVARS
+#ifdef LAB_PROPERTIES
+    if(lab_property_bound(m)) return lab_property_send(obj,m,arg,out);
+#endif
     if(lab_field_bound(m)) return lab_field_send(obj,m,arg,out);
 #endif
     enum Op op=operation(m);

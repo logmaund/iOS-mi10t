@@ -94,5 +94,14 @@ bool lab_scalar(Counter *,const LabIvar *,const char *,void *,size_t,bool);
 void lab_drop_fields(Counter *);
 bool lab_designated(uint32_t);
 bool lab_field_bound(const LabMethod *);
+#ifdef LAB_PROPERTIES
+#include "property_data.h"
+const LabProperty *class_getProperty(ClassRecord *,const char *);
+const char *property_getName(const LabProperty *);
+const char *property_getAttributes(const LabProperty *);
+bool lab_property_bound(const LabMethod *);
+int lab_property_send(Counter *,const LabMethod *,uintptr_t,uintptr_t *);
+bool lab_property_double(Counter *,const char *,bool,double *);
+#endif
 int lab_field_send(Counter *,const LabMethod *,uintptr_t,uintptr_t *);
 #endif

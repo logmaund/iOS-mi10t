@@ -317,6 +317,10 @@ int callbacks_intact(void) {
 #ifdef LAB_IVARS
     extern unsigned lab_ivar_expected(void);
     extra+=lab_ivar_expected();
+#ifdef LAB_PROPERTIES
+    extern unsigned lab_property_expected(void);
+    extra+=lab_property_expected();
+#endif
 #endif
     const unsigned expected=14+extra,typed=10+extra;
 #elif defined(LAB_OBJC_RUNTIME)

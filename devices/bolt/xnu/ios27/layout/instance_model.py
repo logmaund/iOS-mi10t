@@ -22,7 +22,7 @@ def model(classes,entries,reachable,writer=None):
             name=parents[name]
         return ('<absent>','','')
 
-    if writer:
+    if writer is not None:
         writer.writerow(('Class','Image','Raw bytes','Aligned bytes','Result','First unsupported operation','Owner'))
     accepted=spring=total=0
     digest=audit.SEED
@@ -44,7 +44,7 @@ def model(classes,entries,reachable,writer=None):
             spring+=image.endswith('/SpringBoard.framework/SpringBoard')
             total+=int(size)
         digest=audit.mix(digest,struct.pack('<3Q',2*i,int(size),int(not blocked)))
-        if writer:
+        if writer is not None:
             writer.writerow((name,image,size,(int(size)+7)&~7,'metadata only' if blocked else 'proxy',blocked,owner))
     return dict(created=accepted,spring=spring,skipped=len(classes)-accepted,bytes=total,digest=digest)
 

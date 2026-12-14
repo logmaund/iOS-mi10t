@@ -32,7 +32,7 @@ def index(cache,classes,writer=None):
         return s.decode()
     digest=audit.SEED
     owners=count=scalars=strong=bits=0
-    if writer:
+    if writer is not None:
         writer.writerow(('Class','Field','Encoding','Offset','Bytes','Alignment','Storage','Raw instance bytes'))
     for i,(_,cls,va,_,_,_,size,*_) in enumerate(classes,1):
         ro=ptr(unpack(int(va,16)+32,'<Q')[0])&~7
@@ -64,7 +64,7 @@ def index(cache,classes,writer=None):
             bits+=kind=='bitfield'
             rec=struct.pack('<6Q',2*i,start,end,offset,shift,width)
             digest=audit.mix(digest,rec+name.encode()+b'\0'+types.encode()+b'\0')
-            if writer:
+            if writer is not None:
                 writer.writerow((cls,name,types,offset,width,1<<shift,kind,end))
     return dict(owners=owners,count=count,scalars=scalars,strong=strong,bits=bits,digest=digest)
 
