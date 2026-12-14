@@ -27,6 +27,7 @@ The guest writes a full-size buffer in allocated memory. The firmware’s origin
 | [Asynchronous IPC](bolt/xnu/ios27/async-ipc/README.md), two clients, dependencies and restart limits | 4/4 | 4/4 |
 | [Persistent XML plists](bolt/xnu/ios27/plist/README.md) and launch policies on two APFS disks | 8/8 | 8/8 |
 | [Binary launch policies](bolt/xnu/ios27/bplist/README.md), restart throttling and saved overrides | 8/8 | 8/8 |
+| [Optional iOS 27 startup comparison](bolt/xnu/ios27/compat/README.md) against build 24A446 | 4/4 | 4/4 |
 | [Worker reuse](bolt/xnu/ios27/workers/README.md) with 128 jobs and an intentionally short count | Passed | Passed |
 | [ARM64e cleanup race](bolt/xnu/ios27/dynprobe/README.md) on Cortex-A710 | Passed | Passed |
 | [ARM64e pointer checks](bolt/xnu/ios27/pac-kernel/README.md) on max, 205 profiles twice | Passed | Passed |
@@ -45,6 +46,8 @@ lab="$HOME/.local/share/bolt-xnu"
 ```
 
 Use `--verify-only` to repeat the offline checks and revalidate saved images and logs. The default command verifies a temporary extraction of the pinned source archive, checks both board descriptions, runs the seven paired suites and verifies the results in `paired`, `services`, `mach`, `xpc`, `async-ipc`, `plist` and `bplist` under the lab’s `storage-lab/pac-kernel` directory. It uses local virtual disks only. No physical phone or external drive is needed.
+
+Use `--startup` to include eight additional comparison boots with the [private 24A446 inputs](bolt/xnu/ios27/compat/README.md). This brings the total to 96 boots, 48 per profile. Combine it with `--verify-only` to recheck both the default and comparison logs. A passing comparison reproduces the documented gaps.
 
 ## Adding a shared test
 

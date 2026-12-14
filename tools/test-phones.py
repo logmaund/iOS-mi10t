@@ -14,11 +14,14 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--lab',type=Path,default=Path.home()/'.local/share/bolt-xnu')
     parser.add_argument('--verify-only',action='store_true',help='Recheck existing paired logs without booting')
+    parser.add_argument('--startup',action='store_true',
+                        help='Also compare both profiles with the local iOS 24A446 launch catalog')
     args=parser.parse_args()
     lab=args.lab.resolve()
     os.umask(0o077)
     subprocess.run([sys.executable,'-B',root/'tools/check.py','both','--fresh'],cwd=root,check=True)
-    for folder,runner in suites:
+    selected=suites+(('compat','test_compat.py'),) if args.startup else suites
+    for folder,runner in selected:
         suite=ios/folder
         if not args.verify_only:
             subprocess.run([sys.executable,'-Bu',suite/runner,lab],cwd=suite,check=True)

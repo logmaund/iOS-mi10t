@@ -6,6 +6,8 @@ This proves file access in the emulator. The virtual machine boots a separate EF
 
 The [combined boot and data experiment](storage/README.md) adds an EFI partition to a separate local copy. It tests the entire boot from one virtual stick and includes a read-only adapter for writable media.
 
+See the [paired startup comparison](compat/README.md) for the guest runtime, import inventory and launch policy results on Apollo and Bolt.
+
 ## Measurements
 
 The inputs match the Apollo profile for iPhone13,1, D52gAP, build 24A446. All three partition payloads matched the SHA-256 hashes of the staged images. The host also checked the protective MBR, primary and backup GPT checksums, partition identities, sizes and alignment.
