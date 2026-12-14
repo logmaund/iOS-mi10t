@@ -26,11 +26,12 @@ The guest writes a full-size buffer in allocated memory. The firmware’s origin
 | [XPC-style messages](bolt/xnu/ios27/xpc/README.md), discovery and on-demand startup | 4/4 | 4/4 |
 | [Asynchronous IPC](bolt/xnu/ios27/async-ipc/README.md), two clients, dependencies and restart limits | 4/4 | 4/4 |
 | [Persistent XML plists](bolt/xnu/ios27/plist/README.md) and launch policies on two APFS disks | 8/8 | 8/8 |
+| [Binary launch policies](bolt/xnu/ios27/bplist/README.md), restart throttling and saved overrides | 8/8 | 8/8 |
 | [Worker reuse](bolt/xnu/ios27/workers/README.md) with 128 jobs and an intentionally short count | Passed | Passed |
 | [ARM64e cleanup race](bolt/xnu/ios27/dynprobe/README.md) on Cortex-A710 | Passed | Passed |
 | [ARM64e pointer checks](bolt/xnu/ios27/pac-kernel/README.md) on max, 205 profiles twice | Passed | Passed |
 
-The six Objective-C cases returned 57, 59, 57, 150, 133 and 111 in both profiles. The last two deliberately fail startup or omit the library. Each boot must return to the Darwin shell. The service suite adds four boots per profile with an ARM64 supervisor and a dynamically linked Objective-C worker. The Mach suite adds four more boots per profile with a private registry and two named services. The XPC-style suite adds another four boots per profile with six jobs per boot. The asynchronous suite adds four boots per profile with three concurrent-client batches each. The plist suite adds eight boots per profile using two policy disks. The default run covers 72 boots. The worker reuse, cleanup race and pointer checks used existing project test packages and remain separate.
+The six Objective-C cases returned 57, 59, 57, 150, 133 and 111 in both profiles. The last two deliberately fail startup or omit the library. Each boot must return to the Darwin shell. The default run covers 88 boots, 44 per profile. The two policy suites each use separate read-only APFS volumes with the same guest programs. The binary suite carries a guest-written override between boots through the Mac. The worker reuse, cleanup race and pointer checks used existing project test packages and remain separate.
 
 **What would help from a physical Mi 10T** is a read-only report of the panel stride, framebuffer format, and largest aligned memory range available to the loader. Compare these against the table before interpreting Apollo results as hardware predictions. The tests use project userland. Snapdragon controllers, Adreno graphics, touch, UFS, and Apple userland execution remain unverified here.
 
@@ -43,7 +44,7 @@ lab="$HOME/.local/share/bolt-xnu"
 "$lab/.venv/bin/python" -B tools/test-phones.py
 ```
 
-Use `--verify-only` to repeat the offline checks and revalidate saved images and logs. The default command verifies a temporary extraction of the pinned source archive, checks both board descriptions, runs the six paired suites and verifies the results in `paired`, `services`, `mach`, `xpc`, `async-ipc` and `plist` under the lab’s `storage-lab/pac-kernel` directory. It uses local virtual disks only. No physical phone or external drive is needed.
+Use `--verify-only` to repeat the offline checks and revalidate saved images and logs. The default command verifies a temporary extraction of the pinned source archive, checks both board descriptions, runs the seven paired suites and verifies the results in `paired`, `services`, `mach`, `xpc`, `async-ipc`, `plist` and `bplist` under the lab’s `storage-lab/pac-kernel` directory. It uses local virtual disks only. No physical phone or external drive is needed.
 
 ## Adding a shared test
 
