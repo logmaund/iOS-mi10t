@@ -11,6 +11,11 @@ typedef struct {
     unsigned generation,pending,completed,timed_out,late,retries,results;
 } RpcClient;
 
+#ifdef LAB_CHANNEL
+#include "mach_channel.h"
+#include "mach_channel_lab.h"
+#endif
+
 static void rpc_lookup(RpcClient *c) {
     CHECK(!c->service && c->generation<2);
     Body b={.name=SCALE_NAME,.pid=c->client,.serial=++c->generation};
@@ -61,7 +66,11 @@ static void rpc_result(RpcClient *c,const Envelope *e) {
     unsigned serial=e->serial;
     if(serial==5) {
         CHECK(c->generation==2 && c->completed==0x1e && !c->pending);
+#ifdef LAB_CHANNEL
+        CHECK(d->count==2 && calls==3);
+#else
         CHECK(d->count==2 && calls==1);
+#endif
         c->loop.done=true;
         return;
     }
@@ -90,7 +99,9 @@ static void rpc_result(RpcClient *c,const Envelope *e) {
         if(serial==1) loop_change(&c->loop,rpc_deadline,EVFILT_TIMER,EV_ADD|EV_ONESHOT,0,15);
     } else {
         CHECK(serial==4 && calls==1 && c->results==3);
+#ifndef LAB_CHANNEL
         rpc_send(c,5);
+#endif
     }
 }
 static void rpc_receive(RpcClient *c) {
@@ -133,7 +144,7 @@ void run_rpc_loop(void) {
     uint64_t ready=pack(LOOKUP,c->client);
     CHECK(fd_transfer(REPORT,&ready,sizeof(ready),1));
     rpc_lookup(c);
-    unsigned events=0;
+    unsigned events=0,extra_blocks=0;
     while(!loop->done) {
         CHECK(++events<=9);
         struct kevent event=loop_wait(loop);
@@ -151,8 +162,17 @@ void run_rpc_loop(void) {
             } else rpc_receive(c);
         });
         CHECK(loop_drain()==1);
+#ifdef LAB_CHANNEL
+        if(c->results==3 && !loop->done && !c->pending) {
+            CHECK(!extra_blocks && disposed==24);
+            run_mach_channel(c);
+            extra_blocks=disposed-24;
+            CHECK(extra_blocks);
+            rpc_send(c,5);
+        }
+#endif
     }
-    CHECK(events==9 && disposed==25 && c->timed_out==1 && c->late==1 && c->retries==1);
+    CHECK(events==9 && disposed==25+extra_blocks && c->timed_out==1 && c->late==1 && c->retries==1);
     loop_empty(loop);
     loop_change(loop,loop->inbox,EVFILT_MACHPORT,EV_DELETE,0,0);
     CHECK(!drop_receive(loop->inbox) && !drop_send(c->service) && !drop_send(c->directory));

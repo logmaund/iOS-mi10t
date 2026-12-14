@@ -143,7 +143,7 @@ def cache_reference(cache,audit):
     return dict(images=queue,metadata=meta,provider=kernel,exports=names)
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -217,6 +217,9 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         if rpc:
             if not runloop: raise ValueError('RPC needs the event loop')
             opts.append('-DLAB_RPC')
+        if channel:
+            if not rpc: raise ValueError('Mach channel requires the scale service')
+            opts.append('-DLAB_CHANNEL')
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
@@ -240,7 +243,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -314,6 +317,11 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
             required.add('_run_rpc_loop')
             if ('_run_rpc_loop','T') not in entries:
                 raise ValueError('Missing RPC loop in lifecycle object')
+        if channel:
+            defined={symbol for symbol,kind in entries if kind=='T' and symbol.startswith('_dispatch_mach_')}
+            if len(defined)!=16 or ('_run_mach_channel','T') not in entries:
+                raise ValueError(('Mach channel definitions',sorted(defined)))
+            required.update(defined | {'_run_mach_channel'})
         for member in members:
             archived=subprocess.check_output([lab/'bin/llvm-ar','p',out/'libkernel-start.a',member])
             if archived!=(out/member).read_bytes():

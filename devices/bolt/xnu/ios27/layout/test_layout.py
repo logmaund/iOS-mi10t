@@ -14,7 +14,7 @@ import apple_build
 import frameworks as fw
 
 
-def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False):
+def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False):
     disk,report=inventory(lab,work)
     folder=lab/'storage-lab/userspace'
     cache=audit.Cache(folder/'inspect',json.loads((folder/'ipsw.json').read_text()))
@@ -36,6 +36,7 @@ def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False
         if mainqueue: report['mainqueue']=True
         if runloop: report['runloop']=True
         if rpc: report['rpc']=True
+        if channel: report['channel']=True
         if frameworks: report['frameworks']=fw.inventory(cache)
         if callbacks: report['callbacks']=list(apple_build.WRAPPERS)
         report['system']=apple_build.cache_reference(cache,audit)
@@ -52,6 +53,7 @@ def header(report,reuse=False):
             ('#define APPLE_BLOCKS 1\n' if 'blocks' in report else '')+
             ('#define APPLE_MAINQUEUE 1\n' if 'mainqueue' in report else '')+
             ('#define APPLE_RUNLOOP 1\n' if 'runloop' in report else '')+
+            ('#define LAB_CHANNEL 1\n' if 'channel' in report else '')+
             ('#define LAB_FRAMEWORKS 1\n' if 'frameworks' in report else '')+
             ('#define LAB_RPC 1\n' if 'rpc' in report else '')+
             ('#define APPLE_SYNC 1\n' if 'sync' in report else '')+
@@ -75,7 +77,7 @@ def stage(lab,work,name,report,reuse=False):
     out=work/'build'
     out.mkdir(exist_ok=True,parents=True)
     (out/'launch.h').write_text(header(report,reuse))
-    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc')}
+    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc','channel')}
     libs=apple_build.build(lab,out,name,**features) if 'libkernel' in report else []
     if name=='baseline': arm64(lab,out,layout=True,startup_libs=libs)
     else: arm64e(lab,out,initializers=True,layout=True,startup_libs=libs)
@@ -151,6 +153,9 @@ def transcript(name,report,reuse=False):
     if 'rpc' in report:
         prepared+=['LIBKERNEL RPC 3 jobs outstanding, replies 2 then 1, timeout 3, late result ignored',
                    'LIBKERNEL RPC 1 abandoned reply, new provider PID, only job 4 retried, 9 main blocks disposed']
+    if 'channel' in report:
+        prepared+=['LIBKERNEL Mach channel scale sync 52 async 54, reconnect and checkin verified',
+                   'LIBKERNEL Mach channel 3 barriers, 2 handoffs, 1 pending waiter canceled, rights returned']
     prepared+=[*dyn[:pos],'LAYOUT dependency edges '+edges]
     if reuse:
         ready=[report['rows'][1].replace('private','shared'),*report['rows'][2:-2],*prepared]
@@ -186,6 +191,7 @@ def check(text,name,report,reuse=False):
     if 'libraries' in report: mode+='Apple early malloc and pthread TSD, '
     if 'threads' in report: mode+='Apple pthread create/exit/join, '
     if 'sync' in report: mode+='Apple zone dispatch, mutex and condition variables, '
+    if 'channel' in report: mode+='Mach channel request, reply and cancellation, '
     if 'frameworks' in report: mode+='libxpc and CoreFoundation import audit, '
     if 'rpc' in report: mode+='asynchronous dictionary RPC and restart, '
     if 'runloop' in report: mode+='kqueue timers and Mach events, '
@@ -195,8 +201,8 @@ def check(text,name,report,reuse=False):
     return mode+('ARM64 classes' if name=='baseline' else 'ARM64e constructors')
 
 
-def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False):
-    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks)
+def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False):
+    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel)
     tree=work.parent/'xnu'
     if not (work/'xnu').exists(): (work/'xnu').symlink_to(tree)
     need((work/'xnu').resolve()==tree.resolve(),'Experimental kernel tree')
@@ -220,7 +226,8 @@ def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads
 MODES={'':'layout','--reuse':'reuse','--libkernel':'apple-init','--callbacks':'apple-callbacks',
        '--libraries':'apple-libs','--threads':'apple-threads','--sync':'apple-sync',
        '--dispatch':'apple-dispatch','--blocks':'apple-blocks','--mainqueue':'apple-mainqueue',
-       '--runloop':'apple-runloop','--rpc':'apple-rpc','--frameworks':'apple-frameworks'}
+       '--runloop':'apple-runloop','--rpc':'apple-rpc','--frameworks':'apple-frameworks',
+       '--channel':'apple-mach-channel'}
 
 
 def options(argv):

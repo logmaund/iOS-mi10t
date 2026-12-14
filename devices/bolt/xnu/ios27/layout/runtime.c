@@ -119,6 +119,10 @@ int layout_begin(void) {
 #ifdef LAB_RPC
     say("LIBKERNEL RPC 3 jobs outstanding, replies 2 then 1, timeout 3, late result ignored\n");
     say("LIBKERNEL RPC 1 abandoned reply, new provider PID, only job 4 retried, 9 main blocks disposed\n");
+#ifdef LAB_CHANNEL
+    say("LIBKERNEL Mach channel scale sync 52 async 54, reconnect and checkin verified\n");
+    say("LIBKERNEL Mach channel 3 barriers, 2 handoffs, 1 pending waiter canceled, rights returned\n");
+#endif
 #endif
 #endif
 #endif

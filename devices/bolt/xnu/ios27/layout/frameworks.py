@@ -1,5 +1,6 @@
 """Independent 24A446 import inventory and local interpreter name comparison."""
 from collections import Counter
+import re
 import struct
 import subprocess
 from inventory import audit
@@ -77,6 +78,14 @@ def compare(lab,work,report,matrix):
         nm=subprocess.check_output([lab/'bin/llvm-nm','-g','--defined-only',binary],text=True)
         symbols={line.split()[-1] for line in nm.splitlines() if line.strip()}
         need(symbols and '_dispatch_once' in symbols,'No interpreter symbols')
+        if report.get('channel'):
+            api={row['symbol'] for row in report['frameworks']['libxpc']['imports']
+                 if row['symbol'].startswith('_dispatch_mach_') and not row['weak']}
+            need(len(api)==16 and api<=symbols,'Missing Mach channel definition '+name)
+            disasm=subprocess.check_output([lab/'bin/llvm-objdump','-d','--no-show-raw-insn',binary],
+                                          text=True)
+            calls=set(re.findall(r'\s(?:bl|b)\s+[^\n<]*<(_dispatch_mach_\w+)>',disasm))
+            need(api<=calls,('Missing Mach call sites',name,sorted(api-calls)))
         detail=report['interpreter_names'][name]={}
         for key,image in report['frameworks'].items():
             matches=[]

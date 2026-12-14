@@ -2,6 +2,8 @@
 
 The iOS 27 build 24A446 SpringBoard framework directly loads Core Foundation. In this cache, 103 Core Foundation imports go through libSystem to libxpc. The project's [asynchronous RPC test](libkernel/libs/rpc.md) can already carry a dictionary across a Mach port. That test uses its own message format, object lifetimes and event loop. Neither interpreter defines the 103 Apple XPC names.
 
+The follow-up [Mach channel test](libkernel/libs/mach_channel.md) adds 16 libxpc name matches and tests service calls, barriers, reply handoff and cancellation. The table below remains the baseline for `--frameworks`.
+
 ## What the interpreters measured
 
 The table counts undefined symbol entries in the two cached images. Every entry resolves to a provider in the Apple cache. Both project interpreters give the same name comparison.
