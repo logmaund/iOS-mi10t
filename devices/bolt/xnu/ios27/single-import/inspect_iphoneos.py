@@ -1,4 +1,5 @@
 """Correlate paired status 109 with the first mismatching Mach-O command."""
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -16,7 +17,12 @@ LINKER = test.HERE/'../../usb-log/multi/linker.c'
 
 def prefix(path):
     # Static comparison against the pinned parser. No guest instrumentation.
-    need(digest(LINKER) == '52fbd7c199c71bcf115d2ab84ec6c6b7ddc6147d1a4fc77afdb7246aed3048e9',
+    # This is the historical status-109 audit. Its guest interpreter remains
+    # pinned to b84ffef, even when a different parser is checked out.
+    source = subprocess.check_output(['git', 'show',
+        'b84ffefa617fe9edbd6a0b6955f5e001b6442bef:devices/bolt/xnu/usb-log/multi/linker.c'],
+        cwd=test.HERE)
+    need(hashlib.sha256(source).hexdigest() == '52fbd7c199c71bcf115d2ab84ec6c6b7ddc6147d1a4fc77afdb7246aed3048e9',
          'Recheck parser ordering')
     data = path.read_bytes()
     magic, arch, subtype, kind, count, size = struct.unpack_from('<6I', data)

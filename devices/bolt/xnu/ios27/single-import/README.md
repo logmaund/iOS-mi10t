@@ -148,3 +148,59 @@ No library lookup, Swift dispatch or negative Swift control ran on this path.
 The independent 4501f22 replay checks eight startup boots and 40 prior guest
 compositor frames. The UIKit initialization stop is unchanged. There is no
 SpringBoard-rendered frame. Retain this as diagnostic evidence only.
+
+## Signed iPhoneOS split constant data
+
+The paired loader's opt-in constant build accepts the five-segment prefix
+of the original cd86c1a iPhoneOS client. Reuse its signed client and
+contract and the b84ffef and 79d74a9 C fixtures. Run from this directory
+after checking the storage policy with unused staging names.
+
+```sh
+set -eu
+umask 077
+lab="$HOME/.local/share/bolt-xnu"
+p="$lab/storage-lab/pac-kernel"
+py="$lab/.venv/bin/python"
+stage="$p/paired-import-const.stage.console"
+ui="$p/apple-sb-witness-audit.stage.const"
+df -k "$p"
+mkdir "$stage" "$ui"
+bash build_runpath.sh "$lab" "$stage/constant" constant
+for label in swift original replacement; do
+    "$py" -Bu constant.py "$lab" "$stage" "$label"
+done
+"$py" -B constant.py "$lab" "$stage" --verify
+(cd ../layout && "$py" -Bu swift_witness_audit.py "$lab" "$ui" > "$ui/replay.log" 2>&1)
+```
+
+For retained loader evidence use --verify with the promoted paired-import-const
+directory. The historical status-109 comparison reads the exact b84ffef
+parser from Git. Its retained binary and file hashes remain pinned.
+
+The new interpreter verifies the signed client's command and section
+layout, 16 KiB page boundaries, protections, SG_READ_ONLY and the length
+of the backing executable using the validated launch path. The existing
+four-page executable parsing span stays fixed. The following __LINKEDIT
+is checked as a separately bounded metadata range of at most one page.
+No bytes there are dereferenced. No additional dylib or import is admitted.
+
+The guest reduces __DATA_CONST to read-only via mprotect and queries
+its own PROC_PIDREGIONINFO for both text pages, constant data, writable
+data and link edit. Only exact current r-x/r--/rw-/r-- protections permit
+the diagnostic. Codes 130 through 135 identify file, layout, sealing or
+console failure. Codes 140 through 149 identify region or permission
+mismatches. Host transcript checks also reject missing read permission,
+writable and executable constant data.
+
+All four Swift attempts stopped with 127 at command 5,
+LC_DYLD_CHAINED_FIXUPS (offset 65536, size 696). This status requires
+the verified layout and an in-bounds fixup command. No supported fixup
+writer exists for this image. No writes were staged or applied, classic
+binds cannot target the constant page, and unsupported combinations stop
+before dependency loading or entry. The C roots separately exercise the
+unchanged classic bindings, replacement and rejection paths.
+
+The independent UI replay checks the prior 4501f22 guest. Its 40 matching
+frames come from the guest compositor. No guest Swift dispatch, UIKit
+initialization return or SpringBoard rendering is inferred.

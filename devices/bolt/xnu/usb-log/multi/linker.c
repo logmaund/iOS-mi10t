@@ -79,6 +79,10 @@ static int match(const byte *p,const byte *end,const char *s) {
     return 0;
 }
 
+#ifdef BOLT_CONST_LAYOUT
+#include "constant_layout.h"
+#endif
+
 // This build has contiguous 16 KiB segments. Keep the file bounds and the
 // virtual layout identical so PC-relative library calls see the bound data.
 static int parse(unsigned id,byte *base,size_t length) {
@@ -88,6 +92,10 @@ static int parse(unsigned id,byte *base,size_t length) {
 #ifdef BOLT_WITNESS_RPATH
     unsigned runpaths=0, witness_imports=0;
     if(id==WITNESS) data=0; // Same read-only leaf layout as libBolt.
+#endif
+#ifdef BOLT_CONST_LAYOUT
+    static const Segment *parts[5]; // single main image, as for images[APP]
+    unsigned split=0;
 #endif
     unsigned link=(2+data)*PAGE;
     if(!base || length<=link || length>link+PAGE || h->magic!=0xfeedfacf ||
@@ -99,10 +107,34 @@ static int parse(unsigned id,byte *base,size_t length) {
         if((size_t)(end-p)<sizeof(Cmd)) return 0;
         const Cmd *c=(const Cmd *)p;
         if(c->size<8 || c->size>(size_t)(end-p) || (c->size&7)) return 0;
+#ifdef BOLT_CONST_LAYOUT
+        if(split && i<5 && c->kind!=0x19) return 0;
+        if(split && i>=5) {
+            // No classic binding in a split layout. In particular the
+            // old 2*PAGE bind slot now belongs to constant data.
+            if(i==5 && c->kind==0x80000034 && c->size==16) {
+                const uint32_t *fix=(const uint32_t *)c;
+                if(fix[2]==parts[4]->offset && fix[3] && fix[3]<=parts[4]->bytes)
+                    layout_error=127; // unsupported LC_DYLD_CHAINED_FIXUPS
+            }
+            return 0;
+        }
+#endif
         if(c->kind==0x19) {
             if(c->size<sizeof(Segment)) return 0;
             const Segment *s=(const Segment *)p;
             const byte *name=(const byte *)s->name;
+#ifdef BOLT_CONST_LAYOUT
+            if(id==APP && i==seg && i<5) {
+                parts[i]=s;
+                if(i==2 && match(name,name+16,"__DATA_CONST")) split=1;
+            }
+            if(split) {
+                if(i>=5 || i!=seg || h->subtype || length!=4*PAGE) return 0;
+                if(i==4 && !constant_layout(base,parts[0],parts[1],parts[2],parts[3],parts[4]))
+                    return 0;
+            } else
+#endif
             if(id==APP && seg==0) {
                 if(!match(name,name+16,"__PAGEZERO") || s->bytes || s->prot) return 0;
             } else {
@@ -167,6 +199,9 @@ static int parse(unsigned id,byte *base,size_t length) {
 #endif
 #ifdef BOLT_WITNESS_RPATH
     if(witness_imports!=runpaths || (witness_imports && im->ndep!=1)) return 0;
+#endif
+#ifdef BOLT_CONST_LAYOUT
+    if(split) return 0;
 #endif
     const Info *f=im->info;
     if(p!=end || seg!=2+data+(id==APP) || identity!=(id!=APP) ||
@@ -271,6 +306,9 @@ static int load(unsigned id) {
 #ifdef BOLT_WITNESS_RPATH
 __attribute__((noreturn)) void link_test(byte *base,const uint64_t *stack) {
     witness_sibling=sibling_path(stack);
+#ifdef BOLT_CONST_LAYOUT
+    if(witness_sibling) app_file=(const char *)stack[5]+sizeof("executable_path=")-1;
+#endif
 #else
 __attribute__((noreturn)) void link_test(byte *base) {
 #endif
@@ -281,6 +319,9 @@ __attribute__((noreturn)) void link_test(byte *base) {
     if(mapped && !layout_inputs(base,0,1)) result=170;
 #endif
     if(!result) result=parse(APP,base,4*PAGE)?load(APP):109;
+#ifdef BOLT_CONST_LAYOUT
+    if(result==109 && layout_error) result=layout_error;
+#endif
 #ifdef BOLT_CLASS_LIBRARY
     if(!result && images[CLASSES].state==2) initialize_classes(&images[CLASSES]);
 #endif
