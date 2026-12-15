@@ -2,6 +2,28 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Controller weak hash table
+
+`--sb-weak-table` extends `88f04e9` only on the controller side. The [source model](root_model.py) checks the 53-word range containing the base path of `+[UIViewController initialize]` at `0x1848d7f24` and the 15-word Foundation `+[NSHashTable weakObjectsHashTable]` factory at `0x180b21e68` in 24A446. The guest runs the relocated base-class branch through the original global store and tail release. It verifies the mapped Foundation receiver and the original factory's request for `NSConcreteHashTable` with options 5 and capacity 0. The guest supplies the concrete class, initialization, memory management and relocated global. The cache remains read-only.
+
+The [guest table](libkernel/libs/weak_table.h) implements the [weak object collection](https://developer.apple.com/documentation/foundation/nshashtable) used in this probe. It calls `hash` and `isEqual:` on local objects, uses the runtime's weak slots, and releases each temporary strong read. It scans beyond cleared slots so that a collision followed by a release cannot create a duplicate. This single-thread test implementation is limited to eight live members. It does not implement other Foundation table modes or resizing.
+
+The [local control](libkernel/libs/root_init.h) runs before the controller. Duplicate and distinct equal keys count once. A colliding key raises the count to two. Releasing the stored member removes it even while an equal key is alive. The test checks reinsertion across the hole, reuse and an empty table after release. A weak observer confirms that the control table disappears on pool drain.
+
+The controller's separate table has two references before the pool drains and one afterward. Two insertions of a guest `UIResponder` leave one member with retain count one. Releasing it empties the table. The harness clears its test global at the end and verifies table disposal. The allocator requires exactly six additional balanced allocations on the display client.
+
+**Ownership boundary.** This completes the isolated base-class path. The ordinary runtime still cannot initialize or allocate `SBHomeScreenViewController`. Static inspection of its inherited initializer shows the next unsupported lookup, `+[NSObject instanceMethodForSelector:]` for `traitCollection` at `0x1848d7f70` and `0x1848d7f84`. That subclass branch did not run. The independent `UIView` color-space boundary and earlier guest compositor remain unchanged.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-weak-table
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-weak-table
+grep '^ROOTINIT ' "$lab/storage-lab/pac-kernel/apple-sb-weak-table/"*.log
+```
+
+Two builds, `apple-sb-weak-table` and `apple-sb-weak-table-rebuild`, ran the eight-boot matrix below. All 16 boots emitted the six expected `ROOTINIT` records, including the existing teardown control, in order. All 80 captures matched `88f04e9` byte for byte. Across 192 scenes the guest reported 1,536 deliveries, 1,152 transitions and 384 ignored duplicates. Host checks rejected 320 altered initialization traces, 608 queue mutations and 48 incorrect layout pairs.
+
 ## Custom teardown registration
 
 `--sb-teardown` extends the diagnostic at `fd52b2b`. The [guest Objective-C runtime](libkernel/libs/teardown.h) supplies the local equivalent of `_class_setCustomDeallocInitiation`. Its per-process table holds class identities. Registration is idempotent and lookup follows the superclass chain. The [final release path](libkernel/libs/main_objects.h) transitions the count to zero and clears weak slots under the ownership lock. It releases the lock before sending `_objc_initiateDealloc`. A class may defer its `dealloc` send. Retain and release during that interval cannot resurrect the object or restart teardown. See [Apple's lifetime contract](https://github.com/apple-oss-distributions/objc4/blob/main/runtime/objc-internal.h#L346-L403) and [class registration implementation](https://github.com/apple-oss-distributions/objc4/blob/main/runtime/objc-runtime-new.mm#L5692-L5708).

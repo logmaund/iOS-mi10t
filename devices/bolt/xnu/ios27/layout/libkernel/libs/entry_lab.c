@@ -76,6 +76,10 @@ unsigned lab_entry_expected(void) {
 #ifdef LAB_TEARDOWN
     // Pre-registration control, direct and inherited teardown, unrelated control.
     if(lab_display_owner) total+=4;
+#ifdef LAB_WEAK_TABLE
+    // Two concrete tables, three equal/colliding keys, one proxy member.
+    if(lab_display_owner) total+=6;
+#endif
 #endif
 #endif
     return complete?total:0;

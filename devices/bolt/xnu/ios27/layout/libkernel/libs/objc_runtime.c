@@ -18,7 +18,18 @@ static ClassRecord manager,manager_meta;
 static ClassRecord boot_provider,boot_meta;
 #ifdef LAB_PREFERENCES
 #ifdef LAB_TEARDOWN
+#ifdef LAB_WEAK_TABLE
+enum { records=34, weak_capacity=8 };
+ClassRecord lab_weak_class;
+static ClassRecord weak_meta,weak_key,key_meta;
+typedef struct {
+    Counter header;
+    unsigned initialized;
+    Counter *slots[weak_capacity];
+} WeakTable;
+#else
 enum { records=30 };
+#endif
 static ClassRecord lifetime[3],lifetime_meta[3];
 #else
 enum { records=24 };
@@ -78,6 +89,9 @@ static bool registered(const void *p) {
     if(p==&immediate) return true;
 #endif
 #ifdef LAB_TEARDOWN
+#ifdef LAB_WEAK_TABLE
+    if(p==&lab_weak_class || p==&weak_key) return true;
+#endif
     for(unsigned i=0;i<3;i++) if(p==lifetime+i) return true;
 #endif
     return p==&lab_root || p==&probe || p==&child;
@@ -102,6 +116,9 @@ bool class_isMetaClass(ClassRecord *cls) {
     if(cls==&local_meta || cls==&misc_meta) return true;
 #endif
 #ifdef LAB_TEARDOWN
+#ifdef LAB_WEAK_TABLE
+    if(cls==&weak_meta || cls==&key_meta) return true;
+#endif
     for(unsigned i=0;i<3;i++) if(cls==lifetime_meta+i) return true;
 #endif
     return cls==&lab_meta || cls==&probe_meta || cls==&child_meta;
@@ -131,6 +148,10 @@ ClassRecord *objc_lookUpClass(const char *name) {
     if(name && misc_provider.ro && !strcmp(name,misc_provider.ro->name)) return &misc_provider;
 #endif
 #ifdef LAB_TEARDOWN
+#ifdef LAB_WEAK_TABLE
+    if(name && !strcmp(name,"NSConcreteHashTable")) return &lab_weak_class;
+    if(name && !strcmp(name,"LabWeakKey")) return &weak_key;
+#endif
     if(name) for(unsigned i=0;i<3;i++)
         if(lifetime[i].ro && !strcmp(name,lifetime[i].ro->name)) return lifetime+i;
 #endif
@@ -192,6 +213,9 @@ size_t class_getInstanceSize(ClassRecord *cls) {
 #endif
     if(cls==&local_provider) return 376;
     if(cls==&misc_provider) return 48;
+#endif
+#ifdef LAB_WEAK_TABLE
+    if(cls==&lab_weak_class) return sizeof(WeakTable);
 #endif
     if(!registered(cls)) return 0;
     return cls==&lab_root?sizeof(Counter):sizeof(Accumulator);
@@ -382,6 +406,9 @@ void lab_register_boot(WordMethod getter,WordMethod read) {
 #endif
 #ifdef LAB_TEARDOWN
 #include "teardown.h"
+#ifdef LAB_WEAK_TABLE
+#include "weak_table.h"
+#endif
 #endif
 void lab_classes_init(void) {
     record(0,&lab_root,&lab_meta,NULL,"NSObject");
@@ -398,6 +425,9 @@ void lab_classes_init(void) {
     method(4,"advance:","Q24@0:8Q16",twice);
 #ifdef LAB_TEARDOWN
     lifetime_classes();
+#ifdef LAB_WEAK_TABLE
+    weak_classes();
+#endif
 #endif
 #ifdef LAB_TAGGED
     record(6,&immediate,&immediate_meta,&lab_root,"LabImmediate");

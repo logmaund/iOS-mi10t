@@ -88,7 +88,30 @@ TEARDOWN_PINS={
 }
 
 
-def inspect_start(s,ui,teardown=False):
+WEAK_PINS={
+    'start_controller':(53,'73e163e7649e1f48014377324b1ab5dae07b1b311c153c99a0284572b5641538'),
+    'weak_factory':(15,'45e642849e69098ed8ece03eca3b5a68e4983ce9b856a2210675e6bba4448863'),
+}
+
+
+def inspect_weak(s,pc):
+    foundation='/System/Library/Frameworks/Foundation.framework/Foundation'
+    table=export(s.cache,foundation,'_OBJC_CLASS_$_NSHashTable')
+    need(table==s.named(pc+37*4,'NSHashTable'),'Foundation class identity')
+    f=s.code('weak_factory',s.method(s.ptr(table),'weakObjectsHashTable'))
+    concrete=s.pair(f+3*4)
+    need(s.string(s.ptr(s.ro(concrete)+24))=='NSConcreteHashTable' and s.ptr(concrete+8)==table,
+         'Concrete hash table inheritance')
+    s.selector(f+8*4,'initWithOptions:capacity:')
+    for a,sym in [(f+5*4,'_objc_alloc'),(f+14*4,'_objc_autorelease'),
+                  (pc+40*4,'_objc_claimAutoreleasedReturnValue'),(pc+52*4,'_objc_release_x1')]:
+        need(resolve(s.cache,a,s.u(a))==export(s.cache,'/usr/lib/libobjc.A.dylib',sym),'Weak table '+sym)
+    slot=s.pair(pc+41*4,8)
+    need(slot==0x1e4061418 and s.q(slot)==0 and
+         s.u(pc+42*4)>>10&4095==s.u(pc+43*4)>>10&4095,'Controller weak table global')
+
+
+def inspect_start(s,ui,teardown=False,weak_table=False):
     objc='/usr/lib/libobjc.A.dylib'
     parent=export(s.cache,ui,'_OBJC_CLASS_$_UIResponder')
     for key,name in [('start_controller','UIViewController'),('start_view','UIView')]:
@@ -106,6 +129,7 @@ def inspect_start(s,ui,teardown=False):
             need(s.pair(ref,8)==0x1e00f3848 and s.named(ref,'NSHashTable')==0x1e6ef91b0,
                  'Hash table receiver')
             s.selector(pc+39*4,'weakObjectsHashTable')
+            if weak_table: inspect_weak(s,pc)
         else:
             cg='/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics'
             slot=export(s.cache,cg,'_kCGColorSpaceExtendedSRGB')
@@ -117,8 +141,20 @@ def inspect_start(s,ui,teardown=False):
                  'Color space constructor')
 
 
-def extend_start(add,frame,trap,teardown=False):
+def extend_start(add,frame,trap,teardown=False,weak_table=False):
+    if weak_table:
+        add('weak_factory',frame('weak_factory',10),{5:'weak_alloc',8:'weak_init',14:'weak_autorelease'},
+            {3:('_lab_weak_class',0,None)})
     for key in START_PINS:
+        if weak_table and key=='start_controller':
+            # The same base-class branch as the preceding probe, now through
+            # the store and tail release. No subclass initialization here.
+            w=frame(key,34,48)
+            add(key,w[:12]+[trap]*23+w[35:],
+                {9:'init_class',36:'register_dealloc',39:'hash_factory',40:'hash_claim',52:'hash_drop'},
+                {7:('_lab_start_controller_class',20,0),37:('_lab_hash_receiver',8,0),
+                 41:('_lab_hash_slot',8,'replace')})
+            continue
         w=frame(key,34)
         if teardown:
             # Return the next original call's argument without calling the service.
@@ -134,7 +170,7 @@ def extend_start(add,frame,trap,teardown=False):
             {7:('_lab_'+key+'_class',20,0)})
 
 
-def verify_stop(text,teardown=False):
+def verify_stop(text,teardown=False,weak_table=False):
     expected=['ROOTINIT UIResponder allocated and weak cleared',
               'ROOTINIT UIViewController +initialize stopped before _class_setCustomDeallocInitiation',
               'ROOTINIT UIView +initialize stopped before _class_setCustomDeallocInitiation',
@@ -145,6 +181,10 @@ def verify_stop(text,teardown=False):
             'ROOTINIT UIViewController registered, before +[NSHashTable weakObjectsHashTable]',
             'ROOTINIT UIView registered, before CGColorSpaceCreateWithName extended sRGB',
             expected[-1]]
+    if weak_table:
+        expected[2:3]=[
+            'ROOTINIT weak table duplicate and equal 1, collision 2, released 0',
+            'ROOTINIT UIViewController base returned, table retained after pool, member 1 then 0']
     rows=text.splitlines()
     need([r for r in rows if r.startswith('ROOTINIT ')]==expected and
          rows.index('WINDOW visibility resumed')<rows.index(expected[0]),'UIKit initialization boundary')

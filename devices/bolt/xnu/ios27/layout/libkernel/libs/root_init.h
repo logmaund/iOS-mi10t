@@ -5,7 +5,67 @@ ClassRecord *lab_start_controller_class,*lab_start_view_class;
 const unsigned char *lab_hash_receiver,*lab_colour_name;
 const unsigned char **lab_colour_slot;
 #endif
+#ifdef LAB_WEAK_TABLE
+extern void lab_ca_start_controller(ClassRecord *);
+extern Counter *lab_ca_weak_factory(const void *);
+extern bool lab_weak_cases(Counter *);
+Counter *lab_hash_slot;
+static Counter *hash_watch;
+static unsigned factories,hash_claims,old_releases;
+Counter *lab_hash_factory(const void *receiver) {
+    if(!receiver || receiver!=lab_hash_receiver || hash_watch) __builtin_trap();
+    Counter *t=lab_ca_weak_factory(receiver);
+    if(!t || object_getClass(t)!=objc_getClass("NSConcreteHashTable") ||
+       objc_storeWeak(&hash_watch,t)!=t) __builtin_trap();
+    factories++;
+    return t;
+}
+// Claim the factory's autoreleased result with an ordinary retain. The
+// autorelease pool still owns its independent release.
+Counter *lab_hash_claim(Counter *t) {
+    if(!t || t!=hash_watch || lab_retain_count(t)!=1) __builtin_trap();
+    hash_claims++;
+    return objc_retain(t);
+}
+void lab_hash_drop(Counter *unused,Counter *old) {
+    if(old || !lab_hash_slot || lab_hash_slot!=hash_watch) __builtin_trap();
+    old_releases++;
+    objc_release(old);
+}
+static int weak_factory_control(void) {
+    REQUIRE(!lab_hash_slot && !hash_watch && !factories);
+    void *pool=objc_autoreleasePoolPush();
+    Counter *t=lab_hash_factory(lab_hash_receiver);
+    REQUIRE(lab_weak_cases(t) && lab_retain_count(t)==1 && hash_watch==t);
+    objc_autoreleasePoolPop(pool);
+    REQUIRE(!hash_watch && !lab_hash_slot && factories==1 && !hash_claims && !old_releases);
+    return 1;
+}
+static int controller_table(ClassRecord *base) {
+    REQUIRE(!lab_hash_slot && !hash_watch && factories==1);
+    void *pool=objc_autoreleasePoolPush();
+    lab_ca_start_controller(base);
+    REQUIRE(factories==2 && hash_claims==1 && old_releases==1);
+    REQUIRE(lab_hash_slot && lab_hash_slot==hash_watch && lab_retain_count(lab_hash_slot)==2);
+    objc_autoreleasePoolPop(pool);
+    Counter *t=lab_hash_slot;
+    REQUIRE(t && t==hash_watch && lab_retain_count(t)==1 && !objc_msgSend(t,"count",0));
+    Counter *member=objc_alloc_init(lab_proxy_class("UIResponder"));
+    REQUIRE(member);
+    objc_msgSend(t,"addObject:",(uintptr_t)member);
+    objc_msgSend(t,"addObject:",(uintptr_t)member);
+    REQUIRE(lab_retain_count(member)==1 && objc_msgSend(t,"count",0)==1);
+    objc_release(member);
+    REQUIRE(!objc_msgSend(t,"count",0) && lab_hash_slot==t);
+    // End of isolated test. The guest owns cleanup of its relocated global.
+    lab_hash_slot=NULL;
+    objc_release(t);
+    REQUIRE(!hash_watch);
+    return 1;
+}
+#else
 extern const void *lab_ca_start_controller(ClassRecord *);
+#endif
 extern const void *lab_ca_start_view(ClassRecord *);
 static unsigned init_queries;
 ClassRecord *lab_init_class(ClassRecord *receiver) {
@@ -27,9 +87,16 @@ static int root_init_stop(ClassRecord *base,ClassRecord *child,const char *owner
     unsigned before=init_queries;
 #ifdef LAB_TEARDOWN
     REQUIRE(!lab_class_has_dealloc(base) && !lab_class_has_dealloc(child));
-    const void *operand=prefix(base);
+#ifdef LAB_WEAK_TABLE
+    if(base==lab_start_controller_class) {
+        REQUIRE(!prefix && controller_table(base));
+    } else
+#endif
+    {
+        const void *operand=prefix(base);
+        REQUIRE(operand && operand==(base==lab_start_controller_class?lab_hash_receiver:lab_colour_name));
+    }
     REQUIRE(init_queries==before+1 && lab_class_has_dealloc(base) && lab_class_has_dealloc(child));
-    REQUIRE(operand && operand==(base==lab_start_controller_class?lab_hash_receiver:lab_colour_name));
 #else
     REQUIRE(prefix(base)==base && init_queries==before+1);
 #endif
@@ -51,14 +118,24 @@ static int root_init_boundary(void) {
     REQUIRE(lab_test_dealloc());
     say("ROOTINIT local 4 disposals, 2 initiations, 1 deferred, weak cleared\n");
 #endif
+#ifdef LAB_WEAK_TABLE
+    REQUIRE(weak_factory_control());
+    say("ROOTINIT weak table duplicate and equal 1, collision 2, released 0\n");
+#endif
     lab_start_controller_class=lab_proxy_class("UIViewController");
     lab_start_view_class=lab_proxy_class("UIView");
+#ifdef LAB_WEAK_TABLE
+    REQUIRE(root_init_stop(lab_start_controller_class,lab_proxy_class("SBHomeScreenViewController"),
+                           "UIViewController",NULL));
+    say("ROOTINIT UIViewController base returned, table retained after pool, member 1 then 0\n");
+#else
     REQUIRE(root_init_stop(lab_start_controller_class,lab_proxy_class("SBHomeScreenViewController"),
                            "UIViewController",lab_ca_start_controller));
 #ifdef LAB_TEARDOWN
     say("ROOTINIT UIViewController registered, before +[NSHashTable weakObjectsHashTable]\n");
 #else
     say("ROOTINIT UIViewController +initialize stopped before _class_setCustomDeallocInitiation\n");
+#endif
 #endif
     REQUIRE(root_init_stop(lab_start_view_class,lab_proxy_class("SBHomeScreenView"),
                            "UIView",lab_ca_start_view));
