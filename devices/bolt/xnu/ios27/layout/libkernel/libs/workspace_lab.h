@@ -32,6 +32,12 @@ extern WSWindow *lab_ws_win(WSWindow *,void *,WSScene *);
 extern void lab_ws_visible(WSWindow *);
 extern uint64_t lab_display_owner;
 extern int lab_window_open(void),lab_window_present(unsigned);
+#ifdef LAB_SCENE_HOLDER
+// The existing scene is a pass-scoped record, outside the heap object table.
+// Register one non-owning slot for its lifetime. No policy query is implemented.
+typedef struct { void *isa; unsigned char reserved[56]; WSScene *holder; } WSBinder;
+_Static_assert(sizeof(WSBinder)==72 && offsetof(WSBinder,holder)==64,"Context binder layout");
+#endif
 static struct {
     WSOptions options;
     WSWorkspace workspace;
@@ -41,7 +47,13 @@ static struct {
     WSWindow window,*key;
     char option,owner,coupler,dict_class,dict,client,serial_class,serial,quality,fence;
     char domain,ids,id_class,def_class,spec,app,session,connection,settings,space,evaluator;
-    char substrate_class,binder_class,substrate,binder;
+    char substrate_class,binder_class,substrate;
+#ifdef LAB_SCENE_HOLDER
+    WSBinder binder;
+    WSScene **weak_slot;
+#else
+    char binder;
+#endif
     bool locked,started,allocated,configured,attached,shown;
     unsigned trace,bindings,updates,orders,frames[2];
 } ws;
@@ -206,8 +218,31 @@ void *lab_ws_bind_scene(void *receiver,void *cmd,void *record) {
 void *lab_ws_bind_surface(void *receiver,void *cmd,void *substrate) {
     (void)cmd;
     EV_CHECK(receiver==&ws.binder && substrate==&ws.substrate);
+#ifdef LAB_SCENE_HOLDER
+    ws.binder.isa=lab_ws_binder_class;
+    EV_CHECK(!ws.weak_slot && !ws.binder.holder);
+#endif
     return receiver;
 }
+#ifdef LAB_SCENE_HOLDER
+WSScene *lab_ws_store_holder(WSScene **slot,WSScene *scene) {
+    if(slot!=&ws.binder.holder || scene!=&ws.scene || !ws.allocated ||
+       scene->fields[43]!=&ws.binder || !scene->fields[38] || ws.weak_slot || *slot) {
+        EV_CHECK(false);
+        return NULL;
+    }
+    ws.weak_slot=slot;
+    *slot=scene;
+    return scene;
+}
+static void ws_end_scene(WSScene *scene) {
+    if(ws.weak_slot && *ws.weak_slot==scene) {
+        *ws.weak_slot=NULL;
+        ws.weak_slot=NULL;
+    }
+    ws.allocated=false;
+}
+#endif
 void *lab_ws_space(WSScene *scene) {
     EV_CHECK(scene==&ws.scene && scene->fields[43]==&ws.binder);
 #ifdef LAB_SCENE_SPACE
@@ -293,6 +328,10 @@ static int ws_connect(void) {
     REQUIRE(ca_metrics_ready(scene));
 #ifdef LAB_SCENE_SPACE
     REQUIRE(ca_space_ready(scene));
+#ifdef LAB_SCENE_HOLDER
+    REQUIRE(ws.binder.isa==lab_ws_binder_class && ws.weak_slot==&ws.binder.holder &&
+            ws.binder.holder==scene && scene->fields[43]==&ws.binder);
+#endif
 #endif
 #endif
     ws.window.isa=lab_proxy_class("UIWindow");
@@ -352,6 +391,11 @@ static int ws_close(void) {
 #ifdef LAB_SCENE_SPACE
     REQUIRE(ca_space_close());
 #endif
+#ifdef LAB_SCENE_HOLDER
+    REQUIRE(ws.allocated && ws.binder.holder==&ws.scene && ws.weak_slot==&ws.binder.holder);
+    ws_end_scene(&ws.scene);
+    REQUIRE(!ws.binder.holder && !ws.weak_slot && !ws.allocated);
+#endif
     ws.attached=ws.shown=false;
     lab_ws_started=0;
     return 1;
@@ -363,6 +407,9 @@ static void ws_report(void) {
     ca_report();
 #ifdef LAB_SCENE_SPACE
     say("LIBKERNEL SB coordinate space 4 scene stores, 4 settings bounds, 4 window frames\n");
+#ifdef LAB_SCENE_HOLDER
+    say("LIBKERNEL SB binder 4 weak scene holders, 4 cleared at teardown\n");
+#endif
 #endif
 #ifdef LAB_CONTROLLER
     st_report();

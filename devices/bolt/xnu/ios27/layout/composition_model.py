@@ -2,7 +2,7 @@
 from inventory import audit
 from frameworks import need
 from startup_source import read_source
-from entry_model import export
+from entry_model import export, resolve
 import restore_model
 
 PINS={
@@ -40,6 +40,10 @@ CA='/System/Library/Frameworks/QuartzCore.framework/QuartzCore'
 
 def inspect(lab,report):
     pins={**PINS,**SPACE_PINS} if 'scene_space' in report else PINS
+    if 'scene_holder' in report:
+        need('scene_space' in report,'Holder requires scene space')
+        pins.update(holder_call=(3,'ea6c13b01a64dcf5bdab1194b6156c79a8df100f2291567dc509dbe4d66ac477'),
+                    holder_set=(3,'4fd20c218de0b7bee04d7ee1e2d48f8bc9aaaa5545bc48ad3bf1c7ba3e3b6867'))
     s=read_source(lab,pins,'Composition')
     def cls(image,name): return export(s.cache,image,'_OBJC_CLASS_$_'+name)
     def meta(x,name): return s.method(s.ptr(x),name)
@@ -99,6 +103,16 @@ def inspect(lab,report):
              s.string(s.pair(space+15*4))=='init','Space initializer')
         need([s.u(s.pair(a+4*i,scale)) for a,i,scale in [(init,139,1),(settings,5,4),
               (effective,5,4),(effective,23,4),(effective,28,4)]]==[312,168,168,152,56],'Space ivars')
+    if 'scene_holder' in report:
+        # The setter only forwards its argument to objc_storeWeak. Pin the entire
+        # body and confirm the tail target against libobjc, independently of its name.
+        code('holder_call',init+146*4)
+        binder=s.named(init+67*4,'_UIContextBinder')
+        setter=code('holder_set',m(binder,'setContextCreationPolicyHolder:'))
+        need(s.u(s.ro(binder)+8)==72 and s.u(setter)==0xaa0203e1 and s.u(setter+4)==0x91010000 and
+             s.u(setter+8)>>26==5 and resolve(s.cache,setter+8,s.u(setter+8))==export(s.cache,'/usr/lib/libobjc.A.dylib','_objc_storeWeak'),
+             'Unexpected context holder binding')
+        s.selector(init+151*4,'_allWindowsKeepContextInBackground')
     need(set(s.ranges)==set(pins),'Incomplete composition inputs')
     return s.ranges,s.words
 
@@ -197,6 +211,13 @@ def extend(lab,report,arch,parts):
             23:'ca_store_scene',26:'ca_store_settings',27:'ws_drop21',28:'ws_drop19'},
             {12:('_lab_ca_space_ref',8,8),15:('_lab_ca_init_name',8,'add1')})
         add('space_bounds',b['space_bounds'],{1:'ca_settings_bounds'})
+    if 'scene_holder' in report:
+        # Stop immediately after the setter. No context creation request or decision.
+        w=w[:146]+list(b['holder_call'])+w[146:]
+        for i in (24,61): redirect(w,i,len(w)-1)
+        calls[148]='_lab_ca_holder_set'
+        parts['_lab_ws_scene']=(w,calls,refs)
+        add('holder_set',b['holder_set'],{2:'ws_store_holder'})
     for k in ('screen','fbs'): add(k,b[k],{2:'ca_scene_store'})
     add('rotation',frame('rotation',23,pac=2),{7:'ca_device',10:'ca_client_settings',11:'identity',
          14:'ca_server_settings',15:'identity',17:'ca_orientation',19:'ws_drop19'})
@@ -229,6 +250,7 @@ def header(ranges):
     return restore_model.header(ranges).replace('LAB_RESTORE','LAB_COMPOSITION').replace('restore_ranges','composition_ranges')
 
 
+HOLDER_LINE='LIBKERNEL SB binder 4 weak scene holders, 4 cleared at teardown'
 SPACE_LINE='LIBKERNEL SB coordinate space 4 scene stores, 4 settings bounds, 4 window frames'
 
 def lines():

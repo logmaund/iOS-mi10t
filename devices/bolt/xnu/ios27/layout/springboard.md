@@ -2,6 +2,29 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Scene context binder handoff
+
+`--sb-scene-holder` adds exactly words 146–148 of the 24A446 `UIWindowScene initWithSession:connectionOptions:` method. These load the existing binder, pass the scene and call `setContextCreationPolicyHolder:`. The [composition model](composition_model.py) verifies the selector, the 72-byte binder layout, both new source hashes and the tail branch target against the libobjc export.
+
+| Local cache address | Verified behavior |
+| --- | --- |
+| `0x184975694` | Three scene instructions leading to the setter |
+| `0x184fa81ac` | Complete setter moves the scene into the second argument, adds 64 to the binder address and tail-branches |
+| `0x180409e7c` | Resolved `objc_storeWeak` export, identified only. The guest supplies its own single-slot lifetime adapter |
+
+The setter registers a weak reference. The separate `permitContextCreationForBindable:` and `_permitContextCreationForBindingDescription:` methods were inspected only. No context request, permission decision or policy response runs in this test. The original initializer stops before word 149. The next call is `+[UIWindow _allWindowsKeepContextInBackground]` at word 151.
+
+The [workspace harness](libkernel/libs/workspace_lab.h) supplies the scene and binder records. It requires a vacant slot, registration of the exact scene at binder byte 64 after coordinate-space installation, a live reference through both frames, and zeroing at teardown before fixture reset. The harness separately drives window creation and its guest compositor still draws the test pixels. No Apple-rendered home screen is claimed.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-scene-holder
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-scene-holder
+```
+
+The two local builds in `apple-sb-scene-holder` and `apple-sb-scene-holder-rebuild` produced matching summaries. Each passed eight QEMU boots using Cortex-A55 on Bolt and Cortex-A76 on Apollo for ARM64, Cortex-A710 on both for ARM64e, and max on both for each mode. Across 16 boots the harness checked 192 holder lifetimes. Each boot retained all 300 prior SpringBoard log lines, added three holder summaries and matched the previous final panel PNG exactly.
+
 ## Scene coordinate space
 
 `--sb-scene-space` uses the same 24A446 launch path as `--sb-notifications`. The [composition model](composition_model.py) continues the relocated `UIWindowScene initWithSession:connectionOptions:` from word 117 through 145. Five extra pinned ranges cover that continuation, the UIScene settings-scene and effective-settings lookups, and the coordinate-space initializer and bounds getter. The primary scene has no parent or overrides. Its effective settings come from the local FrontBoard record. Unsupported inherited or synthesized settings stop the test.

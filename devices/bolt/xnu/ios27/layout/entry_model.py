@@ -710,6 +710,9 @@ def next_messages(lab,work,report):
     if 'scene_space' in report:
         result['application'].update(scene='UIWindowScene through word 145, coordinate space stored',
             scene_stop=dict(word=146,next_selector='setContextCreationPolicyHolder:',call_word=148,executed=False))
+    if 'scene_holder' in report:
+        result['application'].update(scene='UIWindowScene through word 148, weak binder holder stored',
+            scene_stop=dict(word=149,next_selector='_allWindowsKeepContextInBackground',call_word=151,executed=False))
     if 'controller' in report:
         from controller_model import continuation
         continuation(cache,entry,result)
