@@ -155,7 +155,7 @@ def error_table():
             'static const unsigned short error_offsets[]={'+','.join(map(str,offsets))+'};\n')
 
 
-def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False,migration=False,wallpaper=False,snapshots=False,chrono=False,uikit=False,events=False,workspace=False,composition=False,controller=False,splash=False,buttons=False,restart=False,appearance=False,preferences=False,policy=False,alerts=False,notification_center=False,scene_space=False,scene_holder=False,visibility=False,home=False):
+def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False,migration=False,wallpaper=False,snapshots=False,chrono=False,uikit=False,events=False,workspace=False,composition=False,controller=False,splash=False,buttons=False,restart=False,appearance=False,preferences=False,policy=False,alerts=False,notification_center=False,scene_space=False,scene_holder=False,visibility=False,scene_queue=False,home=False):
     xnu=lab/'xnu-12377-hakios'
     src=xnu/'libsyscall'
     sdk=lab/'xnu-12377-hakios-deps/sdk/iPhoneOS16.5.xnu.sdk'
@@ -401,6 +401,9 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
         if visibility:
             if not scene_holder or home: raise ValueError('Visibility requires isolated scene holder test')
             opts.append('-DLAB_VISIBILITY')
+        if scene_queue:
+            if not visibility: raise ValueError('Scene queue requires the visibility test')
+            opts.append('-DLAB_SCENE_QUEUE')
         pthread=here/'libs/lifecycle.c' if threads else staged/'pthread_tsd.c'
         sources=[here/'libs/arena.c',pthread]
         if sync: sources.append(here/'libs/zones.c')
@@ -445,7 +448,7 @@ def build(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,
     subprocess.run([lab/'bin/llvm-ar','rcsD','libkernel-start.a',*archive_objects],cwd=out,check=True)
     return ['libkernel-start.a']
 
-def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False,migration=False,wallpaper=False,snapshots=False,chrono=False,uikit=False,events=False,workspace=False,composition=False,controller=False,splash=False,buttons=False,restart=False,appearance=False,preferences=False,policy=False,alerts=False,notification_center=False,scene_space=False,scene_holder=False,visibility=False):
+def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False,migration=False,wallpaper=False,snapshots=False,chrono=False,uikit=False,events=False,workspace=False,composition=False,controller=False,splash=False,buttons=False,restart=False,appearance=False,preferences=False,policy=False,alerts=False,notification_center=False,scene_space=False,scene_holder=False,visibility=False,scene_queue=False):
     binaries=['linker.lld'] if name=='baseline' else ['dyld']
     if libraries and name=='baseline': binaries.append('dyld')
     required={'___libkernel_init','___libkernel_init_late','_mach_init','__mach_fork_child',
@@ -661,6 +664,8 @@ def verify(lab,out,name,callbacks=False,libraries=False,threads=False,sync=False
         if workspace:
             required.update(('_lab_ws_start','_lab_ws_init','_lab_ws_scene','_lab_ws_win',
                              '_lab_ws_visible','_lab_ws_front','_lab_window_present'))
+        if scene_queue:
+            required.update(('_lab_scene_post','_lab_scene_receive'))
         if visibility:
             required.update(('_lab_window_sample','_lab_visibility_tick'))
         if scene_holder:

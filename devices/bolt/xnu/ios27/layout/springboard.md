@@ -2,6 +2,31 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Queued scene lifecycle notifications
+
+`--sb-scene-queue` keeps the `fc3b589` surface, two queued updates and UIKit initializer endpoint. It adds an in-task Mach inbox to the [guest event source](libkernel/libs/runloop.h). After the original three input callbacks, the [pump](libkernel/libs/event_lab.h) leaves the source open. Each subsequent turn of the relocated GraphicsServices `GSEventRun` loop calls the guest mode adapter, which receives one notification via `EVFILT_MACHPORT`. The receiver verifies the serial number in each message and rearms the filter between deliveries. A final empty-queue check precedes teardown.
+
+The [guest adapter](libkernel/libs/scene_queue.h) posts synthetic events and consumes only the received payload. Each scene must receive these eight events in order.
+
+| Delivery | Event | Expected result |
+| --- | --- | --- |
+| 1–2 | Will enter foreground, did become active | Draw the first frame |
+| 3 | Did become active again | Preserve the live surface and cursor |
+| 4–5 | Will resign active, did enter background | Defer two redraw requests |
+| 6 | Did enter background again | Keep the first frame and deferred count |
+| 7–8 | Will enter foreground, did become active | Present the pending second frame once |
+
+The host checks the received event and presentation order, the same three panel states as the visibility test, and the orientation and scene-lifetime regressions. Apple code supplies selected SpringBoard startup excerpts and the relocated GraphicsServices loop and UIKit window and scene methods. The lifecycle event producer, receiver, transition logic and software pixels belong to the guest harness. No Apple scene delegate or system compositor handles these messages. The next independent rendering dependency is a SpringBoard-owned root view and layer tree that can supply content to this existing surface.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-scene-queue
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-scene-queue
+```
+
+Two builds in `apple-sb-scene-queue` and `apple-sb-scene-queue-rebuild` completed the same eight-boot matrix each. Bolt used Cortex-A55 and Apollo used Cortex-A76 for baseline ARM64. Both ran Cortex-A710 for ARM64e and max in each mode. The 192 scene passes verified 1,536 queued deliveries, 1,152 transitions and 384 ignored duplicates. The display owner logged all eight notifications in each boot. Each of the 48 panel captures matched the corresponding saved visibility checkpoint byte for byte. Host checks also rejected 608 trace variants with one record removed, repeated or interchanged with its neighbor.
+
 ## Foreground and background visibility
 
 `--sb-visibility` keeps the `51249a2` initializer endpoint. The original UIKit scene prefix runs through word 148. The earlier SpringBoard launch excerpts and selected UIKit window, orientation and QuartzCore layer methods remain in the test. The [guest scene adapter](libkernel/libs/scene_visibility.h) supplies the lifecycle transitions and draw scheduling on the existing key window. Apple background policy, graphics-context creation and system scene delivery are outside this workload.

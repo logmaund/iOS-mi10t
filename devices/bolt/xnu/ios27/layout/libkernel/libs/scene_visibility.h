@@ -47,6 +47,9 @@ static int scene_display_if_needed(Visibility *v) {
     v->next++;
     return 1;
 }
+#ifdef LAB_SCENE_QUEUE
+#include "scene_queue.h"
+#else
 static int scene_visibility(bool display) {
     Visibility v={.scene=ws.window.scene,.display=display};
     uint64_t first=0,paused=0;
@@ -76,3 +79,4 @@ static int scene_visibility(bool display) {
     }
     return 1;
 }
+#endif

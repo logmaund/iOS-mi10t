@@ -112,6 +112,18 @@ def verify_frame(data,phone,composition=False):
     need(hashlib.sha256(scan).hexdigest()==(COMPOSED if composition else FRAMES)[phone.name],'Unexpected panel pixels '+phone.name)
 
 
+def verify_lifecycle(text):
+    # Include presentation markers so duplicate deliveries must bracket the
+    # correct surface state, not merely appear somewhere in a complete log.
+    observed=[row for row in text.splitlines() if row.startswith(('WINDOW queue ','WINDOW visibility '))]
+    expected=['queue willEnterForeground','queue didBecomeActive','visibility foreground',
+              'queue didBecomeActive','queue duplicate ignored','queue willResignActive',
+              'queue didEnterBackground','visibility background','queue didEnterBackground',
+              'queue duplicate ignored','queue willEnterForeground','queue didBecomeActive',
+              'visibility resumed']
+    need(observed==['WINDOW '+row for row in expected],'Scene notification delivery order')
+
+
 def verify_visibility(log,phone,text):
     markers=['MiniIOMobileFramebuffer: swap 1 layer','WINDOW visibility foreground',
              'WINDOW visibility background','MiniIOMobileFramebuffer: swap 2 layer',

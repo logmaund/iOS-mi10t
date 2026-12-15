@@ -182,10 +182,46 @@ unsigned lab_ev_next_source(unsigned index) {
     ui_source.delivered++;
     return e.ident;
 }
+#ifdef LAB_SCENE_QUEUE
+// Carry each synthetic notification in its own guest Mach message. The user
+// signal filter would coalesce repeated triggers and hide duplicate deliveries.
+static unsigned scene_received;
+void lab_scene_post(unsigned kind) {
+    CHECK(pthread_self()==initial && ui_source.done && ui_source.delivered==3 && kind<4);
+    if(!ui_source.inbox) {
+        CHECK(!ui_source.sent);
+        scene_received=0;
+        ui_source.inbox=allocate_port();
+        CHECK(ui_source.inbox);
+        loop_change(&ui_source,ui_source.inbox,EVFILT_MACHPORT,EV_ADD|EV_DISPATCH,0,0);
+    }
+    Buffer packet;
+    unsigned id=7200+4*ui_source.sent+kind;
+    packet.h=(Header){MAKE_SEND,sizeof(Header),ui_source.inbox,0,0,id};
+    CHECK(!message(&packet,SEND|QUEUE_CALL,0));
+    ui_source.sent++;
+}
+unsigned lab_scene_receive(void) {
+    CHECK(pthread_self()==initial && ui_source.inbox && scene_received<ui_source.sent);
+    if(scene_received) loop_change(&ui_source,ui_source.inbox,EVFILT_MACHPORT,EV_ENABLE,0,0);
+    struct kevent e=loop_wait(&ui_source);
+    CHECK(e.filter==EVFILT_MACHPORT && e.ident==ui_source.inbox && e.data==ui_source.inbox);
+    unsigned id=loop_receive(&ui_source);
+    CHECK(id>=7200 && (id-7200)/4==scene_received);
+    scene_received++;
+    return (id-7200)%4;
+}
+#endif
 #ifdef LAB_VISIBILITY
 // Provide a bounded sampling interval for the host between lifecycle events.
-// Use a new timer since the original input source has already been drained.
+// The queued mode keeps the UI source alive, with Mach delivery disabled during each callback.
 void lab_visibility_tick(void) {
+#ifdef LAB_SCENE_QUEUE
+    CHECK(pthread_self()==initial && ui_source.done && ui_source.inbox && scene_received);
+    loop_change(&ui_source,loop_timer,EVFILT_TIMER,EV_ADD|EV_ONESHOT,0,1200);
+    struct kevent e=loop_wait(&ui_source);
+    CHECK(e.filter==EVFILT_TIMER && e.ident==loop_timer && e.data>0);
+#else
     CHECK(pthread_self()==initial && !ui_source.done);
     EventLoop timer={.fd=syscall6(loop_kqueue,0,0,0,0,0,0)};
     CHECK(timer.fd>=0);
@@ -193,10 +229,19 @@ void lab_visibility_tick(void) {
     struct kevent e=loop_wait(&timer);
     CHECK(e.filter==EVFILT_TIMER && e.ident==loop_timer && e.data>0);
     CHECK(!syscall6(SYS_close,timer.fd,0,0,0,0,0));
+#endif
 }
 #endif
 void lab_ev_close_source(void) {
     CHECK(ui_source.done && ui_source.delivered==3);
+#ifdef LAB_SCENE_QUEUE
+    CHECK(scene_received==8 && ui_source.sent==scene_received && ui_source.inbox);
+    loop_change(&ui_source,ui_source.inbox,EVFILT_MACHPORT,EV_ENABLE,0,0);
+    loop_empty(&ui_source);
+    loop_change(&ui_source,ui_source.inbox,EVFILT_MACHPORT,EV_DELETE,0,0);
+    CHECK(!drop_receive(ui_source.inbox));
+    ui_source.inbox=0;
+#endif
     loop_empty(&ui_source);
     loop_change(&ui_source,loop_signal,EVFILT_USER,EV_DELETE,0,0);
     CHECK(!syscall6(SYS_close,ui_source.fd,0,0,0,0,0));

@@ -317,6 +317,19 @@ void lab_ev_frame_end(void *owner,void *cmd,void *token) {
 unsigned lab_ev_pump(void *mode,unsigned once,double interval) {
     uint64_t bits;
     memcpy(&bits,&interval,sizeof(bits));
+#ifdef LAB_SCENE_QUEUE
+    if(ev.iter==3) {
+        EV_CHECK(mode==&default_mode && !once && bits==lab_ev_interval && !ev.closed &&
+                 lab_ev_handler==lab_ev_callback && !ev.input && !ev.held && !ev.phase);
+        if(bad) return 1;
+        EV_CHECK(lifecycle_pump());
+        if(bad) return 1;
+        if(lifecycle.received<8) return 0;
+        lab_ev_close_source();
+        ev.closed=true;
+        return 1;
+    }
+#endif
     EV_CHECK(mode==&default_mode && !once && bits==lab_ev_interval && ev.iter<3 &&
              !ev.closed && lab_ev_handler==lab_ev_callback);
     if(bad) return 1;
@@ -330,9 +343,14 @@ unsigned lab_ev_pump(void *mode,unsigned once,double interval) {
     ev.iter++;
     EV_CHECK(ev.frames==ev.iter && !ev.held && !ev.attached && !ev.phase);
     if(ev.iter<3) return 0;
+#ifdef LAB_SCENE_QUEUE
+    EV_CHECK(lifecycle_begin());
+    return bad?1:0;
+#else
     lab_ev_close_source();
     ev.closed=true;
     return 1;
+#endif
 }
 int lab_ev_finish(void) {
     REQUIRE(!bad && ev.closed && ev.complete && ev.iter==3 && ev.frames==3 && ev.sent==2 &&
