@@ -17,6 +17,9 @@ typedef struct {
     unsigned char flags[8];
     unsigned nesting,locks,count,commits,failed;
     Model *children[3];
+#ifdef LAB_ROOT_LAYOUT
+    unsigned layout_only;
+#endif
 } Transaction;
 _Static_assert(offsetof(Transaction,lock)==116 && offsetof(Transaction,depth)==120 &&
                offsetof(Layer,model)==16 && sizeof(Layer)==48,"QuartzCore layout");
@@ -64,7 +67,11 @@ void lab_ca_store_hidden(Model *m,unsigned key,unsigned type,unsigned mask,unsig
     m->hidden=value;
 }
 void lab_ca_flush(Transaction *t) {
-    MODEL_CHECK(t==&tx && !tx.lock && tx.count==3 && tx.locks==3 && tx.nesting==1);
+    unsigned expected=3;
+#ifdef LAB_ROOT_LAYOUT
+    if(tx.layout_only) expected=0;
+#endif
+    MODEL_CHECK(t==&tx && !tx.lock && tx.count==expected && tx.locks==expected && tx.nesting==1);
     tx.nesting=0;
     tx.commits++;
 }

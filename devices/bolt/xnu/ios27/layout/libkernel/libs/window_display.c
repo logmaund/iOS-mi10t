@@ -75,6 +75,44 @@ static int window_swap(void) {
     DISPLAY(!connect_method(panel.framebuffer,FB_SWAP_END,NULL,0,request,sizeof(request),NULL,0,NULL,0));
     return 1;
 }
+#ifdef LAB_ROOT_LAYOUT
+// A bounds-only transaction on the UIView's backing model. Neither a new
+// display connection nor a second IOSurface is used.
+extern int lab_root_layout_frame(void *,double *);
+extern void lab_visibility_tick(void);
+static Layer root_layer;
+static Model root_model;
+void *lab_root_layer_open(void *cls) {
+    if(!cls || !panel.pixels || panel.swaps || root_layer.model) return NULL;
+    root_layer.opaque[0]=cls;
+    root_layer.model=&root_model;
+    return &root_layer;
+}
+Bounds lab_root_read_bounds(Layer *layer) {
+    if(layer!=&root_layer || layer->model!=&root_model) return (Bounds){0};
+    return layer->model->bounds;
+}
+int lab_root_draw(void *raw,unsigned width) {
+    Layer *layer=raw;
+    DISPLAY(layer==&root_layer && panel.pixels && !panel.swaps);
+    lab_ca_current=&tx;
+    tx=(Transaction){.depth=&tx.nesting,.layout_only=1};
+    lab_ca_begin();
+    lab_ca_bounds(layer,NULL,(Bounds){0,0,width,HEIGHT});
+    lab_ca_commit();
+    DISPLAY(!tx.failed && tx.commits==1 && !tx.nesting && !tx.count);
+    double frame[4]={0};
+    DISPLAY(lab_root_layout_frame(layer,frame));
+    DISPLAY(frame[0]==0 && frame[1]==0 && frame[2]==width && frame[3]==HEIGHT);
+    // The diagnostic brushes are fixed. Only the child's layout controls coverage.
+    box(panel.pixels,0,0,WIDTH,HEIGHT,0x14233e);
+    box(panel.pixels,frame[0],frame[1],frame[2],frame[3],0x38cba1);
+    DISPLAY(window_swap());
+    say(width==375?"WINDOW root child width 375\n":"WINDOW root child width 750\n");
+    lab_visibility_tick();
+    return 1;
+}
+#endif
 #ifdef LAB_HOME
 #include "daybreak.h"
 #endif

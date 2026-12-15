@@ -34,6 +34,7 @@ def panel_base(text,phone):
 def capture_boot(boot,lab,image,cpu,log,phone,disk,seconds):
     png=log.with_suffix('.png')
     first=paused=False
+    sample=0
     png.unlink(missing_ok=True)
     log.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(dir='/tmp') as folder, ThreadPoolExecutor(1) as pool:
@@ -44,15 +45,24 @@ def capture_boot(boot,lab,image,cpu,log,phone,disk,seconds):
             time.sleep(0.08)
             if not log.exists(): continue
             text=log.read_text(errors='replace')
-            if 'WINDOW visibility foreground' in text and not first:
+            root='WINDOW root SBHomeScreenViewController' in text
+            if root and sample==0 and 'WINDOW root child width 375' in text:
+                need('MiniIOMobileFramebuffer: swap 2 layer' not in text,'Missed first root frame')
+                dest=log.with_suffix('.root-375.png')
+                sample=1
+            elif root and sample==1 and 'WINDOW root child width 750' in text:
+                need('MiniIOMobileFramebuffer: swap 3 layer' not in text,'Missed second root frame')
+                dest=log.with_suffix('.root-750.png')
+                sample=2
+            elif 'WINDOW visibility foreground' in text and not first:
                 need('WINDOW visibility background' not in text,'Missed foreground capture')
                 dest=log.with_suffix('.foreground.png')
                 first=True
             elif 'WINDOW visibility background' in text and not paused:
-                need('MiniIOMobileFramebuffer: swap 2 layer' not in text,'Missed background capture')
+                need(f'MiniIOMobileFramebuffer: swap {4 if root else 2} layer' not in text,'Missed background capture')
                 dest=log.with_suffix('.background.png')
                 paused=True
-            elif 'WINDOW owner submitted' in text and 'MiniIOMobileFramebuffer: swap 2 layer' in text:
+            elif 'WINDOW owner submitted' in text and f'MiniIOMobileFramebuffer: swap {4 if root else 2} layer' in text:
                 dest=png
             else: continue
             output.unlink(missing_ok=True)
@@ -124,9 +134,40 @@ def verify_lifecycle(text):
     need(observed==['WINDOW '+row for row in expected],'Scene notification delivery order')
 
 
-def verify_visibility(log,phone,text):
-    markers=['MiniIOMobileFramebuffer: swap 1 layer','WINDOW visibility foreground',
-             'WINDOW visibility background','MiniIOMobileFramebuffer: swap 2 layer',
+def verify_root_order(text):
+    markers=['WINDOW queue willEnterForeground','WINDOW queue didBecomeActive',
+             'WINDOW root SBHomeScreenViewController.loadView -> SBHomeScreenView -> layer',
+             'MiniIOMobileFramebuffer: swap 1 layer','WINDOW root child width 375',
+             'MiniIOMobileFramebuffer: swap 2 layer','WINDOW root child width 750',
+             'MiniIOMobileFramebuffer: swap 3 layer','WINDOW visibility foreground']
+    need(all(x in text for x in markers) and all(text.count(x)==1 for x in markers[2:]) and
+         all(text.index(a)<text.index(b) for a,b in zip(markers,markers[1:])),'Root layout sequence')
+
+
+def verify_root_pixels(log,phone):
+    w,h=phone.width,phone.height
+    def capture(width):
+        image=log.with_suffix(f'.root-{width}.png').read_bytes()
+        need(image[16:24]==struct.pack('>II',w,h),'Root capture geometry')
+        raw=zlib.decompress(image[41:-16])
+        need(len(raw)==h*(w*3+1),'Root capture scanlines')
+        # Exhaustively check the interior on every scanline, excluding just
+        # the two edge pixels that the emulator scaler may interpolate.
+        edge=w*width//1125
+        left=bytes.fromhex('38cba1')*(edge-1)
+        right=bytes.fromhex('14233e')*(w-edge-1)
+        for y in range(h):
+            i=y*(w*3+1)
+            need(raw[i]==0 and raw[i+1:i+1+len(left)]==left and
+                 raw[i+1+3*(edge+1):i+1+3*w]==right,f'Root boundary {width} row {y}')
+        return raw
+    a,b=capture(375),capture(750)
+    need(a!=b,'No visible change in root layout')
+
+
+def verify_visibility(log,phone,text,root=False):
+    markers=[f'MiniIOMobileFramebuffer: swap {3 if root else 1} layer','WINDOW visibility foreground',
+             'WINDOW visibility background',f'MiniIOMobileFramebuffer: swap {4 if root else 2} layer',
              'WINDOW visibility resumed','WINDOW owner submitted 2 IOSurface swaps']
     need(all(text.count(m)==1 for m in markers) and
          all(text.index(x)<text.index(y) for x,y in zip(markers,markers[1:])),
@@ -146,7 +187,7 @@ def verify_visibility(log,phone,text):
             need(scan[pos:pos+3].hex()==rgb,'Visibility pixel '+log.name)
 
 
-def verify_panels(work,composition=False,visibility=False):
+def verify_panels(work,composition=False,visibility=False,root=False):
     from phone_pair import targets
     from test_layout import MATRIX
     total=0
@@ -156,7 +197,10 @@ def verify_panels(work,composition=False,visibility=False):
             verify_frame(log.with_suffix('.png').read_bytes(),phone,composition)
             text=log.read_text(errors='replace')
             panel_base(text,phone)
-            if visibility: verify_visibility(log,phone,text)
+            if root:
+                verify_root_order(text)
+                verify_root_pixels(log,phone)
+            if visibility: verify_visibility(log,phone,text,root)
             marker='WINDOW owner submitted 2 IOSurface swaps'
             owner_start=text.find('REUSE second exited 57, restarting alone')
             need(text.count(marker)==1 and 0<=owner_start<text.find(marker) and
@@ -165,6 +209,6 @@ def verify_panels(work,composition=False,visibility=False):
             swaps=re.findall(r'^MiniIOMobileFramebuffer: swap (\d+) layer 0: surface (\d+) '
                              r"\(1125x2436 'BGRA'\) from 0,0 1125x2436 to 0,0 1125x2436, layers set 0xf$",
                              text,re.M)
-            need(swaps==[(str(i+1),str(i//2+1)) for i in range(2)],'Window swaps '+log.name)
+            need(swaps==[(str(i+1),'1') for i in range(4 if root else 2)],'Window swaps '+log.name)
             total+=1
-    print('PASS',total,'panel captures with two full-size swaps each')
+    print('PASS',total,'panels with two root and two visibility swaps each' if root else 'panel captures with two full-size swaps each')

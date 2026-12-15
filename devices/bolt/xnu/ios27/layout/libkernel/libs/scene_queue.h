@@ -1,6 +1,9 @@
 // Only the guest queue callback can advance scene state in this workload.
 // Synthetic input is sent in small batches. Each notification gets its own
 // turn of the relocated GSEventRun loop, including the two intentional duplicates.
+#ifdef LAB_ROOT_LAYOUT
+#include "root_layout.h"
+#endif
 extern void lab_scene_post(unsigned);
 extern unsigned lab_scene_receive(void);
 static struct {
@@ -32,6 +35,9 @@ static int lifecycle_dispatch(SceneEvent event) {
     uint64_t paused;
     switch(event) {
     case DidBecomeActive:
+#ifdef LAB_ROOT_LAYOUT
+        if(v->display && !v->next) REQUIRE(root_probe());
+#endif
         REQUIRE(scene_display_if_needed(v));
         if(v->next==1) {
             if(v->display) {

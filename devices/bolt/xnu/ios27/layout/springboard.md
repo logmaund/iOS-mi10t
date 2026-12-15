@@ -2,6 +2,30 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Isolated SpringBoard root layout
+
+`--sb-root-layout` measures a layout change on the same guest IOSurface as `c8f1ba9`. Full SpringBoard window ownership remains unverified. The guest class inventory lists both `SBHomeScreenViewController` and `SBHomeScreenView` as metadata only at `+initialize`. The next independent dependency is UIKit class initialization and the controller's actual `setView:` lifecycle. Creating a controller through SpringBoard's own scene startup is still outstanding. The existing UIKit scene prefix stops after word 148. This experiment never asks for a system graphics context.
+
+The [source checks](root_model.py) pin 11 additional method ranges from 24A446, their selectors, field offsets and class references. At the display owner's first queued activation the [isolated receiver test](libkernel/libs/root_layout.h) checks class, method owner and image identity. The relocated SpringBoard `loadView` requests an `SBHomeScreenView`, calls its initializer, supplies the view to the controller and releases its temporary reference. UIKit's `viewIfLoaded`, `_existingView` and `layer` methods read back the same objects. SpringBoard's initializer installs a legibility child. The test requires that child to match the one retrieved by its getter. The guest supplies receiver storage, allocation, superclass adapters, subview attachment, controller retention and backing-layer storage. This verifies the reference chain inside the fixture only.
+
+The test changes the backing layer's bounds width from 375 to 750 with the relocated QuartzCore setter. SpringBoard's `layoutSubviews` reads UIKit bounds and sends the child its new frame. The [guest renderer](libkernel/libs/window_display.c) uses that frame and two fixed colors to expose the layout on the 1125 × 2436 surface. No Apple artwork, icon content or Apple-rendered pixels are present. The [panel verifier](panel_capture.py) checks ordering and both color regions on every row, allowing two scaling-edge pixels. Each boot then completes the existing foreground, paused and resumed checks.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-root-layout
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-root-layout
+```
+
+Two builds, `apple-sb-root-layout` and `apple-sb-root-layout-rebuild`, ran the same eight-boot matrix described below. All 16 boots reproduced their profile's two layout captures. The table gives zero-based columns and SHA-256 prefixes of the raw QMP PNG files.
+
+| Profile | Columns changed | Pixels changed | .root-375.png | .root-750.png |
+| --- | --- | ---: | --- | --- |
+| Bolt | 479–960 including both blended edges | 1,233,920 | `323117be41ed` | `7deb7aa82b13` |
+| Apollo | 360–719 | 864,000 | `6d2fac6a24ed` | `953f36c5d5db` |
+
+All 48 visibility images matched the saved queue checkpoint byte for byte. Across 192 scene passes, orientation, binder teardown and event totals remained unchanged at 1,536 deliveries, 1,152 transitions and 384 ignored duplicates. Separate host checks rejected 48 repeated or reversed layout pairs and 608 missing, duplicated or reordered queue trace variants.
+
 ## Queued scene lifecycle notifications
 
 `--sb-scene-queue` keeps the `fc3b589` surface, two queued updates and UIKit initializer endpoint. It adds an in-task Mach inbox to the [guest event source](libkernel/libs/runloop.h). After the original three input callbacks, the [pump](libkernel/libs/event_lab.h) leaves the source open. Each subsequent turn of the relocated GraphicsServices `GSEventRun` loop calls the guest mode adapter, which receives one notification via `EVFILT_MACHPORT`. The receiver verifies the serial number in each message and rearms the filter between deliveries. A final empty-queue check precedes teardown.

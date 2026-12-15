@@ -44,6 +44,9 @@ def inspect(lab,report):
         need('scene_space' in report,'Holder requires scene space')
         pins.update(holder_call=(3,'ea6c13b01a64dcf5bdab1194b6156c79a8df100f2291567dc509dbe4d66ac477'),
                     holder_set=(3,'4fd20c218de0b7bee04d7ee1e2d48f8bc9aaaa5545bc48ad3bf1c7ba3e3b6867'))
+    if 'root_layout' in report:
+        import root_model
+        pins={**pins,**root_model.PINS}
     s=read_source(lab,pins,'Composition')
     def cls(image,name): return export(s.cache,image,'_OBJC_CLASS_$_'+name)
     def meta(x,name): return s.method(s.ptr(x),name)
@@ -113,6 +116,7 @@ def inspect(lab,report):
              s.u(setter+8)>>26==5 and resolve(s.cache,setter+8,s.u(setter+8))==export(s.cache,'/usr/lib/libobjc.A.dylib','_objc_storeWeak'),
              'Unexpected context holder binding')
         s.selector(init+151*4,'_allWindowsKeepContextInBackground')
+    if 'root_layout' in report: root_model.inspect(s,UI)
     need(set(s.ranges)==set(pins),'Incomplete composition inputs')
     return s.ranges,s.words
 
@@ -243,6 +247,9 @@ def extend(lab,report,arch,parts):
         if key=='bounds': calls[14]='ca_unexpected'
         add(key,w,calls,{first:('_lab_guard_cell',8,8),second:('_lab_guard_cell',9,9)})
     add('hidden',b['hidden'],{7:'ca_store_hidden'})
+    if 'root_layout' in report:
+        import root_model
+        root_model.extend(add,frame,b)
     parts['_proc_setthread_cpupercent']=parts.pop('_proc_setthread_cpupercent')
 
 
