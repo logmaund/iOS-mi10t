@@ -2,6 +2,31 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## UIKit class initialization boundary
+
+`--sb-root-init` checks the first missing operation on the path to ordinary SpringBoard view ownership. A passing run means the test observed the expected stop. **The controller did not acquire a view.** The isolated layout and display regression from `8a2dd4b` finishes before this probe starts. Its setup, retention counter, bounds changes and software pixels provide no evidence of ownership in UIKit.
+
+The [guest test](libkernel/libs/root_init.h) first allocates and initializes a supported `UIResponder` proxy through the guest runtime, observes its weak reference clearing after release and verifies the live count. It resolves the metaclass methods inherited by `SBHomeScreenViewController` and `SBHomeScreenView` from UIKit. The guest dispatcher reports metadata only. The allocator refuses both base classes and both subclasses. The test makes no change to eligibility.
+
+For diagnosis only, the [source model](root_model.py) checks 37 words of each UIKit class initializer from 24A446 and validates both external callees against libobjc. The guest separately exercises the relocated base-class paths on the two class records. The guest supplies class lookup via `objc_opt_class`. The original equality branch at word 11 takes the base-class path to word 35. The diagnostic returns the registration argument to the test there, without calling word 36 or resuming initialization.
+
+| Method | Start | Last executed source word | First unavailable call |
+| --- | --- | --- | --- |
+| `+[UIViewController initialize]` | `0x1848d7f24` | `0x1848d7fb0` | `0x1848d7fb4` |
+| `+[UIView initialize]` | `0x1848d9204` | `0x1848d9290` | `0x1848d9294` |
+
+Both calls resolve to `_class_setCustomDeallocInitiation` (Mach-O symbol `__class_setCustomDeallocInitiation`). The guest lacks registration and last-release dispatch to the two UIKit `-_objc_initiateDealloc` implementations. The next ordinary dependency is support for that lifecycle in the guest Objective-C runtime. No class is marked ready here. Normal controller initialization, `setView:`, retention across layout and release at teardown remain unverified. The scene and graphics-context endpoints are unchanged.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-root-init
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-root-init
+grep '^ROOTINIT ' "$lab/storage-lab/pac-kernel/apple-sb-root-init/"*.log
+```
+
+Two separate builds in `apple-sb-root-init` and `apple-sb-root-init-rebuild` ran eight boots each using the matrix below. All 16 recorded the same four `ROOTINIT` lines after the display regression. The control adds exactly one typed allocation and release to the display client. All 80 QMP frames matched `8a2dd4b` byte for byte. Across 192 scene passes the guest reported 1,536 deliveries, 1,152 transitions and 384 duplicates ignored. Separate host checks rejected 224 altered initialization traces, 608 queue trace mutations and 48 incorrect layout frame pairs.
+
 ## Isolated SpringBoard root layout
 
 `--sb-root-layout` measures a layout change on the same guest IOSurface as `c8f1ba9`. Full SpringBoard window ownership remains unverified. The guest class inventory lists both `SBHomeScreenViewController` and `SBHomeScreenView` as metadata only at `+initialize`. The next independent dependency is UIKit class initialization and the controller's actual `setView:` lifecycle. Creating a controller through SpringBoard's own scene startup is still outstanding. The existing UIKit scene prefix stops after word 148. This experiment never asks for a system graphics context.

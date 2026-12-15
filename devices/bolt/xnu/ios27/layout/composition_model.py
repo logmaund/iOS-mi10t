@@ -47,6 +47,7 @@ def inspect(lab,report):
     if 'root_layout' in report:
         import root_model
         pins={**pins,**root_model.PINS}
+        if 'root_init' in report: pins.update(root_model.START_PINS)
     s=read_source(lab,pins,'Composition')
     def cls(image,name): return export(s.cache,image,'_OBJC_CLASS_$_'+name)
     def meta(x,name): return s.method(s.ptr(x),name)
@@ -117,6 +118,7 @@ def inspect(lab,report):
              'Unexpected context holder binding')
         s.selector(init+151*4,'_allWindowsKeepContextInBackground')
     if 'root_layout' in report: root_model.inspect(s,UI)
+    if 'root_init' in report: root_model.inspect_start(s,UI)
     need(set(s.ranges)==set(pins),'Incomplete composition inputs')
     return s.ranges,s.words
 
@@ -250,6 +252,7 @@ def extend(lab,report,arch,parts):
     if 'root_layout' in report:
         import root_model
         root_model.extend(add,frame,b)
+        if 'root_init' in report: root_model.extend_start(add,frame,trap)
     parts['_proc_setthread_cpupercent']=parts.pop('_proc_setthread_cpupercent')
 
 

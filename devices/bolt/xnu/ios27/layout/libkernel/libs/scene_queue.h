@@ -3,6 +3,9 @@
 // turn of the relocated GSEventRun loop, including the two intentional duplicates.
 #ifdef LAB_ROOT_LAYOUT
 #include "root_layout.h"
+#ifdef LAB_ROOT_INIT
+#include "root_init.h"
+#endif
 #endif
 extern void lab_scene_post(unsigned);
 extern unsigned lab_scene_receive(void);
@@ -109,5 +112,9 @@ static int lifecycle_complete(void) {
     REQUIRE(lifecycle.received==8 && lifecycle.transitions==6 && lifecycle.duplicates==2);
     REQUIRE(v->phase==Active && v->next==2 && v->deferred==2 && v->scene==&ws.scene);
     lifecycle.window.scene=NULL;
+#ifdef LAB_ROOT_INIT
+    // Separate from the earlier layout fixture. No fallback after this diagnostic.
+    if(v->display) REQUIRE(root_init_boundary());
+#endif
     return 1;
 }

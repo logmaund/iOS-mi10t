@@ -68,7 +68,13 @@ enum { passes=2, handoffs=1, expected_objects=3 };
 unsigned lab_entry_expected(void) {
 #ifdef LAB_EVENTS
     // One typed allocation per SpringBoard singleton, freed before the next pass.
-    return complete?expected_objects+passes:0;
+    unsigned total=expected_objects+passes;
+#ifdef LAB_ROOT_INIT
+    // Only the display client allocates and frees one UIResponder control.
+    extern uint64_t lab_display_owner;
+    total+=lab_display_owner!=0;
+#endif
+    return complete?total:0;
 #else
     return complete?expected_objects:0;
 #endif

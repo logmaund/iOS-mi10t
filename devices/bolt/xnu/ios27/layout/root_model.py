@@ -72,3 +72,45 @@ def extend(add,frame,b):
     add('root_if_loaded',b['root_if_loaded'],{0:'ca_root_existing'})
     add('root_layer',b['root_layer'],{},{0:layer})
     add('root_bounds',frame('root_bounds',12,pac=2),{10:'root_read_bounds'},{5:layer})
+
+
+# These are instruction ranges, not complete initializers. The final word is
+# checked against the cache export but never called or replaced with a stub.
+START_PINS={
+    'start_controller':(37,'beae39a8dc4f1f24629ab899081d517964faec64ba99e723e5dfeb55362e2023'),
+    'start_view':(37,'2f4fe0cd5cb615012c9ec4c915dc699c6300cfc2627b6948c94835da26e89a07'),
+}
+
+
+def inspect_start(s,ui):
+    objc='/usr/lib/libobjc.A.dylib'
+    parent=export(s.cache,ui,'_OBJC_CLASS_$_UIResponder')
+    for key,name in [('start_controller','UIViewController'),('start_view','UIView')]:
+        cls=export(s.cache,ui,'_OBJC_CLASS_$_'+name)
+        pc=s.code(key,s.method(s.ptr(cls),'initialize'))
+        need(s.ptr(cls+8)==parent and s.named(pc+7*4,name)==cls,'Initializer hierarchy '+name)
+        for i,symbol in [(9,'_objc_opt_class'),(36,'__class_setCustomDeallocInitiation')]:
+            a=pc+4*i
+            need(s.u(a)>>26==0x25 and resolve(s.cache,a,s.u(a))==export(s.cache,objc,symbol),
+                 'Initializer call '+symbol)
+        need(s.u(pc+11*4)==0x54000300 and s.u(pc+35*4)==0xaa1303e0,'Initializer base-class path')
+
+
+def extend_start(add,frame,trap):
+    for key in START_PINS:
+        w=frame(key,34)
+        # The original class equality branch at 11 must take us to 35.
+        # Return the argument to the unavailable call via the method's own
+        # register restore sequence. No class-ready state is recorded.
+        add(key,w[:12]+[trap]*23+[w[35]]+w[30:35],{9:'init_class'},
+            {7:('_lab_'+key+'_class',20,0)})
+
+
+def verify_stop(text):
+    expected=['ROOTINIT UIResponder allocated and weak cleared',
+              'ROOTINIT UIViewController +initialize stopped before _class_setCustomDeallocInitiation',
+              'ROOTINIT UIView +initialize stopped before _class_setCustomDeallocInitiation',
+              'ROOTINIT blocked before SpringBoard allocation, no owned view']
+    rows=text.splitlines()
+    need([r for r in rows if r.startswith('ROOTINIT ')]==expected and
+         rows.index('WINDOW visibility resumed')<rows.index(expected[0]),'UIKit initialization boundary')
