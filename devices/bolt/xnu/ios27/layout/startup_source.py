@@ -26,10 +26,11 @@ def read_source(lab,pins,label):
         strings=low+q(low+struct.unpack('<Q',f.read(8))[0]+48)
     def ro(cls): return ptr(cls+32)&~7
     def method(cls,name):
+        needle=name.encode()+b"\0"
         found=[t+16+i*12+delta for _,t in method_lists(c,ptr(ro(cls)+32),len(c.images))
                if u(t)==0xe000000f
                for i,(s,_,delta) in enumerate(struct.iter_unpack('<IIi',method_entries(c,t)))
-               if string(strings+s)==name]
+               if c.read(strings+s,len(needle))==needle]
         need(len(found)==1,'Method '+name)
         return found[0]
     def named(pc,name):

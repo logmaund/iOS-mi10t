@@ -57,7 +57,14 @@ extern void lab_defaults_report(void);
 #else
 enum { passes=2, handoffs=1, expected_objects=3 };
 #endif
-unsigned lab_entry_expected(void) { return complete?expected_objects:0; }
+unsigned lab_entry_expected(void) {
+#ifdef LAB_EVENTS
+    // One typed allocation per SpringBoard singleton, freed before the next pass.
+    return complete?expected_objects+passes:0;
+#else
+    return complete?expected_objects:0;
+#endif
+}
 static void initialize_log(void *context) {
     initialized++;
     lab_log_value=objc_alloc_init(lab_proxy_class("NSObject"));
@@ -196,6 +203,9 @@ static int ownership(void) {
 
 #ifdef LAB_UIKIT
 #include "uikit_lab.h"
+#ifdef LAB_EVENTS
+#include "event_lab.h"
+#endif
 #endif
 
 int lab_entry_test(void) {
@@ -323,6 +333,9 @@ void lab_entry_report(void) {
 #ifdef LAB_CHRONO
     extern void lab_ch_report(void);
 #ifdef LAB_UIKIT
+#ifdef LAB_EVENTS
+    lab_ev_report();
+#endif
     lab_kit_report();
 #endif
     lab_ch_report();

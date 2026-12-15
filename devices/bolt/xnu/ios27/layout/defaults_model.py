@@ -207,4 +207,7 @@ def plan(lab,report,arch):
     if 'uikit' in report:
         from uikit_model import extend
         extend(lab,report,arch,parts)
+    if 'events' in report:
+        from event_model import extend
+        extend(lab,report,arch,parts)
     return parts

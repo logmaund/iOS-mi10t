@@ -107,6 +107,15 @@ LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 # Some routines reuse one ADRP across multiple loads or stores.
 # Each tuple identifies a word relative to that ADRP, its instruction and opcode.
 SHARED_REFS={
+    'ev_modes':[(1,'ldr x0',0xf9400000),(7,'str x0',0xf9000000)],
+    'ev_app':[(i,'ldr x8',0xf9400008) for i in (1,5,8,11)]+[(6,'str x0',0xf9000000)],
+    'ev_hash':[(i,'ldr x0',0xf9400000) for i in (1,10)],
+    'ev_access':[(2,'strb w21',0x39000015),(6,'strb wzr',0x3900001f)],
+    'ev_observe':[(1,'strb w21',0x39000015)],
+    'ev_launch':[(25,'ldrb w8',0x39400008),(38,'strb w8',0x39000008)],
+    'ev_array':[(6,'ldr x0',0xf9400000),(11,'ldr x20',0xf9400014)],
+    'ev_tx':[(1,'ldr x0',0xf9400000),(6,'ldr x22',0xf9400016),(78,'ldr x0',0xf9400000)],
+    'ev_current':[(i,'ldr x0',0xf9400000) for i in (30,44,47,59)],
     'path_text':[(1,'ldr x19',0xf9400013),(28,'ldr x0',0xf9400000)],
     'search_flags':[(1,'ldrb w8',0x39400008)],
     'host_store':[(1,'strb w19',0x39000013)],
@@ -292,6 +301,13 @@ ldr x3, [sp, #96]
             for reg in regs:
                 sym=f'_lab_{fn}{reg}'
                 extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb _lab_{fn}\n'
+    if parts and '_lab_ev_loop' in parts:
+        for fn,reg in [('old',8),('old',9),('hold',8),('scene',8),('mux',21),('drop',22)]:
+            sym=f'_lab_ev_{fn}{reg}'
+            extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb _lab_ev_{fn}_arg\n'
+        for index in range(11):
+            sym=f'_lab_ev_note{index}'
+            extra+=f'.globl {sym}\n{sym}:\nmov w1, #{index}\nb _lab_ev_note\n'
     # The stop label is also the end of the verified main instruction range.
     return f""".text
 .p2align 2
@@ -376,7 +392,7 @@ def verify_binary(lab,binary,values,parts=None):
                     if load in SHARED_REFS:
                         for delta,_,base in SHARED_REFS[load]:
                             op=actual[i+delta]
-                            scale=8 if base&~31 in (0xf9400000,0xfd400000) else 1
+                            scale=8 if base&~31 in (0xf9400000,0xfd400000,0xf9000000) else 1
                             need(op&~(4095<<10)==base|reg<<5 and
                                  page(pc,word)+(op>>10&4095)*scale==symbols[sym],'Shared data reference')
                         continue
@@ -400,7 +416,7 @@ def verify_binary(lab,binary,values,parts=None):
                     need(op&~(4095<<10)==base,'Data reference')
                     scale=1 if load in (None,'add1','init21','read_byte','write_byte','mark_byte') else 4 if load in ('offset','read_word','store_arg') else 8
                     need(page(pc,word)+(op>>10&4095)*scale==symbols[sym],'Data binding')
-                elif i not in shared_words and i-1 not in refs and not (i-2 in refs and refs[i-2][2] in ('replace','replace9','mark_byte')):
+                elif i not in shared_words and (i-1 not in refs or refs[i-1][2] in SHARED_REFS) and not (i-2 in refs and refs[i-2][2] in ('replace','replace9','mark_byte')):
                     need(word==words[i],'Changed startup instruction')
         actual=list(struct.unpack('<%dI'%len(words),raw))
         validate(actual)
@@ -412,6 +428,8 @@ def verify_binary(lab,binary,values,parts=None):
             raise AssertionError((name,i,'Altered instruction accepted'))
     if parts:
         for label,spec in parts.items(): check(label,*spec)
+        if '_lab_ev_loop' in parts:
+            need(section('_lab_ev_touch',6)==b'Touch\0','Event log literal')
         if '_lab_uikit' in parts:
             from uikit_model import LITERALS
             for name,value in LITERALS.items():
@@ -616,5 +634,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'uikit' in report:
         from uikit_model import continuation
+        continuation(cache,entry,result)
+    if 'events' in report:
+        from event_model import continuation
         continuation(cache,entry,result)
     return result

@@ -2,6 +2,60 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## SpringBoard singleton and event loop
+
+The `--sb-events` workload runs selected iOS 27.0.1 (24A446) instructions from GraphicsServices, UIKitCore and SpringBoard on both XNU profiles. The [relocation model](event_model.py) checks 17 additional code ranges and derives the class hierarchy, ivar offsets, service selectors and shared application slot from the local cache.
+
+### Application startup
+
+The original setup helper runs through word 258 on its ordinary system application path. The relocated `GSEventRegisterEventCallBack` stores the callback, and the captured workloop configuration block requests QoS 33. The guest provides a local event fetcher, configuration records and a default mode stack. The original `GSEventPushRunLoopMode` operates on that stack through guest array adapters.
+
+At word 251, `_UIApplicationInstantiateSingleton` checks its empty slot, stores the newly allocated object before calling `init`, and checks the returned identity. The guest supplies a zeroed, typed 2,384-byte allocation with the resolved SpringBoard class. The original SpringBoard initializer runs with a guest superclass initializer, orientation value and service records. The orientation manager, two weak tables, hearing coordinator, startup orientation and sync request are checked at their original offsets. No external sync takes place.
+
+The constructor has assertion paths for duplicate construction and a different object returned by `init`. They trap in this workload. Repeated reads use the original `+[UIApplication sharedApplication]` getter. Each pass checks an empty slot on entry, the same live object before and after the loop, and an empty slot after release. This dedicated path leaves generic Objective-C allocation eligibility unchanged.
+
+### Event delivery
+
+The harness returns early from setup after attaching the event fetcher. This skips workspace startup and allows the original `UIApplicationMain` call at word 83 to enter `-[UIApplication _run]`. Guest adapters check accessibility startup and eleven observer requests. Four passes vary the multiwindow and lock screen flags. Scene delivery remains local.
+
+The original `GSEventRun` mode lookup and loop back edge call a guest implementation of `CFRunLoopRunInMode`. [XNU kqueue sources](libkernel/libs/runloop.h) deliver two one-shot timers and one user signal in between. A separate cancelled timer must stay silent. The mode adapter constructs synthetic event records and invokes the registered callback on the main thread. The relocated callback reads the timestamp and routing bit, checks interaction filtering, calls the guest frame adapters and closes its autorelease pool.
+
+| Source | Guest interaction state | Expected result |
+| --- | --- | --- |
+| First timer | Enabled | Reach the guest `sendEvent:` handler |
+| User signal | Ignoring interactions | Skip `sendEvent:` and close the frame |
+| Second timer | Enabled again | Reach `sendEvent:` and stop |
+
+The harness changes the loop exit condition to return after three deliveries, unregisters the callback, closes the queue and releases the application. [Guest endpoints](libkernel/libs/event_lab.h) verify every step. This proves local delivery and filtering. Physical input, UIKit window dispatch, rendering and a persistent home screen remain outside this test.
+
+Setup word 265 is the next unexecuted trace call. The following workspace path builds `FBSWorkspaceInitializationOptions` and calls `_FBSWorkspaceInitialize` at word 280. The guest does not run that path yet.
+
+### Paired event results
+
+Each row covers two independently packaged builds. Every boot launches three clients and each client tests all four restore cases. The kernel and RAM disk match within each profile pair.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across 16 boots, 48 clients completed 192 launches, 384 live singleton reads and 576 registered callbacks. Of these, 384 reached the guest send handler and 192 were filtered. Every callback closed its frame. Both builds matched on interpreter binaries, RAM disks, per-profile EFI images and runtime records. The host rejected 17 altered source ranges and 14 changes to application or loop metadata.
+
+### Running the event workload
+
+From the fork root, with the [private 24A446 inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-events
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-events
+```
+
+The workload is included in `--startup`. Its logs and generated catalogs stay under `storage-lab/pac-kernel/apple-sb-events`.
+
 ## UIKit principal class lookup
 
 The paired `--sb-uikit` workload follows the relocated launcher and `_SBSystemAppMain` into UIKitCore’s `UIApplicationMain` at word 1321 of the iOS 27.0.1 (24A446) SpringBoard entry. Both restore branches reach this call. The original argument loads pass the same `SpringBoard` literal for the principal and delegate. The test checks the principal class and returns before application creation.
@@ -16,7 +70,7 @@ The paired `--sb-uikit` workload follows the relocated launcher and `_SBSystemAp
 
 The [relocation model](uikit_model.py) pins 16 source ranges and checks selectors, exports, class references and literals. The [guest code](libkernel/libs/uikit_lab.h) supplies the service and UIKit boundaries. The setup path stops after word 174 and unwinds using a harness epilogue. Unsupported branches for active prewarming, extra arguments, bundle fallback and missing classes trap. This workload has no event delivery, app singleton, delegate instance, window or rendered UI.
 
-### Next original calls
+### UIKit lookup stopping point
 
 The first outstanding call is GraphicsServices `_GSEventRegisterEventCallBack` at setup word 179. The report also checks later call targets for event initialization, run loop mode, `_UIApplicationInstantiateSingleton` at 251 and `_FBSWorkspaceInitialize` at 280. These are static call sites. The two event initialization paths are alternatives. The `_run` send in UIKit is still outside the experiment.
 

@@ -158,3 +158,35 @@ void run_event_loop(void) {
     loop_change(loop,loop_signal,EVFILT_USER,EV_DELETE,0,0);
     CHECK(!drop_receive(loop->inbox) && !syscall6(SYS_close,loop->fd,0,0,0,0,0));
 }
+
+#ifdef LAB_EVENTS
+// Bounded default-mode source for the UIApplication _run experiment.
+// Reuse the same XNU kevent ABI and five-second timeout as the loop tests.
+static EventLoop ui_source;
+void lab_ev_open_source(void) {
+    CHECK(pthread_self()==initial && !ui_source.done);
+    ui_source=(EventLoop){.fd=syscall6(loop_kqueue,0,0,0,0,0,0),.done=true};
+    CHECK(ui_source.fd>=0);
+    loop_change(&ui_source,loop_signal,EVFILT_USER,EV_ADD|EV_CLEAR,0,0);
+    loop_change(&ui_source,loop_cancel,EVFILT_TIMER,EV_ADD|EV_ONESHOT,0,12);
+    loop_change(&ui_source,loop_cancel,EVFILT_TIMER,EV_DELETE,0,0);
+    loop_empty(&ui_source);
+}
+unsigned lab_ev_next_source(unsigned index) {
+    CHECK(pthread_self()==initial && ui_source.done && index==ui_source.delivered && index<3);
+    if(index==1) loop_change(&ui_source,loop_signal,EVFILT_USER,0,NOTE_TRIGGER,0);
+    else loop_timer_arm(&ui_source);
+    struct kevent e=loop_wait(&ui_source);
+    if(index==1) CHECK(e.filter==EVFILT_USER && e.ident==loop_signal);
+    else CHECK(e.filter==EVFILT_TIMER && e.ident==loop_timer && e.data>0);
+    ui_source.delivered++;
+    return e.ident;
+}
+void lab_ev_close_source(void) {
+    CHECK(ui_source.done && ui_source.delivered==3);
+    loop_empty(&ui_source);
+    loop_change(&ui_source,loop_signal,EVFILT_USER,EV_DELETE,0,0);
+    CHECK(!syscall6(SYS_close,ui_source.fd,0,0,0,0,0));
+    ui_source.done=false;
+}
+#endif

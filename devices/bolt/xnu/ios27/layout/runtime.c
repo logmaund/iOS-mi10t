@@ -67,6 +67,13 @@ static int defaults_setup(void) {
     }
     MUST(lab_user_setup(fields));
 #endif
+#ifdef LAB_EVENTS
+    for(W i=0;i<sizeof(event_ranges)/sizeof(event_ranges[0]);i++) {
+        const Q *row=event_ranges[i];
+        const U *bytes=view_at(row[0],row[1]);
+        MUST(bytes && mix(FNV_SEED,bytes,row[1])==row[2]);
+    }
+#endif
 #ifdef LAB_UIKIT
     for(W i=0;i<sizeof(uikit_ranges)/sizeof(uikit_ranges[0]);i++) {
         const Q *row=uikit_ranges[i];
