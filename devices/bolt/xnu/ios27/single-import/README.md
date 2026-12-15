@@ -313,3 +313,68 @@ mkdir "$stage" "$ui"
 "$py" -Bu system_replay.py "$lab" "$stage" > "$stage/loader.log" 2>&1
 (cd ../layout && "$py" -Bu swift_witness_audit.py "$lab" "$ui" > "$ui/replay.log" 2>&1)
 ```
+
+## Normal launch prerequisite for the iPhoneOS client
+
+The [offline audit](launch_audit.py) follows the existing entry path before
+library resolution. Its observations are from retained images, local XNU
+source and saved paired transcripts. It does not run Apple dyld.
+
+1. The Swift root builds the project's static /sbin/launchd. Its console
+   command forks and invokes execve on /bin/witness. The unmodified signed
+   client's sole LC_LOAD_DYLINKER names /usr/lib/dyld.
+2. The two local XNU source trees show LC_LOAD_DYLINKER feeding
+   load_dylinker and the interpreter vnode lookup. The audit records those
+   source locations separately from evidence of what ran. On both the
+   Bolt and Apollo EFI pairs, the actual embedded root contains the
+   05d1e6d project interpreter at that path. The prior logs on A55, A76
+   and both max runs contain its checked plan and exit 128. This is
+   already an exec launch. No additional launch command will select a
+   different system provider from that root.
+3. Across 261 retained storage-lab root.img files, 240 had an interpreter.
+   The 40 distinct hashes matched project outputs. Five files contained
+   the signed client, including duplicate packaging copies. Three project
+   loader versions accounted for all five. Neither UI mode selected the
+   restore interpreter, including the experimental ARM64e mode.
+4. The separate 24A446 inspection file is an iOS 27 ARM64e MH_DYLINKER.
+   Its LC_ID_DYLINKER names the same path. Its SHA-256 matches the
+   restore inventory, and macOS codesign --verify --strict succeeded
+   locally. No retained guest root selected these bytes. Local verification
+   says nothing about guest authorization. No denial from Apple dyld or
+   from an iOS signing service was observed.
+
+The first missing prerequisite is a supported bootable guest environment
+whose own normal exec path supplies its verified system interpreter and
+matching system userland. For these inputs that requires an ARM64e-capable
+environment with normal pointer authentication, matching kernel and
+shared-region services, the matching system and cryptex runtime, and a
+supported way to authorize the developer's test there. The existing
+fixture's local ad hoc signature does not establish that authorization.
+The architecture difference alone does not prove an ARM64 client would
+fail in a compatible ARM64e system. No supported path for that experiment
+was found in this lab. An SDK or inspection copy alone cannot provide it.
+
+The independent Home evidence remains the [UIView initialization
+checkpoint](../layout/springboard.md). The relocated UIKit prefix reached
+word 39. The color store is interpreted and the later drawing reader is a
+separate check. Real AnimationKit registration still requires initialized
+Swift type metadata and a runtime witness. The controller path separately
+lacks a real application-controller context. No further independent local
+UI operation was identified that would advance actual Home construction
+at these stops. There was no new Swift call, UIKit return or SpringBoard
+frame in this audit.
+
+From this directory after storage preflight, use an empty audit stage.
+The root index describes the available files at audit time. Subsequent
+retention can change counts.
+
+```sh
+set -eu
+umask 077
+lab="$HOME/.local/share/bolt-xnu"
+p="$lab/storage-lab/pac-kernel"
+stage="$p/paired-import-launch-audit.stage"
+df -k "$p"
+mkdir "$stage"
+"$lab/.venv/bin/python" -B launch_audit.py "$lab" "$stage"
+```
