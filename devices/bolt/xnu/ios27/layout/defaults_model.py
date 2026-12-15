@@ -204,4 +204,7 @@ def plan(lab,report,arch):
     if 'chrono' in report:
         from chrono_model import extend
         extend(lab,report,arch,parts)
+    if 'uikit' in report:
+        from uikit_model import extend
+        extend(lab,report,arch,parts)
     return parts

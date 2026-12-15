@@ -2,6 +2,50 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## UIKit principal class lookup
+
+The paired `--sb-uikit` workload follows the relocated launcher and `_SBSystemAppMain` into UIKitCore’s `UIApplicationMain` at word 1321 of the iOS 27.0.1 (24A446) SpringBoard entry. Both restore branches reach this call. The original argument loads pass the same `SpringBoard` literal for the principal and delegate. The test checks the principal class and returns before application creation.
+
+### What runs
+
+* At word 1283 the existing guest frame check drains the startup autorelease pool and returns to the original caller. The guard comparison and register restores run on the way out.
+* The guest supplies `FBSystemShellInitialize`. The relocated FrontBoard options initializer, SpringBoard configuration block, setters and getters check the dark boot reset request, both values of the reduced idle timer feature, the watchdog port name and the additional registration block. The interval is one second with the feature enabled and three seconds otherwise. The watchdog name and block are cleared after use.
+* The original registration block calls SpringBoard’s `initializeSystemServicesBeforeApplicationDidFinishLaunching`. Its service calls are checked in order against guest records for the application server, keybag, biometrics, idle timer, software update, application state, application support and Control Center. No system daemon is started.
+* The relocated UIKit entry runs the ordinary launch path with prewarming unset or set to zero. Its setup helper uses a guest once callback and requests three configuration preloads for the application, display and device. The adapters count requests. They do not load display or device configuration. Guest calls stand in for ImageIO, BackBoard display startup and `UIApplicationInitialize`. The SDK value comes from the checked iOS 27.0 launcher version.
+* At setup word 141 the guest `NSClassFromString` adapter looks up the supplied name in the cache-backed class registry. The guest Objective-C dispatcher follows `superclass` through `SpringBoard → UISystemShellApplication → UIApplication → UIResponder → NSObject → nil`. The test checks the returned class, name references, nested pool and trace order on every pass.
+
+The [relocation model](uikit_model.py) pins 16 source ranges and checks selectors, exports, class references and literals. The [guest code](libkernel/libs/uikit_lab.h) supplies the service and UIKit boundaries. The setup path stops after word 174 and unwinds using a harness epilogue. Unsupported branches for active prewarming, extra arguments, bundle fallback and missing classes trap. This workload has no event delivery, app singleton, delegate instance, window or rendered UI.
+
+### Next original calls
+
+The first outstanding call is GraphicsServices `_GSEventRegisterEventCallBack` at setup word 179. The report also checks later call targets for event initialization, run loop mode, `_UIApplicationInstantiateSingleton` at 251 and `_FBSWorkspaceInitialize` at 280. These are static call sites. The two event initialization paths are alternatives. The `_run` send in UIKit is still outside the experiment.
+
+### Paired UIKit results
+
+Each row covers two independently packaged builds. Every boot launches three clients and each client tests all four restore cases. The kernel and RAM disk match within each profile pair.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across 16 boots, 48 clients completed 192 class lookups and issued 576 preload requests. Each client checked that the initialization callback ran once and all four nested pools drained. The host rejected 11,394 modified instruction words, 16 altered source ranges, five altered event registration words and 3,924 modified transcripts. The two builds matched on the interpreter, RAM disk, per-profile EFI image and runtime records.
+
+### Running the UIKit workload
+
+From the fork root, with the [private 24A446 inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-uikit
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-uikit
+```
+
+The workload is included in `--startup`. Its logs and generated catalogs stay under `storage-lab/pac-kernel/apple-sb-uikit`.
+
 ## Chrono, session cache and Backlight
 
 The paired `--sb-chrono` workload follows the iOS 27.0.1 (24A446) startup path through `+[BLSHService earlyInitialization]` at word 1281. Both the matching and mismatching restore branches reach the same code. The checkpoint records eight release arguments in order, checks them against the frame, and lets the existing path and build checks release those objects. The harness drains its own pool. Original code beyond the checkpoint has only been inspected.
@@ -29,9 +73,9 @@ The session singleton uses the inherited mapped image cache initializer and purg
 
 The Backlight entry calls the original `BLSRuntime` host setter. The original getter reads the byte under the same guest unfair lock. Each pass starts with the byte reset, verifies a clear value before startup and a set value afterward, and checks lock release. This covers host registration only. It does not start the platform service or change display brightness.
 
-### UIKit boundary
+### Chrono-only stopping point
 
-The next original call at 1283 resolves to `_objc_autoreleasePoolPop`. The following configuration block includes dark-boot state, the sleep interval and watchdog registration. The source check resolves word 1321 to UIKitCore’s `_UIApplicationMain` and verifies that the principal and delegate arguments both use `SpringBoard`. These calls are marked unexecuted in `next-messages.json`. The intervening code and UIKit dependencies still need runtime coverage.
+The next original call at 1283 resolves to `_objc_autoreleasePoolPop`. The following configuration block includes dark-boot state, the sleep interval and watchdog registration. The source check resolves word 1321 to UIKitCore’s `_UIApplicationMain` and verifies that the principal and delegate arguments both use `SpringBoard`. These calls are marked unexecuted in `next-messages.json`. The separate UIKit workload above extends this checkpoint.
 
 ### Paired Chrono results
 

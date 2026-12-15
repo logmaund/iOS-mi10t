@@ -59,10 +59,14 @@ def inputs(lab,work,report):
     need(hashlib.sha256(data).hexdigest()==SB_SHA,'Unexpected launcher')
     off=32
     entries=[]
+    versions=[]
     for _ in range(audit.u32(data,16)):
         cmd,size=struct.unpack_from('<II',data,off)
+        if cmd==0x32: versions.append(struct.unpack_from('<3I',data,off+8))
         if cmd==0x80000028: entries.append(struct.unpack_from('<Q',data,off+8)[0])
         off+=size
+    if 'uikit' in report:
+        need(versions==[(2,27<<16,27<<16)],'Launcher iOS SDK')
     need(entries==[1384] and audit.u32(data,entries[0])==0x14000001,'Unexpected launcher branch')
     sb=report['roots'][0]
     entry=export(cache,sb,'_SBSystemAppMain')
@@ -260,19 +264,7 @@ b 1f
 mov w5, #0
 1: mov w6, w20
 """
-    # Return at the selected checkpoint with a live pool. Check the frame
-    # before restoring the exact callee-saved register set and stack pointer.
-    return f""".text
-.p2align 2
-.globl _lab_sb_start
-_lab_sb_start:
-.long {launcher:#x}
-.globl _lab_sb_prefix
-_lab_sb_prefix:
-{prefix}
-.globl _lab_sb_stop
-_lab_sb_stop:
-{landing}ldr x0, [sp, #80]
+    exitcode=f"""{landing}ldr x0, [sp, #80]
 ldr x1, [x29, #-120]
 ldr w2, [sp, #92]
 ldr x3, [sp, #96]
@@ -286,7 +278,32 @@ ldp x26, x25, [sp, #32]
 ldp x28, x27, [sp, #16]
 ldp d9, d8, [sp], #112
 autibsp
-ret
+ret"""
+    if parts and '_lab_uikit' in parts:
+        # At word 1283 x0 already contains the pool. Preserve the link
+        # register so the checkpoint returns to the shell options block.
+        exitcode=f""".globl _lab_ui_pool
+_lab_ui_pool:
+{landing}ldr x1, [x29, #-120]
+ldr w2, [sp, #92]
+ldr x3, [sp, #96]
+{checkpoint}b _lab_pool_checkpoint"""
+        for fn,regs in [('fb_hold',[1]),('fb_end',[19,20,21]),('kit_hold',[2,8,19,22]),('kit_drop',[22])]:
+            for reg in regs:
+                sym=f'_lab_{fn}{reg}'
+                extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb _lab_{fn}\n'
+    # The stop label is also the end of the verified main instruction range.
+    return f""".text
+.p2align 2
+.globl _lab_sb_start
+_lab_sb_start:
+.long {launcher:#x}
+.globl _lab_sb_prefix
+_lab_sb_prefix:
+{prefix}
+.globl _lab_sb_stop
+_lab_sb_stop:
+{exitcode}
 .globl _lab_sb_log
 _lab_sb_log:
 {emit(helper,LOG_CALLS,LOG_DATA)}
@@ -395,6 +412,10 @@ def verify_binary(lab,binary,values,parts=None):
             raise AssertionError((name,i,'Altered instruction accepted'))
     if parts:
         for label,spec in parts.items(): check(label,*spec)
+        if '_lab_uikit' in parts:
+            from uikit_model import LITERALS
+            for name,value in LITERALS.items():
+                need(section('_lab_kit_'+name,len(value)+1)==value.encode()+b'\0','UIKit literal '+value)
         if '_lab_ch_get' in parts:
             from chrono_model import QUEUE,POINT
             for sym,text in [('ch_label',QUEUE),('ch_start_label',QUEUE+'-init'),('point_name',POINT),
@@ -592,5 +613,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'chrono' in report:
         from chrono_model import continuation
+        continuation(cache,entry,result)
+    if 'uikit' in report:
+        from uikit_model import continuation
         continuation(cache,entry,result)
     return result

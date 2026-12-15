@@ -194,6 +194,10 @@ static int ownership(void) {
     return 1;
 }
 
+#ifdef LAB_UIKIT
+#include "uikit_lab.h"
+#endif
+
 int lab_entry_test(void) {
     REQUIRE(!lab_live_instances() && !lab_once_token && ownership());
 #ifdef LAB_PRIORITY
@@ -229,6 +233,9 @@ int lab_entry_test(void) {
         enabled=i==0;
         void *outer=objc_autoreleasePoolPush();
         REQUIRE(lab_sb_start(1,arguments));
+#ifdef LAB_UIKIT
+        REQUIRE(kit.runs==i+1 && !bad);
+#endif
         REQUIRE(initialized==1 && lab_once_token==UINTPTR_MAX && observed && observed==lab_log_value);
         REQUIRE(stops==i+1 && events==1 && claimed==expected_handoffs(stops) && returned==claimed);
         objc_autoreleasePoolPop(outer);
@@ -254,7 +261,9 @@ int lab_entry_test(void) {
 }
 void lab_entry_report(void) {
 #ifdef LAB_DEFAULTS
-#ifdef LAB_CHRONO
+#ifdef LAB_UIKIT
+    say("LIBKERNEL SB defaults 1322 instructions, ");
+#elif defined(LAB_CHRONO)
     say("LIBKERNEL SB defaults 1282 instructions, ");
 #elif defined(LAB_SNAPSHOTS)
     say("LIBKERNEL SB defaults 1254 instructions, ");
@@ -313,6 +322,9 @@ void lab_entry_report(void) {
     extern void lab_snap_report(void);
 #ifdef LAB_CHRONO
     extern void lab_ch_report(void);
+#ifdef LAB_UIKIT
+    lab_kit_report();
+#endif
     lab_ch_report();
 #endif
     lab_snap_report();
