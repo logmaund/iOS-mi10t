@@ -81,6 +81,9 @@ static int match(const byte *p,const byte *end,const char *s) {
 
 #ifdef BOLT_CONST_LAYOUT
 #include "constant_layout.h"
+#ifdef BOLT_OFFSET_CHAIN
+#include "offset_chain.h"
+#endif
 #endif
 
 // This build has contiguous 16 KiB segments. Keep the file bounds and the
@@ -109,16 +112,21 @@ static int parse(unsigned id,byte *base,size_t length) {
         if(c->size<8 || c->size>(size_t)(end-p) || (c->size&7)) return 0;
 #ifdef BOLT_CONST_LAYOUT
         if(split && i<5 && c->kind!=0x19) return 0;
-        if(split && i>=5) {
-            // No classic binding in a split layout. In particular the
-            // old 2*PAGE bind slot now belongs to constant data.
-            if(i==5 && c->kind==0x80000034 && c->size==16) {
-                const uint32_t *fix=(const uint32_t *)c;
-                if(fix[2]==parts[4]->offset && fix[3] && fix[3]<=parts[4]->bytes)
-                    layout_error=127; // unsupported LC_DYLD_CHAINED_FIXUPS
+        if(split && i==5) {
+            if(c->kind!=0x80000034 || c->size!=16) return 0;
+            const uint32_t *fix=(const uint32_t *)c;
+            if(fix[2]!=parts[4]->offset || !fix[3] || fix[3]>parts[4]->bytes) return 0;
+#ifdef BOLT_OFFSET_CHAIN
+            if(plan_offsets(base,parts[1],parts[2],parts[4],fix[3])) {
+                p+=c->size;
+                continue; // still require the normal load-command and dependency checks
             }
+#endif
+            layout_error=127;
             return 0;
         }
+        if(split && i>5 && (c->kind==0x19 || c->kind==0x80000022 ||
+                             c->kind==0x80000034)) return 0;
 #endif
         if(c->kind==0x19) {
             if(c->size<sizeof(Segment)) return 0;
@@ -168,7 +176,14 @@ static int parse(unsigned id,byte *base,size_t length) {
             if(c->size<=24 || ((const uint32_t *)p)[2]!=24) return 0;
             unsigned n=BOLT;
             while(n<COUNT && !match(p+24,p+c->size,path(n))) ++n;
-            if(n==COUNT) return 0;
+            if(n==COUNT) {
+#ifdef BOLT_OFFSET_CHAIN
+                // Report the first unavailable provider without admitting it.
+                if(split && c->kind==12 && im->entry && im->ndep==1 && im->dep[0]==WITNESS &&
+                   match(p+24,p+c->size,"/usr/lib/libSystem.B.dylib")) layout_error=128;
+#endif
+                return 0;
+            }
             if(c->kind==13) {
                 if(n!=id || identity++) return 0;
             } else {

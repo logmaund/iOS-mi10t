@@ -17,16 +17,29 @@ LINE = 'LAYOUT XNU __TEXT r-x __DATA_CONST r-- __DATA rw- __LINKEDIT r--'
 LABELS = ('swift', 'original', 'replacement')
 
 
-def checked(text, label):
+def checked(text, label, plan=None):
     if label != 'swift':
-        need('LAYOUT XNU' not in text, 'Classic image treated as split')
+        need('LAYOUT XNU' not in text and 'CHAIN offset64' not in text, 'Classic image treated as split')
         return runpath.check(text, label)
     check_boot(text, 'baseline')
     rows = [re.sub(r'^fork: child [0-9]+ ', 'fork: child ', s) for s in text.replace('\r','').splitlines()
-            if s.startswith(('ARCH ', 'fork: ', 'LAYOUT '))]
-    need(rows == ['ARCH witness', LINE, 'fork: child ran it and exited with 127', 'ARCH finished']
+            if s.startswith(('ARCH ', 'fork: ', 'LAYOUT ', 'CHAIN '))]
+    expected = ['ARCH witness', LINE]
+    if plan:
+        expected.append(plan)
+    expected += [f'fork: child ran it and exited with {128 if plan else 127}', 'ARCH finished']
+    need(rows == expected
          and 'PASS macOS Swift' not in text, rows)
+    if plan:
+        return 'XNU r-x/r--/rw-/r-- offset64-checked libSystem-unsupported=128'
     return 'XNU r-x/r--/rw-/r-- chained-fixups-unsupported=127'
+
+
+def plan_for(work):
+    if work.name.startswith('paired-import-chains'):
+        from chain_reference import reference
+        return reference(work.parent/'paired-import-iphoneos.stage/fixture')['line']
+    return None
 
 
 def inputs(lab, work, label):
@@ -60,7 +73,7 @@ def inputs(lab, work, label):
 
 
 def run(lab, work, label):
-    need(work.parent == lab/'storage-lab/pac-kernel' and work.name.startswith('paired-import-const.stage')
+    need(work.parent == lab/'storage-lab/pac-kernel' and work.name.startswith(('paired-import-const.stage','paired-import-chains.stage'))
          and label in LABELS and not (work/label).exists(), 'Fresh stage')
     programs, files, libs = inputs(lab,work,label)
     def copy(folder, call):
@@ -72,7 +85,8 @@ def run(lab, work, label):
     kernel = work/label/'baseline/bolt.macho'
     need(digest(kernel)==KERNEL and efi.read_bytes().count(kernel.read_bytes())==1 and
          efi.read_bytes().count(root.read_bytes())==1, 'Package identity')
-    rows = run_profiles(lab,efi,work,label,MATRIX['baseline'],lambda text:checked(text,label),seconds=100)
+    plan = plan_for(work)
+    rows = run_profiles(lab,efi,work,label,MATRIX['baseline'],lambda text:checked(text,label,plan),seconds=100)
     with (work/(label+'.summary')).open('x') as f:
         f.write('\n'.join(rows)+'\n')
 
@@ -80,6 +94,7 @@ def run(lab, work, label):
 
 def verify(lab, work):
     results = []
+    plan = plan_for(work)
     for label in LABELS:
         _, files, libs = inputs(lab, work, label)
         path = work/label/'baseline'
@@ -97,15 +112,19 @@ def verify(lab, work):
         rows = (work/(label+'.summary')).read_text().splitlines()
         efi = standalone/'qemu/EFI/BOOT/BOOTAA64.EFI'
         for phone,cpu,log,text,outcome in reports(efi,work,label,MATRIX['baseline'],rows):
-            need(checked(text,label)==outcome,'Changed outcome')
+            need(checked(text,label,plan)==outcome,'Changed outcome')
             if label == 'swift':
                 # Transcript controls only. Never modify a guest image.
-                for alternative in ('rw-', 'r-x', '---'):
+                bad = [text.replace('__DATA_CONST r--','__DATA_CONST '+a) for a in ('rw-', 'r-x', '---')]
+                if plan:
+                    bad.extend([text.replace(plan, ''), text.replace(plan, plan+'0'),
+                                text.replace('exited with 128', 'exited with 127')])
+                for altered in bad:
                     try:
-                        checked(text.replace('__DATA_CONST r--','__DATA_CONST '+alternative),label)
+                        checked(altered,label,plan)
                     except ValueError:
                         continue
-                    raise ValueError('Accepted incorrect observed protection')
+                    raise ValueError('Accepted incorrect protection or fixup evidence')
             results.append(dict(case=label,profile=phone.name,cpu=cpu,sha256=digest(log),
                                 root=digest(path/'root.img'),result=outcome))
     need(len(results)==12,'Incomplete profile coverage')

@@ -204,3 +204,57 @@ unchanged classic bindings, replacement and rejection paths.
 The independent UI replay checks the prior 4501f22 guest. Its 40 matching
 frames come from the guest compositor. No guest Swift dispatch, UIKit
 initialization return or SpringBoard rendering is inferred.
+
+## ARM64 offset chains on the signed Swift client
+
+Use fresh staging directories after the policy and volume checks. This run
+reuses the two cd86c1a fixture files unmodified. The constant build remains
+available for replay of b913a94. From this directory run
+
+```sh
+set -eu
+umask 077
+lab="$HOME/.local/share/bolt-xnu"
+p="$lab/storage-lab/pac-kernel"
+py="$lab/.venv/bin/python"
+stage="$p/paired-import-chains.stage"
+ui="$p/apple-sb-witness-audit.stage.chains"
+df -k "$p"
+mkdir "$stage" "$ui"
+bash build_runpath.sh "$lab" "$stage/constant" chains
+for label in swift original replacement; do
+    "$py" -Bu constant.py "$lab" "$stage" "$label"
+done
+"$py" -B constant.py "$lab" "$stage" --verify
+(cd ../layout && "$py" -Bu swift_witness_audit.py "$lab" "$ui" > "$ui/replay.log" 2>&1)
+```
+
+For a retained replay use --verify on paired-import-chains. Each label runs
+both profile CPUs and both max configurations on a shared kernel and RAM root.
+The UI replay uses the independent 4501f22 baseline.
+
+Apple's dyld_info reports version 0, DYLD_CHAINED_IMPORT and
+DYLD_CHAINED_PTR_64_OFFSET (6) for the ARM64 client and sibling. Only the
+client reaches the guest decoder. Its one 16 KiB chain starts in segment 2.
+The existing Objective-C binder requires format 2 with VM addresses,
+contiguous slots and selector rebinding. That writer is incompatible.
+
+The guest checks mapped segment and file bounds, the fixup header, segment
+index, single start, name ranges, strong import ordinals, alignment, strides,
+section membership and target offsets. It rejects unsupported encodings
+before publishing any plan. The loader keeps a private plan with 16 binds
+from 15 imports and two untagged rebases to Swift type descriptors. It
+rechecks both read-only mappings and reports a transcript checksum over
+each slot offset, library ordinal, import index and name or relative target.
+chain_reference.py independently constructs the expected checksum from
+dyld_info. The checksum is a comparison aid only. The fixture hashes and
+strict local signature checks remain separate.
+
+Plan e49c1548 matched on four boots. The ordinary dependency parser then
+recognized the WitnessContract install name and stopped with 128 at command
+16, the unrecognized /usr/lib/libSystem.B.dylib load command. There was no
+file lookup for that provider. No dependency was admitted by this change.
+No fixups were committed, no image pages were made writable, and neither
+the Swift entry point nor the unrelated-type control executed. The guest
+has no supported provider closure here. The independent compositor frames
+do not show a SpringBoard render.
