@@ -216,4 +216,7 @@ def plan(lab,report,arch):
     if 'composition' in report:
         from composition_model import extend
         extend(lab,report,arch,parts)
+    if 'controller' in report:
+        from controller_model import extend
+        extend(lab,report,arch,parts)
     return parts

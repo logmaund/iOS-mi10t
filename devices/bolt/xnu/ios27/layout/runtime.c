@@ -67,6 +67,13 @@ static int defaults_setup(void) {
     }
     MUST(lab_user_setup(fields));
 #endif
+#ifdef LAB_CONTROLLER
+    for(W i=0;i<sizeof(controller_ranges)/sizeof(controller_ranges[0]);i++) {
+        const Q *row=controller_ranges[i];
+        const U *bytes=view_at(row[0],row[1]);
+        MUST(bytes && mix(FNV_SEED,bytes,row[1])==row[2]);
+    }
+#endif
 #ifdef LAB_COMPOSITION
     for(W i=0;i<sizeof(composition_ranges)/sizeof(composition_ranges[0]);i++) {
         const Q *row=composition_ranges[i];

@@ -2,6 +2,53 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Status services and the application controller
+
+The `--sb-controller` workload extends the composition test with 17 pinned ranges from the private 24A446 cache. The [relocation model](controller_model.py) checks the source bytes, class sizes, selectors and SpringBoard ivar offsets. The build checks the linked instruction bindings before QEMU starts. The guest verifies the mapped ranges and calls the relocated code with [local service objects](libkernel/libs/controller_lab.h).
+
+### Launch path
+
+SpringBoard’s `applicationDidFinishLaunching:` runs through word 97 with logging disabled. Its pre-controller SystemStatus helper takes the feature-disabled branch and reaches its original return. The guest checks the four transformer registrations in order (domains 6, 7, 1 and 15), runs the captured monitor handler during activation and verifies both updates to the media resolver. It checks that the telephony provider stored at offset 1744 reaches the restriction controller and the application controller lands at offset 2360.
+
+The `SBApplicationController` initializer runs through word 186. Its restriction and process-monitor paths stop before words 32 and 36 respectively. The monitor configuration selects event mask 2, an application process predicate and service class 33. The library receives both class choices and the concurrent-loading flag. The guest invokes the filters synchronously during configuration in a regular user session with unmanaged records. No asynchronous loading or live system service is involved.
+
+| Guest record | Installed filter | Placeholder filter | Bundle lookup |
+| --- | --- | --- | --- |
+| SpringBoard | Accept | Accept | Found |
+| Visible test application | Accept | Accept | Found |
+| Restricted application | Reject | Reject | Absent |
+| Restricted with always-available exception | Accept | Accept | Found |
+
+After the launch prefix returns, the harness calls the relocated bundle lookup and entity resolution methods. The lock adapter checks acquisition and release around dictionary access in one thread. Each location and media session resolves a known identifier through a local provider, retrieves it again from its own cache and gets no result for an unknown identifier. The lookup records, cache storage, key conversion and provider responses are guest fixtures.
+
+The controller stops immediately before `FBDisplayManager mainConfiguration` and the SplashBoard launch provider. The outer launch callback stops before the scene-hosting service. Selected prefixes return through local epilogues. The panel still shows the composition test artwork. This run does not start the full SpringBoard process, enumerate a real installation or render the home screen.
+
+### Paired controller results
+
+Two builds each booted the four pairs below. Each boot runs three clients with four launch passes per client. The kernel and RAM disk match within each pair.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across 16 boots the 48 clients completed 192 launch passes, 768 domain registrations, 384 resolution sessions, 1,152 resolution calls, 1,536 filter evaluations and 768 locked lookups. The same profile-specific panel checks apply as in the composition workload.
+
+### Running the controller workload
+
+From the fork root with the [private 24A446 inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-controller
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-controller
+```
+
+The paired runner includes this workload in `--startup`. Look under `storage-lab/pac-kernel/apple-sb-controller` for the boot logs, captures, `summary.log` and the `launch_callback` entry in `next-messages.json`.
+
 ## Scene orientation, keyboard startup and layer composition
 
 The `--sb-composition` workload uses the paired ARM64 and ARM64e profiles with the same private iOS 27.0.1 (24A446) cache as the workspace test. It adds 18 pinned instruction ranges. The [relocation model](composition_model.py) checks their selectors, class references, offsets and digests. The [guest adapters](libkernel/libs/composition_lab.h) provide the service objects and settings.

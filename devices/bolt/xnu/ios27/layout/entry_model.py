@@ -107,6 +107,11 @@ LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 # Some routines reuse one ADRP across multiple loads or stores.
 # Each tuple identifies a word relative to that ADRP, its instruction and opcode.
 SHARED_REFS={
+    'st_resolvers':[(i,'ldr x0',0xf9400000) for i in (1,27)],
+    'st_dicts':[(i,'ldr x0',0xf9400000) for i in (1,15)],
+    'st_block_flags':[(126,'ldr d0',0xfd400000)],
+    'st_double8':[(1,'ldr d8',0xfd400008)],
+    **{f'st_signed{i}':[(1,f'ldrsw x{i}',0xb9800000|i)] for i in (20,21,23,27)},
     'ca_app_class':[(i,'ldr x0',0xf9400000) for i in (134,205)],
     'ca_app':[(1,'ldr x8',0xf9400008),(16,'ldr x2',0xf9400002),(45,'ldr x8',0xf9400008),(97,'ldr x0',0xf9400000)],
     'ca_keyboard_scene':[(i,'ldr x0',0xf9400000) for i in (1,3)],
@@ -324,6 +329,10 @@ ldr x3, [sp, #96]
                 sym=f'_lab_ws_{fn}{reg}'
                 end='ret' if fn=='drop' else f'mov x0, x{reg}\nret'
                 extra+=f'.globl {sym}\n{sym}:\n{end}\n'
+    if parts and '_lab_st_controller' in parts:
+        for reg in (1,8):
+            sym=f'_lab_st_x{reg}'
+            extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nret\n'
     # The stop label is also the end of the verified main instruction range.
     return f""".text
 .p2align 2
@@ -400,7 +409,7 @@ def verify_binary(lab,binary,values,parts=None):
                     need(word&0xff00001f==0x35000000 and pc+4*((delta^0x40000)-0x40000)==symbols[calls[i]],
                          'Policy error branch')
                 elif i in calls:
-                    need(word>>26==words[i]>>26 and branch(pc,word)==symbols[calls[i]],'Call binding')
+                    need(word>>26==words[i]>>26 and branch(pc,word)==symbols[calls[i]],f'Call binding {name} word {i} to {calls[i]}')
                 elif i in refs:
                     sym,reg,load=refs[i]
                     op=actual[i+1]
@@ -659,5 +668,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'composition' in report:
         from composition_model import continuation
+        continuation(cache,entry,result)
+    if 'controller' in report:
+        from controller_model import continuation
         continuation(cache,entry,result)
     return result

@@ -313,5 +313,8 @@ static void ws_report(void) {
     say("LIBKERNEL SB window 4 scenes, 4 key windows, 8 events, 2 queued frames\n");
 #ifdef LAB_COMPOSITION
     ca_report();
+#ifdef LAB_CONTROLLER
+    st_report();
+#endif
 #endif
 }

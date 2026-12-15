@@ -1,7 +1,12 @@
 // Per-launch UIKit adapters. The shared keyboard client is process scoped.
 static struct {
     char keyboard_scene,keyboard,arbiter,remote_class,remote,activity,server_class,manager_class,monitor_class;
-    char server,manager,monitor,screen,fbs,client_settings,server_settings;
+#ifdef LAB_CONTROLLER
+    void *server[5];
+#else
+    char server;
+#endif
+    char manager,monitor,screen,fbs,client_settings,server_settings;
     struct { void *owner; WSScene *scene; } metrics;
     unsigned pass,observed,selected,initialized,resolved,cleared,ready,launched,services,orientation;
 } ca;
@@ -109,10 +114,19 @@ void *lab_ca_monitor(void *obj,void *cmd,void *handle) {
     ca.services++;
     return obj;
 }
+#ifdef LAB_CONTROLLER
+#include "controller_lab.h"
+#endif
 static int ca_launch(void) {
     Counter *delegate=lab_ca_delegate(lab_ev_app);
     REQUIRE(ca.pass==kit.runs && delegate==lab_ev_app && !ca.launched);
+#ifdef LAB_CONTROLLER
+    st_prepare();
+#endif
     lab_ca_did(delegate,"applicationDidFinishLaunching:",lab_ev_app);
+#ifdef LAB_CONTROLLER
+    REQUIRE(st_finish());
+#endif
     REQUIRE(ca.launched==1 && ca.services==1 && ev_slot(1728)==&ca.server &&
             ev_slot(1736)==&ca.manager && ev_slot(1192)==&ca.monitor);
     return !bad;
