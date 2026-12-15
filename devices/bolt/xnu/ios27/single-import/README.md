@@ -258,3 +258,58 @@ No fixups were committed, no image pages were made writable, and neither
 the Swift entry point nor the unrelated-type control executed. The guest
 has no supported provider closure here. The independent compositor frames
 do not show a SpringBoard render.
+
+## Why the signed client stops at 128
+
+Replayed 05d1e6d without rebuilding. Each Swift guest printed the same XNU
+page checks and e49c1548 plan, then exited 128. In the [project interpreter](../../usb-log/multi/linker.c),
+path() for this build recognizes only the two project dylibs and the one
+WitnessContract sibling. Command 15 records the sibling name. Command 16
+is an ordinary LC_LOAD_DYLIB for /usr/lib/libSystem.B.dylib. It matches no
+entry. Only this branch reports 128, after the plan, LC_MAIN and the
+sibling. parse(APP) returns false, so load(APP) never runs. The interpreter
+does open the main executable for its length and the console for reporting.
+It does not open a dependency, invoke a system cache resolver, or receive a
+signature or permission decision about libSystem. The fixed namespace is an
+intentional limit of this test loader. It remains intact.
+
+[The source audit](system_source.py) walks the real retained APFS root
+read-only and checks the hashes of each binary. Under /usr/lib it finds
+only the project dyld. There is no attached shared-cache disk in these
+boots. Both signed inputs independently request libSystem. Client binds use
+ordinals 1 and 3, but the required load at ordinal 2 still stands.
+
+The separate UI replay sees the original arm64e cache through its existing
+read-only disk. Its [identity check](../layout/dependencies.h) checks
+install names. It supplies no callable system library to this loader.
+The host inventory finds 36 re-export edges on the 24A446 libSystem image
+and a direct Swift Core dependency on that same install name. The SDK's
+libSystem.B.tbd is a text interface. None of these is a loadable provider
+in this RAM root. No executable dependency, fixup or Swift control is
+reported as successful.
+
+The independent UI test still matches UIKit's AnimationKit definition and
+three protocol requirements. The missing runtime witness table prevents
+claiming registration or UIView initialization. Ordinary Swift work can
+continue in the existing supported macOS two-module control, but it cannot
+provide the guest's table. A real guest run first needs a compatible
+runtime environment that normally supplies libSystem, its dependencies and
+Swift Core with the original checks intact. No such source was found here.
+
+To reproduce from this directory after the storage check, choose unused
+staging names and keep the retained baselines in place.
+
+```sh
+set -eu
+umask 077
+lab="$HOME/.local/share/bolt-xnu"
+p="$lab/storage-lab/pac-kernel"
+py="$lab/.venv/bin/python"
+stage="$p/paired-import-system-audit.stage"
+ui="$p/apple-sb-witness-audit.stage.libsystem"
+df -k "$p"
+mkdir "$stage" "$ui"
+"$py" -B system_source.py "$lab" "$stage"
+"$py" -Bu system_replay.py "$lab" "$stage" > "$stage/loader.log" 2>&1
+(cd ../layout && "$py" -Bu swift_witness_audit.py "$lab" "$ui" > "$ui/replay.log" 2>&1)
+```
