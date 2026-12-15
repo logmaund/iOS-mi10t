@@ -158,6 +158,25 @@ def inspect_start(s,ui,teardown=False,weak_table=False,trait_lookup=False):
                  'Color space constructor')
 
 
+def inspect_colour(lab,report):
+    """Verify the actual constant, create call, store and continuation. Read only."""
+    from startup_source import read_source
+    from composition_model import UI
+    cg='/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics'
+    pins={'colour':(15,'a19c8c5c612a7cd74c4b0ec701a9059ff000f881d6c23f6d7d5206158cde6e85')}
+    s=read_source(lab,pins,'UIView colour')
+    cls=export(s.cache,UI,'_OBJC_CLASS_$_UIView')
+    start=s.method(s.ptr(cls),'initialize')
+    need(start==report['composition']['start_view'][0],'UIView class entry')
+    a=s.code('colour',start+37*4)
+    name=s.ptr(s.pair(a,8))
+    need(name==export(s.cache,cg,'_kCGColorSpaceExtendedSRGB') and
+         s.string(s.ptr(s.ptr(name)+16))=='kCGColorSpaceExtendedSRGB','Extended RGB constant')
+    need(resolve(s.cache,a+12,s.u(a+12))==export(s.cache,cg,'_CGColorSpaceCreateWithName')
+         and s.pair(a+16,8)==0x1e4062740 and s.target(a+56)==0x18492df98,'UIView colour handoff')
+    return dict(ranges=s.ranges,operand=s.ptr(name),store=s.pair(a+16,8),tail=s.target(a+56))
+
+
 def extend_start(add,frame,trap,teardown=False,weak_table=False):
     if weak_table:
         add('weak_factory',frame('weak_factory',10),{5:'weak_alloc',8:'weak_init',14:'weak_autorelease'},
@@ -201,7 +220,7 @@ def subclass(part,frame,trap):
                   24:'_lab_trait_method',25:'_lab_trait_image',27:'_objc_release_x20'})
 
 
-def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_init=False,lifetime=False,construct=False,scene_assistant=False,delegate_context=False):
+def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_init=False,lifetime=False,construct=False,scene_assistant=False,delegate_context=False,extended_srgb=False):
     expected=['ROOTINIT UIResponder allocated and weak cleared',
               'ROOTINIT UIViewController +initialize stopped before _class_setCustomDeallocInitiation',
               'ROOTINIT UIView +initialize stopped before _class_setCustomDeallocInitiation',
@@ -239,6 +258,11 @@ def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_ini
             'ROOTINIT scene needs SBAbstractWindowSceneDelegate, absent and wrong type rejected, init unbound']
     if delegate_context:
         expected.insert(12,'ROOTINIT SBApp 2360 empty then stable partial record, invalid inputs rejected, delegate init not entered')
+    if extended_srgb:
+        expected[-2:-1]=[
+            'ROOTINIT UIView registered, extended sRGB name from UIKit prefix',
+            'ROOTINIT guest extended sRGB 6 conversions, signed round trips, knees, failures rejected',
+            'ROOTINIT guest colour owner released once, UIView initialization incomplete']
     rows=text.splitlines()
     need([r for r in rows if r.startswith('ROOTINIT ')]==expected and
          rows.index('WINDOW visibility resumed')<rows.index(expected[0]),'UIKit initialization boundary')

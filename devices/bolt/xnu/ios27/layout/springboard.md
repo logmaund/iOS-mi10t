@@ -2,6 +2,35 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Extended sRGB
+
+`--sb-extended-srgb` uses the validated `c13efaa` guest path. The [source check](root_model.py) verifies the 24A446 `UIView +initialize` name, constructor, owning store and continuation. The existing relocated UIKit prefix registers teardown and loads the mapped `kCGColorSpaceExtendedSRGB` operand through word 39. Its diagnostic epilogue returns that operand. Both modes keep the same prefix as the baseline.
+
+The [guest handoff](libkernel/libs/root_init.h) passes that exact operand to a [local color space](libkernel/libs/extended_srgb.h). One owned reference lives in a private slot. A reader retains and releases the space. The test clears the owner and checks one final disposal. Wrong constants and missing inputs fail. The color space converts unassociated RGB to and from linear extended sRGB with the same primaries. It uses the signed reflection of the piecewise sRGB transfer, preserves alpha, supports in-place conversion and rejects nonfinite or overflowing results without changing the output. This scope excludes other color spaces and general ICC transforms.
+
+The [Mac comparison](colour_reference.py) compiles the same header into a small host library and compares both directions with Core Graphics for values from −2 through 2 and around the transfer thresholds. The guest separately checks six RGBA conversions, inverse round trips, exact thresholds, signed zero and failure cases.
+
+The guest supplies the behavior of word 40 and a private owning slot. Apple’s constructor, UIKit’s own global store at words 41–42 and the tail call at word 51 remain unexecuted. The original UIKit initializer has no observed normal return. Neither `SBHomeScreenView` nor its controller was constructed. The earlier [controller provenance findings](#application-controller-provenance) still apply. All saved pixels come from the guest compositor.
+
+From this folder use the [paired inputs](../../../../paired-qemu.md) and a fresh stage after storage preflight, with the project lock held.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+stage="$(mktemp -d "$lab/storage-lab/pac-kernel/apple-sb-extended-srgb.stage.XXXXXX")"
+"$lab/.venv/bin/python" -Bu - "$lab" "$stage" --sb-extended-srgb <<'PYTHON'
+import os, sys
+from pathlib import Path
+from controls import verify
+from test_layout import options, run
+os.umask(0o077)
+lab, _, *features = options([sys.argv[0], sys.argv[1], sys.argv[3]])
+stage = Path(sys.argv[2])
+run(lab, stage, *features)
+verify(lab, stage, *features)
+PYTHON
+"$lab/.venv/bin/python" -B colour_reference.py "$stage"
+```
+
 ## Application controller provenance
 
 The [read-only audit](provider_audit.py) uses the validated `c13efaa` guest images, saved traces and local 24A446 cache. No guest is launched. From this folder run

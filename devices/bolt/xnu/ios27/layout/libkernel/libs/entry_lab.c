@@ -100,6 +100,9 @@ unsigned lab_entry_expected(void) {
     if(lab_display_owner) total++; // Weak return dependency's scene proxy.
 #ifdef LAB_SCENE_ASSISTANT
     if(lab_display_owner) total+=4; // One context and three owned values.
+#ifdef LAB_EXTENDED_SRGB
+    if(lab_display_owner) total++; // One owned extended-sRGB space.
+#endif
 #endif
 #endif
 #endif

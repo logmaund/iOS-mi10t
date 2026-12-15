@@ -79,6 +79,9 @@ static int controller_table(ClassRecord *base) {
 extern const void *lab_ca_start_controller(ClassRecord *);
 #endif
 extern const void *lab_ca_start_view(ClassRecord *);
+#ifdef LAB_EXTENDED_SRGB
+#include "extended_srgb.h"
+#endif
 static unsigned init_queries;
 ClassRecord *lab_init_class(ClassRecord *receiver) {
     init_queries++;
@@ -112,6 +115,9 @@ static int root_init_stop(ClassRecord *base,ClassRecord *child,const char *owner
     {
         const void *operand=prefix(base);
         REQUIRE(operand && operand==(base==lab_start_controller_class?lab_hash_receiver:lab_colour_name));
+#ifdef LAB_EXTENDED_SRGB
+        REQUIRE(base==lab_start_view_class && colour_handoff(operand));
+#endif
     }
     unsigned expected=before+1;
 #ifdef LAB_TRAIT_LOOKUP
@@ -170,7 +176,14 @@ static int root_init_boundary(void) {
                            "UIView",lab_ca_start_view));
 #ifdef LAB_TEARDOWN
     REQUIRE(!lab_class_has_dealloc(responder));
+#ifdef LAB_EXTENDED_SRGB
+    REQUIRE(colour_finish());
+    say("ROOTINIT UIView registered, extended sRGB name from UIKit prefix\n");
+    say("ROOTINIT guest extended sRGB 6 conversions, signed round trips, knees, failures rejected\n");
+    say("ROOTINIT guest colour owner released once, UIView initialization incomplete\n");
+#else
     say("ROOTINIT UIView registered, before CGColorSpaceCreateWithName extended sRGB\n");
+#endif
 #else
     say("ROOTINIT UIView +initialize stopped before _class_setCustomDeallocInitiation\n");
 #endif
