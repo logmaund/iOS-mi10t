@@ -107,6 +107,7 @@ LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 # Some routines reuse one ADRP across multiple loads or stores.
 # Each tuple identifies a word relative to that ADRP, its instruction and opcode.
 SHARED_REFS={
+    'ap_colors':[(i,'ldr x0',0xf9400000) for i in (1,86)],
     'rs_flag':[(1,'ldrb w8',0x39400008)],
     'rs_signed24':[(1,'ldrsw x24',0xb9800018)],
     'rs_maps':[(i,'ldr x0',0xf9400000) for i in (1,7)],
@@ -348,6 +349,10 @@ ldr x3, [sp, #96]
     if parts and '_lab_rs_bind' in parts:
         for reg in (25,27):
             sym=f'_lab_rs_arg{reg}'
+            extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nret\n'
+    if parts and '_lab_ap_bind' in parts:
+        for reg in (24,26):
+            sym=f'_lab_ap_arg{reg}'
             extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nret\n'
     # The stop label is also the end of the verified main instruction range.
     return f""".text
@@ -696,5 +701,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'restart' in report:
         from restart_model import continuation
+        continuation(cache,entry,result)
+    if 'appearance' in report:
+        from appearance_model import continuation
         continuation(cache,entry,result)
     return result

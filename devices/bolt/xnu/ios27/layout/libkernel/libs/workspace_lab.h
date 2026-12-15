@@ -287,6 +287,9 @@ static int ws_connect(void) {
     REQUIRE(hb_finish());
 #ifdef LAB_RESTART
     REQUIRE(rs_finish());
+#ifdef LAB_APPEARANCE
+    REQUIRE(ap_finish());
+#endif
 #endif
 #endif
 #endif
@@ -330,6 +333,9 @@ static void ws_report(void) {
     hb_report();
 #ifdef LAB_RESTART
     rs_report();
+#ifdef LAB_APPEARANCE
+    ap_report();
+#endif
 #endif
 #endif
 #endif

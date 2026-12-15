@@ -2,6 +2,63 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Appearance events, screenshot services and user sessions
+
+The `--sb-appearance` workload extends `applicationDidFinishLaunching:` from word 305 through word 473. The [model](appearance_model.py) verifies 45 ranges in the private 24A446 inputs. The [guest adapters](libkernel/libs/appearance_lab.h) supply the event stream, objects, layout and service responses used by those instructions.
+
+### Appearance observer
+
+The observer requests the Device, Display and Appearance publisher for the ApplicationSnapshot use case. The original options initializer selects one event in reverse order. Calling the start method again must leave one subscription. A synthetic event passes through the original receive block. The guest copies its captures and dispatches the update on the existing main queue after the receive callback returns. The timestamp must remain unset until the queue drains.
+
+Two launch passes cancel the subscription. One completes normally and one supplies a completion error with logging disabled. The original completion or cancellation path must clear the token and the observing flag. A late event must return false without queuing work. The publisher and date objects are local to the guest.
+
+### Screenshot service
+
+The capturer constructs its snapshotter, remote connection, supplemental capturer, UI service server and screenshot window. The test checks the delegates, root controller, orientation registration, level 1115, transparent background and disabled interaction. The window has no attached scene. The notify queue records a registration. Recap and the optional snapshot backend stay disabled.
+
+The capturer's two original callbacks share a completion flag. The guest copies the blocks, forwards the flag into per-launch storage and supplies the monitor layout and timeout in controlled order. Both callbacks run after the constructor returns. The first must leave the group once and the other must leave the count unchanged. The test checks the requested 500 ms interval without measuring wall-clock scheduling. The bundle lookup accepts exactly one layout element. No screenshots, media writes or live display service requests occur.
+
+| Pass | First callback | Layout elements | Primary ID | User session |
+| --- | --- | --- | --- | --- |
+| 1 | Timeout | 0 | None | Single |
+| 2 | Layout | 1 | lab.visible | Single |
+| 3 | Timeout | 1 | lab.visible | Regular multi-user |
+| 4 | Layout | 2 | None | Ephemeral multi-user |
+
+### User sessions and legacy services
+
+The session initializer uses the current user manager fixture, the previous restart manager and the application controller. Each pass registers one critical user-switch stakeholder. Repeating the session type query checks the cached user. The shared iPad path stays disabled.
+
+The legacy services once block checks in three names through a local adapter. It allocates three distinct XNU receive rights in the guest task. The original record-copy code installs the port names, size limits and local handler references. Repeating check-in must leave the allocation count unchanged. All three rights are then released. Request handlers remain unimplemented. No external services are registered.
+
+The next unexecuted operation in the launch callback is the defaults setup at word 474, starting with `SBDefaults.localDefaults`. The existing guest frames are still test panels. No live home screen is running.
+
+### Paired appearance results
+
+Two independent builds ran the following pairs with a shared kernel and RAM disk within each pair. Every boot completed three guest clients and each client made four launch passes.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+The 16 boots completed 192 launch passes. Each build rejected 95 altered inputs for this workload and 4,668 altered transcripts. Both builds matched on the guest result lines, catalogs and boot summaries. All panel captures matched the prior restart workload for each profile.
+
+### Running the appearance workload
+
+From the fork root with the [private inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-appearance
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-appearance
+```
+
+The paired runner includes this workload in `--startup`. Inspect `storage-lab/pac-kernel/apple-sb-appearance` for the logs, panel captures, `summary.log` and the `launch_callback` entry in `next-messages.json`.
+
 ## Restart workspace, deferred snapshots and scene manager
 
 The `--sb-restart` workload adds 28 verified ranges from iOS 27.0.1 build 24A446. The [relocation model](restart_model.py) binds the normal return of `SBApplicationController` and continues `applicationDidFinishLaunching:` through word 304. The [guest adapters](libkernel/libs/restart_lab.h) provide local objects and state for the original methods.

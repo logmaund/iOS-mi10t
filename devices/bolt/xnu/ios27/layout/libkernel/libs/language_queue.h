@@ -80,3 +80,11 @@ void lab_hb_drain(void) {
     CHECK(!parallel_q->active && !parallel_q->items_head && !parallel_q->items_tail && parallel_q->base.refs==1);
 }
 #endif
+
+#ifdef LAB_APPEARANCE
+extern void lab_ap_deliver(unsigned);
+void lab_ap_schedule_main(unsigned step) {
+    CHECK(step<2 && pthread_self()==initial && !main_running && !lab_lang_pending());
+    dispatch_async(&main_lane,^{ lab_ap_deliver(step); });
+}
+#endif

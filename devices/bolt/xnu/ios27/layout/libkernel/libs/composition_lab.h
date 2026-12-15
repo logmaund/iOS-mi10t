@@ -122,6 +122,9 @@ void *lab_ca_monitor(void *obj,void *cmd,void *handle) {
 #include "buttons_lab.h"
 #ifdef LAB_RESTART
 #include "restart_lab.h"
+#ifdef LAB_APPEARANCE
+#include "appearance_lab.h"
+#endif
 #endif
 #endif
 #endif
@@ -137,6 +140,9 @@ static int ca_launch(void) {
     hb_prepare();
 #ifdef LAB_RESTART
     rs_prepare();
+#ifdef LAB_APPEARANCE
+    ap_prepare();
+#endif
 #endif
 #endif
 #endif

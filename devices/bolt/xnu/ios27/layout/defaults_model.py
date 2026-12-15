@@ -228,4 +228,7 @@ def plan(lab,report,arch):
     if 'restart' in report:
         from restart_model import extend
         extend(lab,report,arch,parts)
+    if 'appearance' in report:
+        from appearance_model import extend
+        extend(lab,report,arch,parts)
     return parts
