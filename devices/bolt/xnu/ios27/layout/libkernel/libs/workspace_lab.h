@@ -373,10 +373,16 @@ static int ws_deliver(unsigned index) {
     ws.frames[ws.updates++]=index;
     return 1;
 }
+#ifdef LAB_VISIBILITY
+#include "scene_visibility.h"
+#endif
 static int ws_close(void) {
     REQUIRE(ws.updates==2 && ws.attached && ws.bindings==3 && !bad);
     // Keep synchronous display work outside the event callback. Drain the
     // two requested frames in order before disconnecting the key window.
+#ifdef LAB_VISIBILITY
+    REQUIRE(scene_visibility(kit.runs==4 && lab_display_owner));
+#else
     if(kit.runs==4 && lab_display_owner) {
         REQUIRE(lab_window_open());
         for(unsigned i=0;i<ws.updates;i++) REQUIRE(lab_window_present(ws.frames[i]));
@@ -384,6 +390,9 @@ static int ws_close(void) {
     }
 #ifdef LAB_COMPOSITION
     else for(unsigned i=0;i<ws.updates;i++) REQUIRE(lab_compose(ws.frames[i],ca.orientation,NULL));
+#endif
+#endif
+#ifdef LAB_COMPOSITION
     REQUIRE((ws.window.frame.width>ws.window.frame.height)==(ca.orientation>2));
 #endif
     ws.key=NULL;
@@ -409,6 +418,9 @@ static void ws_report(void) {
     say("LIBKERNEL SB coordinate space 4 scene stores, 4 settings bounds, 4 window frames\n");
 #ifdef LAB_SCENE_HOLDER
     say("LIBKERNEL SB binder 4 weak scene holders, 4 cleared at teardown\n");
+#ifdef LAB_VISIBILITY
+    say("LIBKERNEL SB visibility 4 foreground frames, 8 deferred requests, 4 resumed frames\n");
+#endif
 #endif
 #endif
 #ifdef LAB_CONTROLLER

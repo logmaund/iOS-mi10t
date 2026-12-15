@@ -182,6 +182,19 @@ unsigned lab_ev_next_source(unsigned index) {
     ui_source.delivered++;
     return e.ident;
 }
+#ifdef LAB_VISIBILITY
+// Provide a bounded sampling interval for the host between lifecycle events.
+// Use a new timer since the original input source has already been drained.
+void lab_visibility_tick(void) {
+    CHECK(pthread_self()==initial && !ui_source.done);
+    EventLoop timer={.fd=syscall6(loop_kqueue,0,0,0,0,0,0)};
+    CHECK(timer.fd>=0);
+    loop_change(&timer,loop_timer,EVFILT_TIMER,EV_ADD|EV_ONESHOT,0,1200);
+    struct kevent e=loop_wait(&timer);
+    CHECK(e.filter==EVFILT_TIMER && e.ident==loop_timer && e.data>0);
+    CHECK(!syscall6(SYS_close,timer.fd,0,0,0,0,0));
+}
+#endif
 void lab_ev_close_source(void) {
     CHECK(ui_source.done && ui_source.delivered==3);
     loop_empty(&ui_source);

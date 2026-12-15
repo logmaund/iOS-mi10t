@@ -78,8 +78,26 @@ static int window_swap(void) {
 #ifdef LAB_HOME
 #include "daybreak.h"
 #endif
+#ifdef LAB_VISIBILITY
+static unsigned paints;
+// Read the entire live IOSurface independently of the event adapter. The
+// second swap releases it, so the resumed frame is checked on the host.
+int lab_window_sample(unsigned expected,uint64_t *digest) {
+    DISPLAY(paints==expected && panel.swaps==expected);
+    if(!digest) return expected==2 && !panel.pixels;
+    DISPLAY(panel.pixels && expected==1);
+    const volatile uint32_t *pixels=panel.pixels;
+    uint64_t h=14695981039346656037ULL;
+    for(unsigned i=0;i<WIDTH*HEIGHT;i++) h=(h^pixels[i])*1099511628211ULL;
+    *digest=h;
+    return 1;
+}
+#endif
 int lab_window_present(unsigned step) {
     DISPLAY(step<2 && step==panel.swaps && panel.pixels);
+#ifdef LAB_VISIBILITY
+    paints++;
+#endif
 #ifdef LAB_COMPOSITION
     if(step) landscape(panel.pixels);
 #endif

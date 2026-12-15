@@ -33,6 +33,7 @@ def panel_base(text,phone):
 
 def capture_boot(boot,lab,image,cpu,log,phone,disk,seconds):
     png=log.with_suffix('.png')
+    first=paused=False
     png.unlink(missing_ok=True)
     log.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(dir='/tmp') as folder, ThreadPoolExecutor(1) as pool:
@@ -43,7 +44,18 @@ def capture_boot(boot,lab,image,cpu,log,phone,disk,seconds):
             time.sleep(0.08)
             if not log.exists(): continue
             text=log.read_text(errors='replace')
-            if 'WINDOW owner submitted' not in text or 'MiniIOMobileFramebuffer: swap 2 layer' not in text: continue
+            if 'WINDOW visibility foreground' in text and not first:
+                need('WINDOW visibility background' not in text,'Missed foreground capture')
+                dest=log.with_suffix('.foreground.png')
+                first=True
+            elif 'WINDOW visibility background' in text and not paused:
+                need('MiniIOMobileFramebuffer: swap 2 layer' not in text,'Missed background capture')
+                dest=log.with_suffix('.background.png')
+                paused=True
+            elif 'WINDOW owner submitted' in text and 'MiniIOMobileFramebuffer: swap 2 layer' in text:
+                dest=png
+            else: continue
+            output.unlink(missing_ok=True)
             base=panel_base(text,phone)
             size=phone.stride*phone.height
             with socket.socket(socket.AF_UNIX) as sock:
@@ -60,8 +72,8 @@ def capture_boot(boot,lab,image,cpu,log,phone,disk,seconds):
                             return
                     execute('qmp_capabilities')
                     execute('pmemsave',val=base,size=size,filename=str(output))
-            png.write_bytes(encode(output.read_bytes(),phone))
-            break
+            dest.write_bytes(encode(output.read_bytes(),phone))
+            if dest==png: break
         text=task.result()
         need(png.is_file(),'Missing panel capture '+log.name)
         return text
@@ -100,7 +112,29 @@ def verify_frame(data,phone,composition=False):
     need(hashlib.sha256(scan).hexdigest()==(COMPOSED if composition else FRAMES)[phone.name],'Unexpected panel pixels '+phone.name)
 
 
-def verify_panels(work,composition=False):
+def verify_visibility(log,phone,text):
+    markers=['MiniIOMobileFramebuffer: swap 1 layer','WINDOW visibility foreground',
+             'WINDOW visibility background','MiniIOMobileFramebuffer: swap 2 layer',
+             'WINDOW visibility resumed','WINDOW owner submitted 2 IOSurface swaps']
+    need(all(text.count(m)==1 for m in markers) and
+         all(text.index(x)<text.index(y) for x,y in zip(markers,markers[1:])),
+         'Visibility and swap order '+log.name)
+    start=log.with_suffix('.foreground.png').read_bytes()
+    paused=log.with_suffix('.background.png').read_bytes()
+    end=log.with_suffix('.png').read_bytes()
+    need(start==paused and start!=end,'Background changed or resume missing '+log.name)
+    # Sample the two event lights well inside their edges on the scaled panel.
+    for image,second in [(start,'405376'),(end,'75e9ca')]:
+        w,h=phone.width,phone.height
+        need(image[16:24]==struct.pack('>II',w,h),'Visibility capture dimensions')
+        scan=zlib.decompress(image[41:-16])
+        need(len(scan)==h*(w*3+1),'Visibility scanlines')
+        for x,rgb in [(898,'75e9ca'),(984,second)]:
+            pos=(4361*h//4872)*(w*3+1)+1+((2*x+1)*w//2250)*3
+            need(scan[pos:pos+3].hex()==rgb,'Visibility pixel '+log.name)
+
+
+def verify_panels(work,composition=False,visibility=False):
     from phone_pair import targets
     from test_layout import MATRIX
     total=0
@@ -110,6 +144,7 @@ def verify_panels(work,composition=False):
             verify_frame(log.with_suffix('.png').read_bytes(),phone,composition)
             text=log.read_text(errors='replace')
             panel_base(text,phone)
+            if visibility: verify_visibility(log,phone,text)
             marker='WINDOW owner submitted 2 IOSurface swaps'
             owner_start=text.find('REUSE second exited 57, restarting alone')
             need(text.count(marker)==1 and 0<=owner_start<text.find(marker) and

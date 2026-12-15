@@ -2,6 +2,30 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Foreground and background visibility
+
+`--sb-visibility` keeps the `51249a2` initializer endpoint. The original UIKit scene prefix runs through word 148. The earlier SpringBoard launch excerpts and selected UIKit window, orientation and QuartzCore layer methods remain in the test. The [guest scene adapter](libkernel/libs/scene_visibility.h) supplies the lifecycle transitions and draw scheduling on the existing key window. Apple background policy, graphics-context creation and system scene delivery are outside this workload.
+
+The adapter drains the two normal queued updates. It activates the scene, draws the first frame, resigns active and enters background. Two requests for the pending second frame must leave the queue cursor, paint count, swap count and live IOSurface digest unchanged. Foreground and active events then allow the same window to present the second frame. The scene keeps its coordinate space and weak binder reference through both frames, then tears down normally. Each client exercises four orientations. Only the display owner on its last launch submits pixels.
+
+The [guest software compositor](libkernel/libs/window_display.c) draws the test image. The [host verifier](panel_capture.py) samples the emulator panel using QMP during bounded guest timer intervals. Each boot saves a `.foreground.png`, a `.background.png` and the usual resumed `.png`. The first two must match byte for byte. The right event light changes from muted blue to green on resume, with the left light green throughout. The previous final pixel hash and two-swap checks remain mandatory. A paused surface retains the last frame. There is no system UI covering it and no SpringBoard home screen.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-visibility
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-visibility
+```
+
+The local `apple-sb-visibility` and `apple-sb-visibility-rebuild` runs each completed eight QEMU boots. ARM64 used Cortex-A55 on Bolt, Cortex-A76 on Apollo and max on both. ARM64e used Cortex-A710 and max on both. The 16 boots covered 192 scene lifetimes and 48 panel captures. All 303 prior SpringBoard log lines per boot were preserved. Both builds used the same generated Apple instruction sequences as the holder checkpoint.
+
+| Profile | Foreground PNG SHA-256 prefix | Background | Resumed |
+| --- | --- | --- | --- |
+| Bolt | `ce9692b3101c` | `ce9692b3101c` | `6d80fde8065d` |
+| Apollo | `12f2482d98de` | `12f2482d98de` | `74cc04d42d4a` |
+
+The next independent step is to deliver lifecycle notifications through the guest event queue. This workload explicitly sequences them during the frame drain.
+
 ## Scene context binder handoff
 
 `--sb-scene-holder` adds exactly words 146–148 of the 24A446 `UIWindowScene initWithSession:connectionOptions:` method. These load the existing binder, pass the scene and call `setContextCreationPolicyHolder:`. The [composition model](composition_model.py) verifies the selector, the 72-byte binder layout, both new source hashes and the tail branch target against the libobjc export.
