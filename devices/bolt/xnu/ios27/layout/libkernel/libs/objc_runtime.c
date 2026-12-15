@@ -16,7 +16,12 @@ static ClassRecord local_provider,local_meta,misc_provider,misc_meta;
 static ClassRecord manager,manager_meta;
 #ifdef LAB_VERSION
 static ClassRecord boot_provider,boot_meta;
+#ifdef LAB_PREFERENCES
+enum { records=24 };
+static ClassRecord providers[4],provider_meta[4];
+#else
 enum { records=16 };
+#endif
 #else
 enum { records=14 };
 #endif
@@ -55,6 +60,9 @@ static bool registered(const void *p) {
 #ifdef LAB_DEFAULTS
 #ifdef LAB_USERS
 #ifdef LAB_VERSION
+#ifdef LAB_PREFERENCES
+    for(unsigned i=0;i<4;i++) if(p==providers+i) return true;
+#endif
     if(p==&boot_provider) return true;
 #endif
     if(p==&manager) return true;
@@ -76,6 +84,9 @@ bool class_isMetaClass(ClassRecord *cls) {
 #ifdef LAB_DEFAULTS
 #ifdef LAB_USERS
 #ifdef LAB_VERSION
+#ifdef LAB_PREFERENCES
+    for(unsigned i=0;i<4;i++) if(cls==provider_meta+i) return true;
+#endif
     if(cls==&boot_meta) return true;
 #endif
     if(cls==&manager_meta) return true;
@@ -97,6 +108,10 @@ ClassRecord *objc_lookUpClass(const char *name) {
 #ifdef LAB_DEFAULTS
 #ifdef LAB_USERS
 #ifdef LAB_VERSION
+#ifdef LAB_PREFERENCES
+    if(name) for(unsigned i=0;i<4;i++)
+        if(providers[i].ro && !strcmp(name,providers[i].ro->name)) return providers+i;
+#endif
     if(name && boot_provider.ro && !strcmp(name,boot_provider.ro->name)) return &boot_provider;
 #endif
     if(name && manager.ro && !strcmp(name,manager.ro->name)) return &manager;
@@ -153,6 +168,9 @@ size_t class_getInstanceSize(ClassRecord *cls) {
 #ifdef LAB_DEFAULTS
 #ifdef LAB_USERS
 #ifdef LAB_VERSION
+#ifdef LAB_PREFERENCES
+    for(unsigned i=0;i<4;i++) if(cls==providers+i) return i?48:104;
+#endif
     if(cls==&boot_provider) return 48;
 #endif
     if(cls==&manager) return 40;
@@ -314,6 +332,13 @@ static uintptr_t tagged_value(void *obj,const char *cmd,uintptr_t arg) {
 // Focused provider models. Only the lazy reference slot is accessed as
 // cache storage. NSObject supplies the lab's minimal lifetime behavior.
 void lab_register_defaults(WordMethod misc,WordMethod value) {
+#ifdef LAB_PREFERENCES
+    const char *classes[]={"SBExternalDefaults","SBThermalDefaults","SBSecurityDefaults","SBExternalWifiDefaults"};
+    for(unsigned i=0;i<4;i++) {
+        record(16+i*2,providers+i,provider_meta+i,&lab_root,classes[i]);
+        record(17+i*2,provider_meta+i,&lab_meta,&lab_meta,classes[i]);
+    }
+#endif
     record(8,&local_provider,&local_meta,&lab_root,"SBLocalDefaults");
     record(9,&local_meta,&lab_meta,&lab_meta,"SBLocalDefaults");
     record(10,&misc_provider,&misc_meta,&lab_root,"SBMiscellaneousDefaults");

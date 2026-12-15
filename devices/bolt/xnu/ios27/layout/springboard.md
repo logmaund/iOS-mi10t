@@ -2,6 +2,57 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Local and external defaults, thermal and backlight setup
+
+The `--sb-preferences` workload continues `applicationDidFinishLaunching:` from word 474 through 679 in 24A446. The [source checks](preferences_model.py) pin 18 additional instruction ranges, verify class sizes and selector stubs, and match the local getter to the one used earlier during startup. The [guest bindings](libkernel/libs/preferences_lab.h) keep service state inside the test process.
+
+### Defaults lifetime
+
+The warm-up calls at 476 and 480 send `localDefaults` and `externalDefaults` through the Objective-C dispatcher. The first reuses the local provider. The second uses the cache's singleton getter and allocation callback with a guest once token. Neither warm-up return is claimed. The thermal initializer claims both providers again and stores three lazy children. Each getter runs its original block construction and fast path across the four passes.
+
+| Getter | Owner | Source byte offset | Child | Thermal controller byte offset |
+| --- | --- | --- | --- | --- |
+| thermalDefaults | SBLocalDefaults | 336 | SBThermalDefaults | 96 |
+| securityDefaults | SBLocalDefaults | 264 | SBSecurityDefaults | 104 |
+| networkDefaults | SBExternalDefaults | 56 | SBExternalWifiDefaults | 88 |
+
+Each client checks pointer identity, class and retain counts before and after draining its launch pools. The local provider also serves the earlier startup code. Its total reaches 19 sends per client. The new calls account for 20 additional claims and eight unclaimed returns. All four new typed objects are released before client exit. The guests use the project's NSObject lifetime model and empty provider storage. They do not read live preferences.
+
+### Services and the next boundary
+
+The controller initializer stores a guest stand-in for the shared mobile keybag. The original `dataRecoveryRequired` method reads synthetic state. Odd passes skip recovery. Even passes reach a recorder in place of `performDataRecovery`. The guest checks both trace sequences. No real keybag, lock state or recovery data is accessed.
+
+The thermal initializer takes the same scene manager as the face manager from application offset 1440, sets three 32-bit sentinels and installs the controller at offset 2024. The backlight initializer takes a local system service and sets a one-second idle sleep prevention interval. The test checks the weak service slot, empty hash and map handles, and the coordinator at offset 1880. These are local bindings without sensor input, display control or a physical power policy.
+
+The next instruction at word 680 loads `SBDefaultAuthenticationPolicy`. Its initializer is outside this test. Log emission is disabled in the extended range. Unused logging and nil-initializer error paths trap. The panels remain test output. The full home screen has not launched.
+
+### Paired preferences results
+
+Two independent builds ran the following pairs with a shared kernel and RAM disk within each pair. Every boot completed three guest clients and each client made four launch passes.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+The 16 boots completed 192 launch passes. Each build rejected 38 altered inputs for this workload and 4,764 altered transcripts. Both builds matched on the guest result lines, catalogs and boot summaries. All panel captures matched the prior appearance workload for each profile.
+
+
+### Running the preferences workload
+
+From the fork root with the [private inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-preferences
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-preferences
+```
+
+The paired runner includes this workload in `--startup`. Inspect `storage-lab/pac-kernel/apple-sb-preferences` for the logs, panel captures, `summary.log` and the `launch_callback` entry in `next-messages.json`.
+
 ## Appearance events, screenshot services and user sessions
 
 The `--sb-appearance` workload extends `applicationDidFinishLaunching:` from word 305 through word 473. The [model](appearance_model.py) verifies 45 ranges in the private 24A446 inputs. The [guest adapters](libkernel/libs/appearance_lab.h) supply the event stream, objects, layout and service responses used by those instructions.
@@ -31,7 +82,7 @@ The session initializer uses the current user manager fixture, the previous rest
 
 The legacy services once block checks in three names through a local adapter. It allocates three distinct XNU receive rights in the guest task. The original record-copy code installs the port names, size limits and local handler references. Repeating check-in must leave the allocation count unchanged. All three rights are then released. Request handlers remain unimplemented. No external services are registered.
 
-The next unexecuted operation in the launch callback is the defaults setup at word 474, starting with `SBDefaults.localDefaults`. The existing guest frames are still test panels. No live home screen is running.
+The appearance workload stops before the defaults setup at word 474, starting with `SBDefaults.localDefaults`. The existing guest frames are still test panels. No live home screen is running.
 
 ### Paired appearance results
 

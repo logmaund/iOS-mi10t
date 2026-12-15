@@ -31,7 +31,12 @@ static Counter *observed;
 #ifdef LAB_USERS
 #ifdef LAB_LANGUAGE
 #ifdef LAB_VERSION
+#ifdef LAB_PREFERENCES
+// Five claimed returns in the thermal initializer, plus two warm-up sends.
+enum { passes=4, handoffs=12, expected_objects=21 };
+#else
 enum { passes=4, handoffs=7, expected_objects=17 };
+#endif
 extern int lab_version_begin(unsigned),lab_version_result(unsigned,void **),lab_version_finish(void);
 extern void lab_version_report(void);
 #else
@@ -86,9 +91,16 @@ static unsigned expected_handoffs(unsigned n) {
     return n*handoffs;
 #endif
 }
+static unsigned expected_returns(unsigned n) {
+#ifdef LAB_PREFERENCES
+    return expected_handoffs(n)+2*n;
+#else
+    return expected_handoffs(n);
+#endif
+}
 int lab_signpost_enabled(Counter *obj) {
     if(!obj || obj!=observed || !lab_instance_refs(obj) || lab_retain_count(obj)!=3 ||
-       checks!=stops || returned!=expected_handoffs(stops)+1 || claimed!=expected_handoffs(stops)+1) bad=1;
+       checks!=stops || returned!=expected_returns(stops)+1 || claimed!=expected_handoffs(stops)+1) bad=1;
     checks++;
     return enabled;
 }
@@ -247,12 +259,15 @@ int lab_entry_test(void) {
         REQUIRE(kit.runs==i+1 && !bad);
 #endif
         REQUIRE(initialized==1 && lab_once_token==UINTPTR_MAX && observed && observed==lab_log_value);
-        REQUIRE(stops==i+1 && events==1 && claimed==expected_handoffs(stops) && returned==claimed);
+        REQUIRE(stops==i+1 && events==1 && claimed==expected_handoffs(stops) && returned==expected_returns(stops));
         objc_autoreleasePoolPop(outer);
         REQUIRE(lab_retain_count(observed)==1);
     }
 #ifdef LAB_DEFAULTS
 #ifdef LAB_VERSION
+#ifdef LAB_PREFERENCES
+    REQUIRE(pf_release());
+#endif
     REQUIRE(lab_version_finish());
 #endif
     REQUIRE(lab_defaults_finish());

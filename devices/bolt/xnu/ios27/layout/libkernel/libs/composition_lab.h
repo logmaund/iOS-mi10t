@@ -124,6 +124,9 @@ void *lab_ca_monitor(void *obj,void *cmd,void *handle) {
 #include "restart_lab.h"
 #ifdef LAB_APPEARANCE
 #include "appearance_lab.h"
+#ifdef LAB_PREFERENCES
+#include "preferences_lab.h"
+#endif
 #endif
 #endif
 #endif
@@ -142,6 +145,9 @@ static int ca_launch(void) {
     rs_prepare();
 #ifdef LAB_APPEARANCE
     ap_prepare();
+#ifdef LAB_PREFERENCES
+    pf_prepare();
+#endif
 #endif
 #endif
 #endif

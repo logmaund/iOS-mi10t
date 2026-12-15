@@ -45,13 +45,31 @@ static Counter *lazy(void) {
     return obj;
 }
 void lab_init_local(void) { dispatch_once_f(&lab_local_once,NULL,lab_make_local); }
+#ifdef LAB_PREFERENCES
+extern Counter *lab_pf_external(void *,const char *);
+extern Counter *lab_pf_external_object;
+extern ClassRecord *lab_pf_external_class;
+#endif
 bool lab_defaults_bound(const LabMethod *m) {
     return lab_defaults_class && (m->key&1) && m->key==lab_proxy_key(lab_defaults_class)+1 &&
-           !strcmp(m->selector,"localDefaults") && !strcmp(m->types,"@16@0:8") &&
+           (!strcmp(m->selector,"localDefaults")
+#ifdef LAB_PREFERENCES
+            || !strcmp(m->selector,"externalDefaults")
+#endif
+           ) && !strcmp(m->types,"@16@0:8") &&
            !strcmp(m->source,"/System/Library/PrivateFrameworks/SpringBoard.framework/SpringBoard");
 }
 int lab_defaults_send(void *obj,const LabMethod *m,uintptr_t *out) {
     if(obj!=lab_defaults_class) return LAB_MISSING;
+#ifdef LAB_PREFERENCES
+    if(!strcmp(m->selector,"externalDefaults")) {
+        Counter *external=lab_pf_external(obj,m->selector);
+        if(!external || external!=lab_pf_external_object || external->isa!=lab_pf_external_class)
+            return LAB_MISSING;
+        *out=(uintptr_t)external;
+        return LAB_BOUND;
+    }
+#endif
     Counter *result=lab_local_defaults(obj,m->selector);
     if(!locals++) objc_storeWeak(&weak_local,result);
     if(!result || result!=weak_local || result!=lab_local_object || result->isa!=lab_local_class)
@@ -74,9 +92,15 @@ static uintptr_t miscellaneous(void *obj,const char *cmd,uintptr_t arg) {
     if(!result || result!=weak_misc || result!=lazy() || result->isa!=lab_misc_class) errors++;
     return (uintptr_t)result;
 }
+// Two more sends follow the entry checkpoint during the launch callback.
+#ifdef LAB_PREFERENCES
+enum { late_sends=2 };
+#else
+enum { late_sends=0 };
+#endif
 static unsigned local_count(unsigned n) {
 #ifdef LAB_RESTORE
-    return n*local_sends+n-(n>1);
+    return n*(local_sends+late_sends)+n-(n>1);
 #else
     return n*local_sends;
 #endif
@@ -129,7 +153,7 @@ int lab_defaults_begin(unsigned pass) {
 }
 int lab_defaults_result(unsigned pass,unsigned value) {
     CHECK(!errors && pass<4 && value==(pass!=1));
-    CHECK(requests==previous_requests+value && reads==pass+1 && locals==local_count(reads) && miscs==reads);
+    CHECK(requests==previous_requests+value && reads==pass+1 && locals+late_sends==local_count(reads) && miscs==reads);
     CHECK(lab_local_once==UINTPTR_MAX && lab_misc_once==UINTPTR_MAX);
     unsigned refs=1+local_sends;
 #ifdef LAB_RESTORE
@@ -147,7 +171,7 @@ int lab_defaults_drained(void) {
     return 1;
 }
 int lab_defaults_finish(void) {
-    CHECK(reads==4 && requests==3 && override==-1);
+    CHECK(reads==4 && locals==local_count(reads) && requests==3 && override==-1);
     Counter *old=lazy(),*empty=NULL;
     memcpy((uint8_t *)lab_local_object+lab_misc_offset,&empty,sizeof(empty));
     objc_release(old);
