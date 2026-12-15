@@ -19,11 +19,20 @@ ClassRecord *lab_proxy_class(const char *name) {
     return proxy(lab_table_key(name));
 }
 
-enum Binding { None, InstanceMethod, Self, Class, Superclass, Kind, Subclass, Responds, Instances, IsObject, IsView, NotView, Languages, PrivateLanguages };
+enum Binding { None,
+#ifdef LAB_CONTROLLER_LIFETIME
+    Initiate,
+#endif
+    InstanceMethod, Self, Class, Superclass, Kind, Subclass, Responds, Instances, IsObject, IsView, NotView, Languages, PrivateLanguages };
 #define OBJC_IMAGE "/usr/lib/libobjc.A.dylib"
 #define UI_IMAGE "/System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore"
 #define CF_IMAGE "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
 static enum Binding binding(const LabMethod *m) {
+#ifdef LAB_CONTROLLER_LIFETIME
+    if(!(m->key&1) && !strcmp(m->source,UI_IMAGE) && !strcmp(m->owner,"UIViewController") &&
+       !strcmp(m->selector,"_objc_initiateDealloc") && !strcmp(m->types,"v16@0:8"))
+        return Initiate;
+#endif
     if(!strcmp(m->source,UI_IMAGE) && !strcmp(m->selector,"__isKindOfUIView") &&
        !(m->key&1) && !strcmp(m->types,"B16@0:8")) {
         if(!strcmp(m->owner,"UIView")) return IsView;
@@ -83,6 +92,10 @@ int lab_proxy_send(void *obj,ClassRecord *start,const char *cmd,uintptr_t arg,ui
     if(!from || !lab_table_find(k,cmd,&m)) return LAB_MISSING;
     ClassRecord *cls=lab_proxy_key(obj)?obj:actual;
     switch(binding(&m)) {
+#ifdef LAB_CONTROLLER_LIFETIME
+    case Initiate:
+        return lab_ui_initiate(obj)?LAB_BOUND:LAB_METADATA;
+#endif
     case InstanceMethod:
 #ifdef LAB_TRAIT_LOOKUP
         // Cache coordinates are for image lookup only. Never call them.

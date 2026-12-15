@@ -80,6 +80,9 @@ unsigned lab_entry_expected(void) {
     // Two concrete tables, three equal/colliding keys, one proxy member.
     if(lab_display_owner) total+=6;
 #ifdef LAB_AUTO_INIT
+#ifdef LAB_CONTROLLER_LIFETIME
+    if(lab_display_owner) total+=2; // Local finalizers on main and worker.
+#endif
     if(lab_display_owner) total+=3; // Two local child allocations and one base.
 #endif
 #endif

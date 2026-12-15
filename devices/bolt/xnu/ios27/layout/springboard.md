@@ -2,6 +2,34 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Controller lifetime
+
+`--sb-lifetime` continues from `5f31e4d`. The [host trace](lifetime_model.py) checks six immutable 24A446 instruction ranges and their selector, field, superclass and dispatch references. It runs as part of the paired reference inventory. The following results describe different stages of constructing a controller.
+
+1. The guest allocator runs the relocated UIKit class initializer for the base and subclass. The base has already registered custom teardown, which the child inherits.
+2. The allocator checks that the guest can service a final release before handing out storage. The first missing binding was UIKit's `-_objc_initiateDealloc`. The [guest adapter](libkernel/libs/controller_lifetime.h) sets bit 7 of the halfword at offset 8 in the 12-byte flags field starting at byte 376. It sends `dealloc` to the receiver on the initial thread, or queues the unretained context on the guest main lane after a worker's final release. Only the receiver's destructor may dispose of the object.
+3. The separate `LabUIFinalizer` class owns its final method. The test checks a live-object rejection, a synchronous and an asynchronous terminal release, cleared weak references, preservation of other flag bits, rejection of duplicate initiation while pending and one final method invocation per receiver. A registered guest executor runs the worker. The guest implementation supplies this behavior. The Apple teardown bodies are inspected as data.
+4. The inherited initiation binding now resolves on the real subclass metadata. The next required dynamic target is `-[SBHomeScreenViewController dealloc]` at `0x22553e214`. Only metadata is available for that override. The allocator therefore still returns nil, without substituting a superclass destructor or freeing the object directly.
+5. Neither instance initializer ran. The trace shows that `-[UIViewController init]` forwards nil arguments to `initWithNibName:bundle:`. SpringBoard's scene initializer also calls that superclass method on its non-nil path. UIKit then calls its superclass's `init`. These remain later dependencies. The independent UIView color-space stop and guest-composited layout checks are unchanged. There is no SpringBoard-owned view or native Home frame.
+
+Use a fresh stage after the [paired input checks](../../../../paired-qemu.md) and project storage preflight. Run from this folder with the project lock held. The controls verify the completed build in place.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+stage="$(mktemp -d "$lab/storage-lab/pac-kernel/apple-sb-lifetime.stage.XXXXXX")"
+"$lab/.venv/bin/python" -Bu - "$lab" "$stage" --sb-lifetime <<'PYTHON'
+import os, sys
+from pathlib import Path
+from test_layout import options, run
+from controls import verify
+os.umask(0o077)
+lab, _, *features = options([sys.argv[0], sys.argv[1], sys.argv[3]])
+stage = Path(sys.argv[2])
+run(lab, stage, *features)
+verify(lab, stage, *features)
+PYTHON
+```
+
 ## Automatic class initialization
 
 `--sb-auto-init` extends the trait lookup checkpoint `a3102cd`. The [guest runtime](libkernel/libs/auto_init.h) tracks completion separately for each receiver. A recursive lock serializes this allocation path. Callbacks run outside the instance and reference-count locks. The local child inherits the class method. Its first allocation records the parent before the child. Another child allocation and a base allocation leave both completion records unchanged. All three allocations are released. These checks exercise sequential allocation and nested local allocations, without claiming full Objective-C message or concurrent initialization coverage.

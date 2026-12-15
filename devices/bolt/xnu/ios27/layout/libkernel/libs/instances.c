@@ -127,7 +127,13 @@ Counter *lab_instance_alloc(ClassRecord *cls,size_t extra) {
 #ifdef LAB_AUTO_INIT
     if(!lab_prepare_class(cls)) return NULL;
     // Never hand out a receiver that cannot take its last release.
-    if(lab_class_has_dealloc(cls) && !lab_proxy_bound(cls,"_objc_initiateDealloc")) return NULL;
+    if(lab_class_has_dealloc(cls)) {
+        if(!lab_proxy_bound(cls,"_objc_initiateDealloc")) return NULL;
+#ifdef LAB_CONTROLLER_LIFETIME
+        // The initiation adapter ends in a dynamic send, never a direct free.
+        if(!lab_proxy_bound(cls,"dealloc")) return NULL;
+#endif
+    }
 #endif
     if(!eligible(cls,true)) return NULL;
     // Reserve at least a complete Counter even for the 8-byte root.

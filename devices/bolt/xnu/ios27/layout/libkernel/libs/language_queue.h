@@ -96,3 +96,25 @@ void lab_ap_schedule_main(unsigned step) {
     dispatch_async(&main_lane,^{ lab_ap_deliver(step); });
 }
 #endif
+
+#ifdef LAB_CONTROLLER_LIFETIME
+// The terminal reference was consumed on the worker. Pass only the raw
+// context to the main lane. It remains allocated until its own dealloc send.
+void lab_ui_enqueue_dealloc(Counter *obj) {
+    CHECK(pthread_self()!=initial && obj);
+    dispatch_async(&main_lane,^{
+        CHECK(lab_lang_running());
+        objc_msgSend(obj,"dealloc",0);
+    });
+}
+void lab_ui_release_on_worker(Counter *obj) {
+    CHECK(pthread_self()==initial && !main_running && !lab_lang_pending());
+    CHECK(shutdown_pool && !parallel_q->active && !parallel_q->items_head && !launch_job);
+    // Reuse the guest's existing one-item executor and its stack/join checks.
+    dispatch_async(parallel_q,^{
+        CHECK(pthread_self()!=initial);
+        objc_release(obj);
+    });
+    lab_hb_drain();
+}
+#endif

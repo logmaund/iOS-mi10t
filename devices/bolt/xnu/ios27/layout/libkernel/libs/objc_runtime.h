@@ -85,6 +85,10 @@ unsigned lab_live_instances(void);
 #ifdef LAB_AUTO_INIT
 bool lab_prepare_class(ClassRecord *);
 bool lab_test_auto_init(void);
+#ifdef LAB_CONTROLLER_LIFETIME
+bool lab_ui_initiate(Counter *);
+bool lab_test_ui_lifetime(void);
+#endif
 #endif
 unsigned lab_init_order(ClassRecord *);
 int lab_instance_test(void);

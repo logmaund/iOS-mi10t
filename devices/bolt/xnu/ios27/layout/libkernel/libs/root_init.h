@@ -93,7 +93,12 @@ static int root_init_stop(ClassRecord *base,ClassRecord *child,const char *owner
     REQUIRE(lab_table_find(lab_proxy_key(object_getClass(child)),"initialize",&m) &&
             !strcmp(m.owner,owner) && !strcmp(m.source,ui) && !strcmp(m.types,"v16@0:8"));
     REQUIRE(lab_table_find(lab_proxy_key(child),"_objc_initiateDealloc",&m) &&
-            !strcmp(m.source,ui) && !strcmp(m.owner,owner) && !lab_proxy_bound(child,"_objc_initiateDealloc"));
+            !strcmp(m.source,ui) && !strcmp(m.owner,owner));
+#ifdef LAB_CONTROLLER_LIFETIME
+    REQUIRE(lab_proxy_bound(child,"_objc_initiateDealloc")==(base==lab_start_controller_class));
+#else
+    REQUIRE(!lab_proxy_bound(child,"_objc_initiateDealloc"));
+#endif
     uintptr_t result=1;
     REQUIRE(lab_proxy_send(base,object_getClass(base),"initialize",0,&result)==LAB_METADATA && !result);
     unsigned before=init_queries;
@@ -142,6 +147,10 @@ static int root_init_boundary(void) {
     REQUIRE(lab_test_auto_init());
     say("ROOTINIT local +initialize parent then child once, 3 allocations released\n");
 #endif
+#ifdef LAB_CONTROLLER_LIFETIME
+    REQUIRE(lab_test_ui_lifetime());
+    say("ROOTINIT local initiation inline 1, queued 1, weak zero before both, live rejected\n");
+#endif
     lab_start_controller_class=lab_proxy_class("UIViewController");
     lab_start_view_class=lab_proxy_class("UIView");
 #ifdef LAB_WEAK_TABLE
@@ -172,7 +181,11 @@ static int root_init_boundary(void) {
 #endif
 #ifdef LAB_AUTO_INIT
     REQUIRE(!lab_init_order(lab_start_view_class) && !lab_init_order(lab_proxy_class("SBHomeScreenView")));
+#ifdef LAB_CONTROLLER_LIFETIME
+    say("ROOTINIT allocation refused before SBHomeScreenViewController dealloc, UIKit init unbound, no owned view\n");
+#else
     say("ROOTINIT allocation refused, unbound UIViewController -init and _objc_initiateDealloc, no owned view\n");
+#endif
 #else
     say("ROOTINIT blocked before SpringBoard allocation, no owned view\n");
 #endif

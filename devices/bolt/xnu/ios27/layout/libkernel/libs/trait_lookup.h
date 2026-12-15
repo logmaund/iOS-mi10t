@@ -66,7 +66,22 @@ static int trait_subclass(ClassRecord *base) {
             !strcmp(hit.types,"@16@0:8") && !lab_proxy_bound(child,"init") &&
             !lab_designated(lab_proxy_key(child)));
     REQUIRE(lab_table_find(lab_proxy_key(child),"_objc_initiateDealloc",&hit) &&
-            hit.key==lab_proxy_key(base) && !lab_proxy_bound(child,"_objc_initiateDealloc"));
+            hit.key==lab_proxy_key(base));
+#ifdef LAB_CONTROLLER_LIFETIME
+    const LabIvar *flags=class_getInstanceVariable(child,"_viewControllerFlags");
+    REQUIRE(flags && flags->offset==376 && flags->width==12 && flags->key==lab_proxy_key(base));
+    REQUIRE(lab_proxy_bound(child,"_objc_initiateDealloc") &&
+            lab_method_address(lab_proxy_key(child),"_objc_initiateDealloc")==0x184c71a68ULL);
+    REQUIRE(lab_table_find(lab_proxy_key(child),"dealloc",&hit) && hit.key==lab_proxy_key(child) &&
+            !strcmp(hit.owner,"SBHomeScreenViewController") && !strcmp(hit.types,"v16@0:8") &&
+            lab_method_address(lab_proxy_key(child),"dealloc")==0x22553e214ULL &&
+            !lab_proxy_bound(child,"dealloc") && !lab_proxy_bound(base,"dealloc"));
+    REQUIRE(lab_method_address(lab_proxy_key(child),"init")==0x184985c88ULL &&
+            lab_method_address(lab_proxy_key(child),"initWithNibName:bundle:")==0x1848727a4ULL &&
+            !lab_proxy_bound(child,"initWithNibName:bundle:"));
+#else
+    REQUIRE(!lab_proxy_bound(child,"_objc_initiateDealloc"));
+#endif
 #else
     lab_ca_start_controller(child);
 #endif
@@ -76,6 +91,9 @@ static int trait_subclass(ClassRecord *base) {
     say("ROOTINIT SBHomeScreenViewController inherited +initialize returned, 2 UIKitCore lookups\n");
 #ifdef LAB_AUTO_INIT
     say("ROOTINIT objc_alloc initialized UIViewController then SBHomeScreenViewController once\n");
+#ifdef LAB_CONTROLLER_LIFETIME
+    say("ROOTINIT inherited initiation bound, SpringBoard dealloc override metadata only\n");
+#endif
 #endif
     return 1;
 }

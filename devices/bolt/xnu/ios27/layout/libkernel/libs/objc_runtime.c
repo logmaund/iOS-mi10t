@@ -20,7 +20,12 @@ static ClassRecord boot_provider,boot_meta;
 #ifdef LAB_TEARDOWN
 #ifdef LAB_WEAK_TABLE
 #ifdef LAB_AUTO_INIT
+#ifdef LAB_CONTROLLER_LIFETIME
+enum { records=40, weak_capacity=8 };
+static ClassRecord ui_test,ui_meta;
+#else
 enum { records=38, weak_capacity=8 };
+#endif
 static ClassRecord startup[2],startup_meta[2];
 #else
 enum { records=34, weak_capacity=8 };
@@ -96,6 +101,9 @@ static bool registered(const void *p) {
 #ifdef LAB_TEARDOWN
 #ifdef LAB_WEAK_TABLE
 #ifdef LAB_AUTO_INIT
+#ifdef LAB_CONTROLLER_LIFETIME
+    if(p==&ui_test) return true;
+#endif
     if(p==startup || p==startup+1) return true;
 #endif
     if(p==&lab_weak_class || p==&weak_key) return true;
@@ -126,6 +134,9 @@ bool class_isMetaClass(ClassRecord *cls) {
 #ifdef LAB_TEARDOWN
 #ifdef LAB_WEAK_TABLE
 #ifdef LAB_AUTO_INIT
+#ifdef LAB_CONTROLLER_LIFETIME
+    if(cls==&ui_meta) return true;
+#endif
     if(cls==startup_meta || cls==startup_meta+1) return true;
 #endif
     if(cls==&weak_meta || cls==&key_meta) return true;
@@ -161,6 +172,9 @@ ClassRecord *objc_lookUpClass(const char *name) {
 #ifdef LAB_TEARDOWN
 #ifdef LAB_WEAK_TABLE
 #ifdef LAB_AUTO_INIT
+#ifdef LAB_CONTROLLER_LIFETIME
+    if(name && !strcmp(name,"LabUIFinalizer")) return &ui_test;
+#endif
     for(unsigned i=0;i<2;i++) if(name && startup[i].ro && !strcmp(name,startup[i].ro->name)) return startup+i;
 #endif
     if(name && !strcmp(name,"NSConcreteHashTable")) return &lab_weak_class;
@@ -229,6 +243,9 @@ size_t class_getInstanceSize(ClassRecord *cls) {
     if(cls==&misc_provider) return 48;
 #endif
 #ifdef LAB_WEAK_TABLE
+#ifdef LAB_CONTROLLER_LIFETIME
+    if(cls==&ui_test) return 392;
+#endif
     if(cls==&lab_weak_class) return sizeof(WeakTable);
 #endif
     if(!registered(cls)) return 0;
@@ -423,6 +440,9 @@ void lab_register_boot(WordMethod getter,WordMethod read) {
 #endif
 #ifdef LAB_TEARDOWN
 #ifdef LAB_AUTO_INIT
+#ifdef LAB_CONTROLLER_LIFETIME
+#include "controller_lifetime.h"
+#endif
 #include "auto_init.h"
 #endif
 #include "teardown.h"
@@ -445,6 +465,9 @@ void lab_classes_init(void) {
     method(4,"advance:","Q24@0:8Q16",twice);
 #ifdef LAB_TEARDOWN
 #ifdef LAB_AUTO_INIT
+#ifdef LAB_CONTROLLER_LIFETIME
+    ui_lifetime_classes();
+#endif
     startup_classes();
 #endif
     lifetime_classes();

@@ -201,7 +201,7 @@ def subclass(part,frame,trap):
                   24:'_lab_trait_method',25:'_lab_trait_image',27:'_objc_release_x20'})
 
 
-def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_init=False):
+def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_init=False,lifetime=False):
     expected=['ROOTINIT UIResponder allocated and weak cleared',
               'ROOTINIT UIViewController +initialize stopped before _class_setCustomDeallocInitiation',
               'ROOTINIT UIView +initialize stopped before _class_setCustomDeallocInitiation',
@@ -224,6 +224,10 @@ def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_ini
         expected.insert(3,'ROOTINIT local +initialize parent then child once, 3 allocations released')
         expected.insert(6,'ROOTINIT objc_alloc initialized UIViewController then SBHomeScreenViewController once')
         expected[-1]='ROOTINIT allocation refused, unbound UIViewController -init and _objc_initiateDealloc, no owned view'
+    if lifetime:
+        expected.insert(4,'ROOTINIT local initiation inline 1, queued 1, weak zero before both, live rejected')
+        expected.insert(8,'ROOTINIT inherited initiation bound, SpringBoard dealloc override metadata only')
+        expected[-1]='ROOTINIT allocation refused before SBHomeScreenViewController dealloc, UIKit init unbound, no owned view'
     rows=text.splitlines()
     need([r for r in rows if r.startswith('ROOTINIT ')]==expected and
          rows.index('WINDOW visibility resumed')<rows.index(expected[0]),'UIKit initialization boundary')
