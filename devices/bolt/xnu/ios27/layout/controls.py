@@ -12,8 +12,8 @@ from startup import inspect, ALPHA, BETA
 from fixture import SYSTEM
 
 
-def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False,migration=False,wallpaper=False,snapshots=False,chrono=False,uikit=False,events=False,workspace=False,composition=False,controller=False,splash=False,buttons=False,restart=False,appearance=False,preferences=False,policy=False,alerts=False,notification_center=False,scene_space=False,scene_holder=False,visibility=False,scene_queue=False,root_layout=False,root_init=False,teardown=False,weak_table=False,trait_lookup=False,auto_init=False,lifetime=False,construct=False,scene_assistant=False):
-    _,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime,tagged,methods,lookup,instances,ivars,properties,sb_entry,defaults,priority,users,io,sqlite,language,version,paths,restore,migration,wallpaper,snapshots,chrono,uikit,events,workspace,composition,controller,splash,buttons,restart,appearance,preferences,policy,alerts,notification_center,scene_space,scene_holder,visibility,scene_queue,root_layout,root_init,teardown,weak_table,trait_lookup,auto_init,lifetime,construct,scene_assistant)
+def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False,migration=False,wallpaper=False,snapshots=False,chrono=False,uikit=False,events=False,workspace=False,composition=False,controller=False,splash=False,buttons=False,restart=False,appearance=False,preferences=False,policy=False,alerts=False,notification_center=False,scene_space=False,scene_holder=False,visibility=False,scene_queue=False,root_layout=False,root_init=False,teardown=False,weak_table=False,trait_lookup=False,auto_init=False,lifetime=False,construct=False,scene_assistant=False,delegate_context=False):
+    _,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime,tagged,methods,lookup,instances,ivars,properties,sb_entry,defaults,priority,users,io,sqlite,language,version,paths,restore,migration,wallpaper,snapshots,chrono,uikit,events,workspace,composition,controller,splash,buttons,restart,appearance,preferences,policy,alerts,notification_center,scene_space,scene_holder,visibility,scene_queue,root_layout,root_init,teardown,weak_table,trait_lookup,auto_init,lifetime,construct,scene_assistant,delegate_context)
     if frameworks:
         from framework_controls import check_object_symbols,check_tables
         fw.compare(lab,work,report,MATRIX,check_objects=check_object_symbols if objects else None)
@@ -24,7 +24,7 @@ def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,thre
         case=work/name
         out=case/'build'
         app,libs,_=payload(name)
-        if apple: apple_build.verify(lab,out,name,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime,tagged,lookup,instances,ivars,properties,sb_entry,defaults,priority,users,io,sqlite,language,version,paths,restore,migration,wallpaper,snapshots,chrono,uikit,events,workspace,composition,controller,splash,buttons,restart,appearance,preferences,policy,alerts,notification_center,scene_space,scene_holder,visibility,scene_queue,root_layout,root_init,teardown,weak_table,trait_lookup,auto_init,lifetime,construct,scene_assistant)
+        if apple: apple_build.verify(lab,out,name,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime,tagged,lookup,instances,ivars,properties,sb_entry,defaults,priority,users,io,sqlite,language,version,paths,restore,migration,wallpaper,snapshots,chrono,uikit,events,workspace,composition,controller,splash,buttons,restart,appearance,preferences,policy,alerts,notification_center,scene_space,scene_holder,visibility,scene_queue,root_layout,root_init,teardown,weak_table,trait_lookup,auto_init,lifetime,construct,scene_assistant,delegate_context)
         if name=='baseline':
             inspect_client(out/app,lab/'bin')
         else:
@@ -62,7 +62,7 @@ def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,thre
                 from root_model import verify_stop
                 rows=text.splitlines()
                 slots=[i for i,line in enumerate(rows) if line.startswith('ROOTINIT ')]
-                need(len(slots)==(15 if scene_assistant else 14 if construct else 12 if lifetime else 10),'Initialization checkpoint count')
+                need(len(slots)==(16 if delegate_context else 15 if scene_assistant else 14 if construct else 12 if lifetime else 10),'Initialization checkpoint count')
                 for j,i in enumerate(slots):
                     bad=[rows[:i]+rows[i+1:],rows[:i]+[rows[i]]+rows[i:]]
                     if j:
@@ -71,7 +71,7 @@ def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,thre
                         swapped[i],swapped[k]=swapped[k],swapped[i]
                         bad.append(swapped)
                     for altered in bad:
-                        try: verify_stop('\n'.join(altered),teardown,weak_table,trait_lookup,auto_init,lifetime,construct,scene_assistant)
+                        try: verify_stop('\n'.join(altered),teardown,weak_table,trait_lookup,auto_init,lifetime,construct,scene_assistant,delegate_context)
                         except ValueError: init_rejected+=1
                         else: raise AssertionError((path,rows[i]))
             boots+=1
@@ -223,9 +223,9 @@ def verify(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,thre
             verify_inputs(lab,report)
         verify_panels(work,composition,visibility,root_layout)
     if auto_init:
-        need(init_rejected==boots*(44 if scene_assistant else 41 if construct else 35 if lifetime else 29),'Initialization trace controls')
+        need(init_rejected==boots*(47 if delegate_context else 44 if scene_assistant else 41 if construct else 35 if lifetime else 29),'Initialization trace controls')
         print(f'PASS {init_rejected} missing, duplicate or reordered initialization records rejected')
-    mode=list(MODES)[sum((reuse,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime,tagged,methods,lookup,instances,ivars,properties,sb_entry,defaults,priority,users,io,sqlite,language,version,paths,restore,migration,wallpaper,snapshots,chrono,uikit,events,workspace,composition,controller,splash,buttons,restart,appearance,preferences,policy,alerts,notification_center,scene_space,scene_holder,visibility,scene_queue,root_layout,root_init,teardown,weak_table,trait_lookup,auto_init,lifetime,construct,scene_assistant))].lstrip('-') or 'layout'
+    mode=list(MODES)[sum((reuse,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime,tagged,methods,lookup,instances,ivars,properties,sb_entry,defaults,priority,users,io,sqlite,language,version,paths,restore,migration,wallpaper,snapshots,chrono,uikit,events,workspace,composition,controller,splash,buttons,restart,appearance,preferences,policy,alerts,notification_center,scene_space,scene_holder,visibility,scene_queue,root_layout,root_init,teardown,weak_table,trait_lookup,auto_init,lifetime,construct,scene_assistant,delegate_context))].lstrip('-') or 'layout'
     print(f'PASS {boots} {mode} boots, {rejected} altered transcripts rejected')
 
 

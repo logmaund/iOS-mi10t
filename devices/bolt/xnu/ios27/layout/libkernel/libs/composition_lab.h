@@ -141,6 +141,9 @@ void *lab_ca_monitor(void *obj,void *cmd,void *handle) {
 #endif
 #endif
 #endif
+#ifdef LAB_DELEGATE_CONTEXT
+#include "delegate_context.h"
+#endif
 static int ca_launch(void) {
     Counter *delegate=lab_ca_delegate(lab_ev_app);
     REQUIRE(ca.pass==kit.runs && delegate==lab_ev_app && !ca.launched);
@@ -171,9 +174,15 @@ static int ca_launch(void) {
 #endif
 #endif
 #endif
+#ifdef LAB_DELEGATE_CONTEXT
+    REQUIRE(delegate_before_launch(delegate));
+#endif
     lab_ca_did(delegate,"applicationDidFinishLaunching:",lab_ev_app);
 #ifdef LAB_CONTROLLER
     REQUIRE(st_finish());
+#ifdef LAB_DELEGATE_CONTEXT
+    REQUIRE(delegate_after_launch(delegate));
+#endif
 #endif
     REQUIRE(ca.launched==1 && ca.services==1 && ev_slot(1728)==&ca.server &&
             ev_slot(1736)==&ca.manager && ev_slot(1192)==&ca.monitor);

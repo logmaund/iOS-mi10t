@@ -35,6 +35,9 @@ static int assistant_dependency(Counter *scene) {
     const char *get="assistantController", *set="setAssistantController:";
     REQUIRE(cls && value && delegate && lab_proxy_bound(cls,get) && lab_proxy_bound(cls,set));
     REQUIRE(!lab_proxy_bound(scene->isa,set) && !lab_proxy_bound(delegate,"init"));
+#ifdef LAB_DELEGATE_CONTEXT
+    REQUIRE(delegate_context_stop(delegate));
+#endif
     REQUIRE(!objc_alloc_init(delegate));
     uintptr_t result=1;
     REQUIRE(lab_proxy_send(scene,scene->isa,get,0,&result)==LAB_DELEGATE_REQUIRED && !result);
@@ -109,6 +112,9 @@ static int scene_dependency(ClassRecord *child) {
 #ifdef LAB_SCENE_ASSISTANT
     say("ROOTINIT context strong assistant identity, replace, clear, drop and weak zero\n");
     say("ROOTINIT scene needs SBAbstractWindowSceneDelegate, absent and wrong type rejected, init unbound\n");
+#ifdef LAB_DELEGATE_CONTEXT
+    say("ROOTINIT SBApp 2360 empty then stable partial record, invalid inputs rejected, delegate init not entered\n");
+#endif
 #else
     say("ROOTINIT nonnil SBWindowScene assistantController metadata only\n");
 #endif

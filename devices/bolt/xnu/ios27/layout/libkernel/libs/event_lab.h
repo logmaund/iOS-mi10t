@@ -365,6 +365,9 @@ int lab_ev_finish(void) {
     memset(lab_ev_collections,0,sizeof(lab_ev_collections));
     free(lab_ev_app);
     lab_ev_app=NULL;
+#ifdef LAB_DELEGATE_CONTEXT
+    REQUIRE(lab_delegate_source(lab_ev_app,NULL)==NoPrincipal);
+#endif
     return !lab_ev_shared(kit.principal);
 }
 static void lab_ev_report(void) {

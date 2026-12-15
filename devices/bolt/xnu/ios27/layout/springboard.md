@@ -2,6 +2,34 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Delegate application context
+
+`--sb-delegate-context` extends `e6c1cbb`. The [host trace](lifetime_model.py) verifies three 24A446 ranges against the unchanged shared cache. In `-[SBAbstractWindowSceneDelegate init]`, a successful superclass initializer leads to `[SBApp applicationController]`. A nil result branches to a diagnostic naming that exact expression. On the non-nil path the delegate claims the object, stores it in the strong field at byte 56, releases the old value and asks for `_pipelineManager`.
+
+The getter reads a local pointer. It makes no service call. SpringBoard’s launch sequence fills that same field at byte 2360 from `-[SBApplicationController initWithTelephonyStateProvider:]`. The existing [provider inventory](controller_model.py) identifies application monitoring and installed-application queries in the producer. The trace establishes the required object and its origin. It does not establish an entitlement requirement.
+
+The [guest observer](libkernel/libs/delegate_context.h) checks the live principal before and after the existing launch callback. The field starts empty. Repeated reads then match the same pre-existing partial record, without changing the principal’s reference count. It rejects a missing or unrelated receiver and a same-type field belonging to the delegate. The final scene check still sees the partial record. The principal is absent after teardown.
+
+The record is storage owned by the [startup harness](libkernel/libs/controller_lab.h). It has no registered Objective-C instance lifetime and cannot be claimed as a real application controller. The observer never supplies a value to the delegate. The ordinary allocation attempt still fails the unbound delegate initializer eligibility check before entry. The Apple delegate initializer and its getter were inspected only. No new application-management implementation ran. UIKit class initialization still runs on guest class proxies. The unbound Home controller teardown method still prevents allocation, so there is no Home instance initialization, release or native frame. Captures come from the guest compositor.
+
+From this folder use the [paired inputs](../../../../paired-qemu.md) and a fresh stage after storage preflight, with the project lock held.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+stage="$(mktemp -d "$lab/storage-lab/pac-kernel/apple-sb-delegate-context.stage.XXXXXX")"
+"$lab/.venv/bin/python" -Bu - "$lab" "$stage" --sb-delegate-context <<'PYTHON'
+import os, sys
+from pathlib import Path
+from controls import verify
+from test_layout import options, run
+os.umask(0o077)
+lab, _, *features = options([sys.argv[0], sys.argv[1], sys.argv[3]])
+stage = Path(sys.argv[2])
+run(lab, stage, *features)
+verify(lab, stage, *features)
+PYTHON
+```
+
 ## Scene assistant lookup
 
 `--sb-scene-assistant` extends `6b20852`. The [read-only 24A446 trace](lifetime_model.py) pins ten ranges. `SBWindowScene.assistantController` asks for `_abstractWindowSceneDelegate`. The inherited `UIScene.delegate` reads offset 24. A missing delegate or one outside the `SBAbstractWindowSceneDelegate` hierarchy leads to `NSAssertionHandler`. The delegate forwards through `_sbWindowSceneContext` and its box’s `object`. The context getter loads a pointer at offset 24 and the setter calls `objc_storeStrong`. No assistant service request occurs in those accessors. A cleared context property and a missing scene delegate have different semantics.

@@ -126,3 +126,40 @@ def inspect_scene_assistant(lab):
     need(s.q(prot)==4 and 'SBAssistantSceneControlling' in
          [s.string(s.ptr(s.ptr(prot+8*i+8)+8)) for i in range(4)],'Assistant value class')
     return dict(ranges=s.ranges,offset=24,ownership='strong',delegate='SBAbstractWindowSceneDelegate')
+
+
+def inspect_delegate_context(lab,report):
+    """Identify the required SBApp provider, including the nil diagnostic."""
+    pins={
+        'init_and_nil':(71,'4faf793732b9f425a18001c520113fc95348165fad255b5ed3d66df35564ac39'),
+        'getter':(5,'8d6255bafa7b6b6c3a6424d442b23cfdb2d52c48ce095a171d29122ab2ab161c'),
+        'creation':(15,'e4e1db2a9f8f4d570664ebd3d5ae7f436828fd95fee816196c7ae6a38d12e10d'),
+    }
+    s=read_source(lab,pins,'Delegate context')
+    delegate=export(s.cache,SB,'_OBJC_CLASS_$_SBAbstractWindowSceneDelegate')
+    principal=export(s.cache,SB,'_OBJC_CLASS_$_SpringBoard')
+    a=s.code('init_and_nil',s.method(delegate,'init'))
+    need(s.named(a+7*4,'SBAbstractWindowSceneDelegate')==delegate and
+         s.string(s.pair(a+10*4))=='init' and
+         resolve(s.cache,a+13*4,s.u(a+13*4))==0x188000ac0,'Delegate superclass send')
+    need(s.pair(a+16*4)==export(s.cache,SB,'_SBApp'),'Principal global')
+    s.selector(a+19*4,'applicationController')
+    need(s.u(a+21*4)==0xb40004c0 and s.string(s.ptr(s.pair(a+65*4)+16))=='[SBApp applicationController]'
+         and s.string(s.ptr(s.pair(a+68*4)+16))=='%@ was nil on %s:%d','Required controller diagnostic')
+    for i,fn in [(20,'_objc_claimAutoreleasedReturnValue'),(24,'_objc_release_x8')]:
+        pc=a+i*4
+        need(resolve(s.cache,pc,s.u(pc))==export(s.cache,'/usr/lib/libobjc.A.dylib',fn),
+             'Delegate ownership '+fn)
+    need(s.u(a+22*4)==0xf9401e68 and s.u(a+23*4)==0xf9001e60 and
+         s.cache.read(s.ptr(s.ro(delegate)+16),3)==bytes.fromhex('021400'),'Delegate strong field 56')
+    s.selector(a+26*4,'_pipelineManager')
+    g=s.code('getter',s.method(principal,'applicationController'))
+    start=report['composition']['did'][0]+56*4
+    b=s.code('creation',start)
+    provider=s.named(b,'SBApplicationController')
+    init='initWithTelephonyStateProvider:'
+    s.selector(b+7*4,init)
+    need(s.method(provider,init)==report['controller']['controller'][0] and
+         s.pair(g,4)==s.pair(b+8*4,4) and s.u(s.pair(g,4))==2360,'Principal producer and getter')
+    return dict(ranges=s.ranges,principal='SBApp',slot=2360,delegateSlot=56,
+                provider='SBApplicationController',initializer=init)
