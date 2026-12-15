@@ -87,3 +87,64 @@ replay="$(mktemp -d "$p/apple-sb-witness-audit.stage.XXXXXX")"
 "$py" -Bu swift_dependency_audit.py "$lab" "$stage"
 "$py" -Bu ../layout/swift_witness_audit.py "$lab" "$replay"
 ```
+
+## Actual iPhoneOS Swift image on the unchanged b84ffef loader
+
+Use an unused stage in the same paired import history. Check the storage policy
+and headroom first. The build script scopes Xcode to its own process. It uses
+the existing two Swift sources verbatim, library evolution on the contract and
+local ad hoc signing for the two self-authored QEMU files. The inherited print
+message in WitnessClient mentions macOS. It never appeared in the guest.
+Do not run the iOS binary as a macOS control.
+
+```sh
+set -eu
+umask 077
+lab="$HOME/.local/share/bolt-xnu"
+p="$lab/storage-lab/pac-kernel"
+py="$lab/.venv/bin/python"
+stage="$p/paired-import-iphoneos.stage"
+ui="$p/apple-sb-witness-audit.stage.iphoneos"
+df -k "$p"
+mkdir "$stage" "$ui"
+bash build_iphoneos.sh "$stage/fixture" > "$stage/compile.log" 2>&1
+"$py" -Bu iphoneos.py "$lab" "$stage" > "$stage/run.log" 2>&1
+"$py" -B inspect_iphoneos.py "$lab" "$stage"
+(cd ../layout && "$py" -Bu swift_witness_audit.py "$lab" "$ui" > "$ui/replay.log" 2>&1)
+```
+
+The Swift 6.3.2 driver selected the iPhoneOS 26.5 SDK (23F73) and target
+arm64-apple-ios16.5. The linked files themselves report both minOS and SDK
+as 16.5 in LC_BUILD_VERSION. The compiler target report and driver jobs
+record the actual SDK path independently. Both images pass strict local
+signature verification. This makes no claim of device trust.
+
+The client links @rpath/libWitnessContract.dylib, libSystem.B and
+libswiftCore. The sibling links both system dependencies. Four client
+imports correspond to real sibling exports. The eleven client Swift Core
+imports include _swift_getWitnessTable. The sibling requires
+_swift_conformsToProtocol, distinct from the macOS fixture's
+_swift_conformsToProtocol2. All twelve names are direct exports in the
+read-only 24A446 inventory. No system library was provided to this guest.
+
+The fresh shared RAM root contains both signed files and the exact validated
+interpreter. The C controls returned 52, 117 and 111. The guest child running
+/bin/witness exited 109 on both profiles and both CPU modes. This is the
+expected **negative** observation in iphoneos.py. A changed outcome requires
+review. The original @rpath C suite is checked from retained transcripts.
+It cannot use the Swift sibling as its C fixture.
+
+The guest reports only the application parse failure. Comparing the signed
+file with ../../usb-log/multi/linker.c at the pinned revision identifies
+the first mismatch statically. parse(APP) receives a fixed four-page span.
+The header, __PAGEZERO and __TEXT meet its prefix constraints. Load command
+2 is __DATA_CONST at file offset 32768, where parse requires __DATA. The
+file also has a separate __DATA and __LINKEDIT starts at 65536. The existing
+layout expects __LINKEDIT at 49152. A future ordinary loader step would need
+to account for the actual segment bounds and constant-data protections.
+Chained fixups, both runpaths and system providers are still untested here.
+No library lookup, Swift dispatch or negative Swift control ran on this path.
+
+The independent 4501f22 replay checks eight startup boots and 40 prior guest
+compositor frames. The UIKit initialization stop is unchanged. There is no
+SpringBoard-rendered frame. Retain this as diagnostic evidence only.
