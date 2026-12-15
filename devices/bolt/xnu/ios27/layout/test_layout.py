@@ -11,11 +11,11 @@ from fixtures import build as arm64
 from fixture import build as arm64e
 from startup import scenarios
 import apple_build
-import defaults_model,priority_model,user_model,io_model,sqlite_model,language_model,version_model,path_model,restore_model,migration_model,wallpaper_model,snapshot_model,chrono_model,uikit_model,event_model
+import defaults_model,priority_model,user_model,io_model,sqlite_model,language_model,version_model,path_model,restore_model,migration_model,wallpaper_model,snapshot_model,chrono_model,uikit_model,event_model,workspace_model
 import frameworks as fw
 
 
-def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False,migration=False,wallpaper=False,snapshots=False,chrono=False,uikit=False,events=False):
+def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False,migration=False,wallpaper=False,snapshots=False,chrono=False,uikit=False,events=False,workspace=False):
     disk,report=inventory(lab,work)
     folder=lab/'storage-lab/userspace'
     cache=audit.Cache(folder/'inspect',json.loads((folder/'ipsw.json').read_text()))
@@ -96,6 +96,8 @@ def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False
         report['uikit']=uikit_model.inspect(lab,report)[0]
     if events:
         report['events']=event_model.inspect(lab,report)[0]
+    if workspace:
+        report['workspace']=workspace_model.inspect(lab,report)[0]
     return disk,report
 
 
@@ -122,6 +124,7 @@ def header(report,reuse=False):
             (('#define LAB_SB_ENTRY 1\n#define SB_MAIN {entry}ULL\n#define SB_LOG {log}ULL\n'
               '#define SB_MAIN_DIGEST {main}ULL\n#define SB_LOG_DIGEST {helper}ULL\n').format(**report['sb_entry'])
              if 'sb_entry' in report else '')+
+            (workspace_model.header(report['workspace']) if 'workspace' in report else '')+
             (event_model.header(report['events']) if 'events' in report else '')+
             (uikit_model.header(report['uikit']) if 'uikit' in report else '')+
             (chrono_model.header(report['chrono']) if 'chrono' in report else '')+
@@ -169,7 +172,7 @@ def stage(lab,work,name,report,reuse=False):
     out=work/'build'
     out.mkdir(exist_ok=True,parents=True)
     (out/'launch.h').write_text(header(report,reuse))
-    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc','channel','queues','scheduling','buffers','xpc_data','values','endpoints','objects','transfer','registry','strings','syscalls','objc_runtime','tagged','lookup','instances','ivars','properties','sb_entry','defaults','priority','users','io','sqlite','language','version','paths','restore','migration','wallpaper','snapshots','chrono','uikit','events')}
+    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc','channel','queues','scheduling','buffers','xpc_data','values','endpoints','objects','transfer','registry','strings','syscalls','objc_runtime','tagged','lookup','instances','ivars','properties','sb_entry','defaults','priority','users','io','sqlite','language','version','paths','restore','migration','wallpaper','snapshots','chrono','uikit','events','workspace')}
     if features['properties']:
         from property_index import assembly
         (out/'property_bodies.s').write_text(assembly(report['properties']))
@@ -189,6 +192,7 @@ def stage(lab,work,name,report,reuse=False):
             binaries=['supervisor','rpc_scale'] if features['rpc'] else ['supervisor']
             for binary in binaries:
                 flags=['-DLAB_RPC'] if features['rpc'] else []
+                if features['workspace'] and binary=='supervisor': flags.append('-DLAB_WORKSPACE')
                 if features['xpc_data'] and binary=='rpc_scale': flags.append('-DLAB_XPC_DATA')
                 if features['values'] and binary=='rpc_scale': flags.append('-DLAB_VALUES')
                 if features['endpoints']: flags.append('-DLAB_ENDPOINTS')
@@ -336,6 +340,7 @@ def transcript(name,report,reuse=False):
         if 'language' in report: prepared+=language_model.lines()
         if 'version' in report: prepared+=version_model.lines('snapshots' in report)
         if 'paths' in report: prepared+=path_model.lines()
+        if 'workspace' in report: prepared+=workspace_model.lines()
         if 'events' in report: prepared+=event_model.lines()
         if 'uikit' in report: prepared+=uikit_model.lines()
         if 'chrono' in report: prepared+=chrono_model.lines()
@@ -393,6 +398,7 @@ def check(text,name,report,reuse=False):
     if 'methods' in report: mode+='superclasses and method lists, '
     if 'lookup' in report: mode+='inherited and category dispatch, '
     if 'instances' in report: mode+='cache proxy object lifetime, '
+    if 'workspace' in report: mode+='FrontBoard workspace and IOSurface window, '
     if 'events' in report: mode+='SpringBoard instance and bounded event loop, '
     if 'uikit' in report: mode+='shell options and UIKit principal lookup, '
     if 'chrono' in report: mode+='Chrono, session cleanup and Backlight host flag, '
@@ -427,8 +433,8 @@ def check(text,name,report,reuse=False):
     return mode+('ARM64 classes' if name=='baseline' else 'ARM64e constructors')
 
 
-def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False,migration=False,wallpaper=False,snapshots=False,chrono=False,uikit=False,events=False):
-    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime,tagged,methods,lookup,instances,ivars,properties,sb_entry,defaults,priority,users,io,sqlite,language,version,paths,restore,migration,wallpaper,snapshots,chrono,uikit,events)
+def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False,migration=False,wallpaper=False,snapshots=False,chrono=False,uikit=False,events=False,workspace=False):
+    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime,tagged,methods,lookup,instances,ivars,properties,sb_entry,defaults,priority,users,io,sqlite,language,version,paths,restore,migration,wallpaper,snapshots,chrono,uikit,events,workspace)
     tree=work.parent/'xnu'
     if not (work/'xnu').exists(): (work/'xnu').symlink_to(tree)
     need((work/'xnu').resolve()==tree.resolve(),'Experimental kernel tree')
@@ -443,7 +449,7 @@ def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads
     for name,cpus in MATRIX.items():
         efi=work/name/'standalone/qemu/EFI/BOOT/BOOTAA64.EFI'
         results.extend(run_profiles(lab,efi,work,name,cpus,lambda t:check(t,name,report,reuse),
-                                    disk=disk,seconds=180))
+                                    disk=disk,seconds=180,capture=workspace))
         need(f'{name} disk SHA-256 {DISK_SHA}' in results,'Unexpected disk')
     (work/'summary.log').write_text('\n'.join(results)+'\n')
 
@@ -461,7 +467,7 @@ MODES={'':'layout','--reuse':'reuse','--libkernel':'apple-init','--callbacks':'a
        '--objc-runtime':'apple-objc-runtime','--tagged':'apple-tagged','--methods':'apple-methods','--lookup':'apple-lookup',
        '--instances':'apple-instances','--ivars':'apple-ivars','--properties':'apple-properties','--sb-entry':'apple-sb-entry','--sb-defaults':'apple-sb-defaults',
        '--sb-priority':'apple-sb-priority','--sb-users':'apple-sb-users','--sb-io':'apple-sb-io','--sb-sqlite':'apple-sb-sqlite','--sb-language':'apple-sb-language','--sb-version':'apple-sb-version','--sb-path':'apple-sb-path','--sb-restore':'apple-sb-restore',
-       '--sb-migration':'apple-sb-migration','--sb-wallpaper':'apple-sb-wallpaper','--sb-snapshots':'apple-sb-snapshots','--sb-chrono':'apple-sb-chrono','--sb-uikit':'apple-sb-uikit','--sb-events':'apple-sb-events'}
+       '--sb-migration':'apple-sb-migration','--sb-wallpaper':'apple-sb-wallpaper','--sb-snapshots':'apple-sb-snapshots','--sb-chrono':'apple-sb-chrono','--sb-uikit':'apple-sb-uikit','--sb-events':'apple-sb-events','--sb-workspace':'apple-sb-workspace'}
 
 
 def options(argv):

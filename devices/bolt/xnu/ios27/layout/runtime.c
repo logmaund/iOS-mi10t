@@ -67,6 +67,13 @@ static int defaults_setup(void) {
     }
     MUST(lab_user_setup(fields));
 #endif
+#ifdef LAB_WORKSPACE
+    for(W i=0;i<sizeof(workspace_ranges)/sizeof(workspace_ranges[0]);i++) {
+        const Q *row=workspace_ranges[i];
+        const U *bytes=view_at(row[0],row[1]);
+        MUST(bytes && mix(FNV_SEED,bytes,row[1])==row[2]);
+    }
+#endif
 #ifdef LAB_EVENTS
     for(W i=0;i<sizeof(event_ranges)/sizeof(event_ranges[0]);i++) {
         const Q *row=event_ranges[i];
@@ -188,7 +195,13 @@ static int intact(void) {
     return 1;
 }
 
+#ifdef LAB_WORKSPACE
+uint64_t lab_display_owner;
+#endif
 int layout_begin(void) {
+#ifdef LAB_WORKSPACE
+    if(!fd_transfer(CONTROL,&lab_display_owner,sizeof(lab_display_owner),0) || lab_display_owner>1) return 174;
+#endif
     console_fd=syscall6(SYS_open,(long)"/dev/console",2|0x20000,0,0,0,0);
     if(console_fd<0) return 162;
 #ifndef EXEC_REUSE

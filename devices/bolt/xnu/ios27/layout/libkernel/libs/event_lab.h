@@ -56,7 +56,14 @@ static void ev_assign(size_t offset,void *value) {
     memcpy((char *)lab_ev_app+offset,&value,sizeof(value));
 }
 
+#ifdef LAB_WORKSPACE
+#include "workspace_lab.h"
+#endif
+
 void lab_ev_prepare(void *storage) {
+#ifdef LAB_WORKSPACE
+    ws_prepare();
+#endif
     EV_CHECK(storage==&lab_ev_storage && lab_ev_handler==lab_ev_callback && !lab_ev_app &&
              !lab_ev_shared(kit.principal) && !lab_ev_modes && !lab_ev_launch && !lab_ev_observing);
     ev=(typeof(ev)){0};
@@ -227,6 +234,9 @@ void lab_ev_complete(Counter *app) {
     memcpy(&flags,(char *)app+184,sizeof(flags));
     EV_CHECK(app==lab_ev_app && flags==((uint64_t)(kit.runs-1)<<47) &&
              ev.scene[56]==1 && ev.notes==11 && lab_ev_launch && !ev.complete);
+#ifdef LAB_WORKSPACE
+    EV_CHECK(ws_connect());
+#endif
     ev.complete=true;
 }
 uintptr_t lab_ev_count(void **stack) {
@@ -288,6 +298,9 @@ void lab_ev_send(Counter *app,void *cmd,void *event) {
     (void)cmd;
     EV_CHECK(app==lab_ev_app && event==ev.services+14 && ev.attached && ev.held &&
              ev.iter!=1 && ev.phase==2 && ev.input->stamp==ev.stamp);
+#ifdef LAB_WORKSPACE
+    EV_CHECK(ws_deliver(ev.sent));
+#endif
     ev.sent++;
     ev.phase++;
 }
@@ -324,6 +337,9 @@ unsigned lab_ev_pump(void *mode,unsigned once,double interval) {
 int lab_ev_finish(void) {
     REQUIRE(!bad && ev.closed && ev.complete && ev.iter==3 && ev.frames==3 && ev.sent==2 &&
             ev.ignored==1 && ev.refs==1 && ev.reads==1 && lab_ev_shared(kit.principal)==lab_ev_app);
+#ifdef LAB_WORKSPACE
+    REQUIRE(ws_close());
+#endif
     lab_ev_register(NULL);
     REQUIRE(!lab_ev_handler);
     lab_ev_modes=ev.mode=NULL;
@@ -334,6 +350,9 @@ int lab_ev_finish(void) {
     return !lab_ev_shared(kit.principal);
 }
 static void lab_ev_report(void) {
+#ifdef LAB_WORKSPACE
+    ws_report();
+#endif
     say("LIBKERNEL SB events 4 SpringBoard instances, 4 init calls, 8 shared reads, 4 releases\n");
     say("LIBKERNEL SB events 4 workloops, 44 observer requests, 4 default modes, 4 bounded stops\n");
     say("LIBKERNEL SB events 8 timers, 4 user signals, 12 callbacks, 8 sent, 4 ignored, 12 frames closed\n");

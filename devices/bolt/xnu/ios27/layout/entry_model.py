@@ -107,6 +107,11 @@ LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 # Some routines reuse one ADRP across multiple loads or stores.
 # Each tuple identifies a word relative to that ADRP, its instruction and opcode.
 SHARED_REFS={
+    'ws_fence':[(134,'ldr x0',0xf9400000)],
+    'ws_app':[(1,'ldr x8',0xf9400008),(16,'ldr x2',0xf9400002),(45,'ldr x8',0xf9400008)],
+    'ws_once':[(1,'ldrb w9',0x39400009),(5,'strb w9',0x39000009)],
+    'ws_owner':[(i,'ldr x0',0xf9400000) for i in (1,15,30)],
+    'ws_offset':[(1,'ldrsw x21',0xb9800015)],
     'ev_modes':[(1,'ldr x0',0xf9400000),(7,'str x0',0xf9000000)],
     'ev_app':[(i,'ldr x8',0xf9400008) for i in (1,5,8,11)]+[(6,'str x0',0xf9000000)],
     'ev_hash':[(i,'ldr x0',0xf9400000) for i in (1,10)],
@@ -308,6 +313,12 @@ ldr x3, [sp, #96]
         for index in range(11):
             sym=f'_lab_ev_note{index}'
             extra+=f'.globl {sym}\n{sym}:\nmov w1, #{index}\nb _lab_ev_note\n'
+    if parts and '_lab_ws_start' in parts:
+        for fn,regs in [('arg',(2,3,4,19,20,21,22,23)),('drop',(19,20,21,22,23,25,26))]:
+            for reg in regs:
+                sym=f'_lab_ws_{fn}{reg}'
+                end='ret' if fn=='drop' else f'mov x0, x{reg}\nret'
+                extra+=f'.globl {sym}\n{sym}:\n{end}\n'
     # The stop label is also the end of the verified main instruction range.
     return f""".text
 .p2align 2
@@ -392,7 +403,7 @@ def verify_binary(lab,binary,values,parts=None):
                     if load in SHARED_REFS:
                         for delta,_,base in SHARED_REFS[load]:
                             op=actual[i+delta]
-                            scale=8 if base&~31 in (0xf9400000,0xfd400000,0xf9000000) else 1
+                            scale=8 if base&~31 in (0xf9400000,0xfd400000,0xf9000000) else 4 if base&~31==0xb9800000 else 1
                             need(op&~(4095<<10)==base|reg<<5 and
                                  page(pc,word)+(op>>10&4095)*scale==symbols[sym],'Shared data reference')
                         continue
@@ -637,5 +648,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'events' in report:
         from event_model import continuation
+        continuation(cache,entry,result)
+    if 'workspace' in report:
+        from workspace_model import continuation
         continuation(cache,entry,result)
     return result

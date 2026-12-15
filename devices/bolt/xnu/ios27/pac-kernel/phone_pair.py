@@ -40,7 +40,7 @@ def profile(name):
 PHONES=tuple(map(profile,('bolt','apollo')))
 
 
-def prepare(lab,efi,phone,folder):
+def prepare(lab,efi,phone,folder,capture=False):
     """Recompile just the QEMU loader around the unchanged embedded ram.bin."""
     out=efi.parents[3]
     need(efi==out/'qemu/EFI/BOOT/BOOTAA64.EFI' and out.name=='standalone','Expected QEMU package')
@@ -55,9 +55,12 @@ def prepare(lab,efi,phone,folder):
     need(source.count(header)==source.count(hook)==1,'Check loader integration')
     source=source.replace(header,f'#undef MAX_MEM_SIZE\n#define MAX_MEM_SIZE {phone.window*MIB}ULL\n'+header)
     size=phone.stride*phone.height
+    # EFI allocates 4 KiB pages. Reserve up to three extra pages so
+    # a captured display never shares an XNU 16 KiB page at either end.
+    pages=((size+16383)//16384)*4+3 if capture else (size+4095)//4096
     source=source.replace(hook,hook+f"""
     uint64_t panel=0;
-    if(EFI_ERROR(BS->allocate_pages(AllocateAnyPages,EfiLoaderData,{(size+4095)//4096},&panel)) || !panel)
+    if(EFI_ERROR(BS->allocate_pages(AllocateAnyPages,EfiLoaderData,{pages},&panel)) || !panel)
         return stop_boot("Profile panel allocation failed");
     memset((void *)(uintptr_t)panel,0,{size});
     SCREEN.base=panel;
@@ -66,6 +69,10 @@ def prepare(lab,efi,phone,folder):
     SCREEN.stride={phone.stride};
     print("{phone.banner}\\n");
 """)
+    if capture:
+        source=source.replace('    memset((void *)(uintptr_t)panel,',
+                              '    panel=(panel+16383ULL)&~16383ULL;\n    memset((void *)(uintptr_t)panel,')
+        source=source.replace('SCREEN.base=panel;', 'SCREEN.base=panel; print("PANEL address %x\\n",panel);')
     c=folder/'virtual.c'
     obj=folder/'virtual.obj'
     image=folder/'virtual.efi'
@@ -105,7 +112,7 @@ def targets(cpus):
                  for cpu in cpus for phone in PHONES)
 
 
-def run_profiles(lab,efi,work,label,cpus,validate,*,disk=None,seconds=42):
+def run_profiles(lab,efi,work,label,cpus,validate,*,disk=None,seconds=42,capture=False):
     from concurrent.futures import ThreadPoolExecutor
     from experiment import boot
     before=digest(efi)
@@ -116,7 +123,7 @@ def run_profiles(lab,efi,work,label,cpus,validate,*,disk=None,seconds=42):
         disk_hash=digest(disk)
         results.append(f'{label} disk SHA-256 {disk_hash}')
     for phone in PHONES:
-        image=prepare(lab,efi,phone,work/'profiles'/label/phone.name)
+        image=prepare(lab,efi,phone,work/'profiles'/label/phone.name,capture)
         images[phone]=(image,digest(image))
         results.append(f'{label} {phone.name} EFI SHA-256 {images[phone][1]}')
 
@@ -124,7 +131,11 @@ def run_profiles(lab,efi,work,label,cpus,validate,*,disk=None,seconds=42):
         phone,cpu=target
         image,sha=images[phone]
         log=work/f'{label}-{phone.name}-{cpu}.log'
-        text=boot(lab,image,cpu,log,memory=phone.memory,disk=disk,seconds=seconds)
+        if capture:
+            from panel_capture import capture_boot
+            text=capture_boot(boot,lab,image,cpu,log,phone,disk,seconds)
+        else:
+            text=boot(lab,image,cpu,log,memory=phone.memory,disk=disk,seconds=seconds)
         memory=check_profile(text,phone)
         outcome=validate(text)
         need(digest(image)==sha,'Changed profile EFI')

@@ -48,7 +48,7 @@ def package(lab,work,name,root,*,virtio_disk=False):
     subprocess.run([sys.executable,'-B',vm/'package.py',vm],cwd=vm,env=env,check=True)
     return vm/'standalone/qemu/EFI/BOOT/BOOTAA64.EFI'
 
-def boot(lab,efi,cpu,log,*,memory=3072,disk=None,seconds=42):
+def boot(lab,efi,cpu,log,*,memory=3072,disk=None,seconds=42,panel_socket=None):
     extra=[]
     if disk is not None:
         # bolt-test.sh assembles --disk in an unused devices array. Its
@@ -56,6 +56,9 @@ def boot(lab,efi,cpu,log,*,memory=3072,disk=None,seconds=42):
         need(disk.is_file() and not disk.is_symlink() and not re.search(r'[\s,]',str(disk)),
              'Expected a regular image with a QEMU-compatible path')
         extra=['--qemu',f'-global virtio-mmio.force-legacy=false -drive file={disk},format=raw,if=none,id=policy,readonly=on -device virtio-blk-device,drive=policy']
+    if panel_socket:
+        need(extra and not re.search(r'[\s,]',str(panel_socket)),'Expected local display socket')
+        extra[-1]+=f' -qmp unix:{panel_socket},server=on,wait=off'
     log.unlink(missing_ok=True)
     subprocess.run(['bash',lab/'hakios/tools/bolt-test.sh','--until',r'panic\(|a shell on the console|XNU returned|ROUNDTRIP-FAIL',
                     '--seconds',str(seconds),'--log',log,*extra,efi],cwd=lab,check=True,timeout=seconds+33,

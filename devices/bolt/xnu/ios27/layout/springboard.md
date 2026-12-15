@@ -2,6 +2,55 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## FrontBoard workspace and window rendering
+
+The `--sb-workspace` workload takes the UIKit setup path through word 309 of iOS 27.0.1 (24A446). It also exercises selected scene and window methods and renders an original test window on the emulated panel. The landscape and lettering come from the [guest software renderer](libkernel/libs/window_paint.h). They demonstrate output from XNU. SpringBoard’s home screen, Core Animation composition, touch input and hardware graphics acceleration remain untested.
+
+### What executes
+
+The [workspace model](workspace_model.py) checks 25 code ranges against the local cache and relocates the selected instructions into the interpreter. The guest rechecks those bytes at launch. The [guest adapters](libkernel/libs/workspace_lab.h) supply the service objects, call targets and memory for each pass.
+
+| Stage | Apple code exercised | Guest responsibilities |
+| --- | --- | --- |
+| Workspace | Create options with the application delegate, set the callout queue, enter `_FBSWorkspaceInitialize` at setup word 280 and run the prefix of `_initWithCoupler:options:` through word 78 | Local coupler, lock state, queue identities, scene dictionary and workspace startup. No system FrontBoard daemon runs. |
+| Scene | Create a scene identity, set definition properties, check validity, enter `UIWindowScene initWithSession:connectionOptions:` through the context binder store at word 77 | The harness requests a scene, supplies the session, settings and binder and tests missing identity and incomplete definition cases. |
+| Window | `UIWindow initWithWindowScene:`, `makeKeyAndVisible` and its main queue path | Supply coordinate space, frame setup and key window state. Showing the window twice must produce only one key transition. |
+| Presentation | The existing application event path accepts two timers and filters one user event | Queue two frames for the key window and drain them outside the callback. The second frame lights the right indicator. |
+
+Each boot launches two overlapping clients offscreen. Only the fresh third client receives display ownership from the supervisor. On its fourth pass it submits two swaps through [the guest IOKit transport](libkernel/libs/window_display.c). The guest uses the local hakios MIG definitions, `IOCoreSurfaceRoot` and `IOMobileFramebuffer` with a 1125 × 2436 BGRA surface. Earlier tests that allowed overlapping clients to use the panel stalled on Bolt with the `max` CPU. This workload tests a single display owner and leaves that concurrency issue open.
+
+The capture loader rounds the framebuffer allocation to XNU’s 16 KiB pages and aligns its start inside the EFI allocation. EFI itself hands out 4 KiB pages. With the earlier unaligned Bolt `max` address, the final 12 KiB did not match the reference. The same guest payload with aligned pages matched the reference across the entire panel.
+
+[Panel capture](panel_capture.py) reads the emulated framebuffer through a temporary local QMP socket, strips row padding and encodes the RGB pixels. The host checks the two full-surface layer records, owner ordering, panel dimensions and final scanline digest. The output reflects the driver's scaling to each panel, including its change in aspect ratio. Only the final frame is captured.
+
+The next contiguous UIKit setup call is word 310. Subsequent calls include keyboard scene arbitration and scene user activity setup. The separate scene probe stops before the orientation path at word 78.
+
+### Paired workspace results
+
+Each row covers two independently packaged builds. Every boot launches three clients and each client tests all four restore cases. The kernel and RAM disk match within each profile pair.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across two builds, the 16 boots cover 48 clients, 192 scene and window lifecycles, 32 full-surface swaps and 16 final panel captures. The host compares the final pixels separately for Bolt (1440 × 2560, 5760 bytes per row) and Apollo (1080 × 2400, 4352 bytes per row). These are QEMU virt profiles. Physical devices were outside this test.
+
+### Running the workspace workload
+
+From the fork root, with the [private 24A446 inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-workspace
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-workspace
+```
+
+The workload is included in `--startup`. Its logs, panel captures and generated catalogs stay under `storage-lab/pac-kernel/apple-sb-workspace`.
+
 ## SpringBoard singleton and event loop
 
 The `--sb-events` workload runs selected iOS 27.0.1 (24A446) instructions from GraphicsServices, UIKitCore and SpringBoard on both XNU profiles. The [relocation model](event_model.py) checks 17 additional code ranges and derives the class hierarchy, ivar offsets, service selectors and shared application slot from the local cache.
@@ -28,7 +77,7 @@ The original `GSEventRun` mode lookup and loop back edge call a guest implementa
 
 The harness changes the loop exit condition to return after three deliveries, unregisters the callback, closes the queue and releases the application. [Guest endpoints](libkernel/libs/event_lab.h) verify every step. This proves local delivery and filtering. Physical input, UIKit window dispatch, rendering and a persistent home screen remain outside this test.
 
-Setup word 265 is the next unexecuted trace call. The following workspace path builds `FBSWorkspaceInitializationOptions` and calls `_FBSWorkspaceInitialize` at word 280. The guest does not run that path yet.
+Setup word 265 is the next unexecuted trace call. The following workspace path builds `FBSWorkspaceInitializationOptions` and calls `_FBSWorkspaceInitialize` at word 280. The subsequent `--sb-workspace` workload runs that path.
 
 ### Paired event results
 

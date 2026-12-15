@@ -38,6 +38,13 @@ static Worker launch(Worker *other,Snapshot *view) {
         finish(96);
     }
     drop(control[0]); drop(report[1]);
+#ifdef LAB_WORKSPACE
+    // Only the fresh launch owns the panel. The two concurrent clients
+    // exercise the same scene and event paths offscreen.
+    static unsigned launches;
+    uint64_t display=++launches==3;
+    if(!fd_transfer(control[1],&display,sizeof(display),1)) finish(105);
+#endif
 #ifdef LAB_RPC
     // Cache startup can outlast the Mach receive timeout. Start the
     // directory wait only once this client has its event source installed.

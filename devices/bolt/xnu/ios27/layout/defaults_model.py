@@ -210,4 +210,7 @@ def plan(lab,report,arch):
     if 'events' in report:
         from event_model import extend
         extend(lab,report,arch,parts)
+    if 'workspace' in report:
+        from workspace_model import extend
+        extend(lab,report,arch,parts)
     return parts
