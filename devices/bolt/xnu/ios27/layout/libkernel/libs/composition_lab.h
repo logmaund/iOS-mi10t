@@ -116,12 +116,18 @@ void *lab_ca_monitor(void *obj,void *cmd,void *handle) {
 }
 #ifdef LAB_CONTROLLER
 #include "controller_lab.h"
+#ifdef LAB_SPLASH
+#include "splash_lab.h"
+#endif
 #endif
 static int ca_launch(void) {
     Counter *delegate=lab_ca_delegate(lab_ev_app);
     REQUIRE(ca.pass==kit.runs && delegate==lab_ev_app && !ca.launched);
 #ifdef LAB_CONTROLLER
     st_prepare();
+#ifdef LAB_SPLASH
+    dp_prepare();
+#endif
 #endif
     lab_ca_did(delegate,"applicationDidFinishLaunching:",lab_ev_app);
 #ifdef LAB_CONTROLLER

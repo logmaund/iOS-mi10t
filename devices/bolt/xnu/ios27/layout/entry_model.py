@@ -107,6 +107,8 @@ LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 # Some routines reuse one ADRP across multiple loads or stores.
 # Each tuple identifies a word relative to that ADRP, its instruction and opcode.
 SHARED_REFS={
+    'dp_tables':[(i,'ldr x0',0xf9400000) for i in (1,8)],
+    'dp_managers':[(i,'ldr x0',0xf9400000) for i in (1,13)],
     'st_resolvers':[(i,'ldr x0',0xf9400000) for i in (1,27)],
     'st_dicts':[(i,'ldr x0',0xf9400000) for i in (1,15)],
     'st_block_flags':[(126,'ldr d0',0xfd400000)],
@@ -671,5 +673,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'controller' in report:
         from controller_model import continuation
+        continuation(cache,entry,result)
+    if 'splash' in report:
+        from splash_model import continuation
         continuation(cache,entry,result)
     return result

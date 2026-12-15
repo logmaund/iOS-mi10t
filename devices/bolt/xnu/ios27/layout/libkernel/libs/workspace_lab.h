@@ -281,6 +281,9 @@ static int ws_connect(void) {
     lab_ws_visible(win);
     lab_ws_visible(win);
     REQUIRE(ws.key==win && ws.orders==1 && !bad);
+#ifdef LAB_SPLASH
+    REQUIRE(dp_finish());
+#endif
     return 1;
 }
 static int ws_deliver(unsigned index) {
@@ -315,6 +318,9 @@ static void ws_report(void) {
     ca_report();
 #ifdef LAB_CONTROLLER
     st_report();
+#ifdef LAB_SPLASH
+    dp_report();
+#endif
 #endif
 #endif
 }

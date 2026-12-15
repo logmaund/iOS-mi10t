@@ -2,6 +2,50 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Main display, SplashBoard and scene hosting
+
+The `--sb-splash` workload extends the application controller through word 223 and `applicationDidFinishLaunching:` through word 100 of the private iOS 27.0.1 (24A446) build. The [model](splash_model.py) checks 34 more instruction ranges, including the eight distinct library callbacks. It resolves the inherited initializer on `XBApplicationController`. The [guest adapters](libkernel/libs/splash_lab.h) supply objects, display and process data, collections and local service endpoints. All checks run inside the existing paired launch harness.
+
+### Display and request handling
+
+The relocated `FBDisplayManager` class method enters the inherited `FBSDisplayMonitor` selection loop. The fixture feeds it one configuration per batch, with an external display first. It must select the following main display and return nil when only the external display remains. The same configuration reaches both the launch-request provider and the SplashBoard controller. Orientation notification registration, cleanup and volume maintenance end in local checks with no file operations.
+
+Once the window is key, the harness calls `launchRequestsForApplication:withCompatibilityInfo:defaultLaunchRequests:` on the provider. Each pass tests an empty input and two ordered requests for the visible test app. The phone path uses the earlier controller’s locked bundle lookup. Passes 1 and 3 preserve the supplied sizes. Passes 2 and 4 exercise the classic path without custom insets and use the current landscape or portrait window’s logical size. The guest provides the class and sizing decisions. The original method decides whether to apply the size and which requests to append. No launch image is captured or written.
+
+### Library and scene services
+
+The observer initializer subscribes to placeholder additions and cancellations, application additions, replacements, updates, removals and demotions, and network usage changes. The harness invokes each original block once, synchronously, and checks its owner and argument at a local endpoint. The original loop indexes the three accepted placeholders by bundle identifier. The two lifecycle tables exercise duplicate registration, nil input and removal. The harness checks all nine weak slots are cleared before return.
+
+The scene-hosting singleton takes both first-start and repeated-start paths. Its delegate configures a local listener with the expected domain, service identifier and delegate, then checks support for the modifier selector. The relocated modifier method returns nil for a same-process client, a regular app and an extension with an unrelated bundle type. The eligible extension resolves its containing application, display and window scene, and creates a classic-mode modifier. The guest verifies the resulting display pointer, size and all four fixture corner values.
+
+These are single-threaded guest checks. The listener has no external clients. The test does not exercise live installation changes, real interprocess hosting, tablet resizing, the home screen or physical displays. The next outer launch operation is `SBHardwareButtonService`. The application controller stops before registering for icon visibility preference changes.
+
+### Paired SplashBoard results
+
+Two builds each booted the four pairs below. Each boot runs three clients with four launch passes per client. The kernel and RAM disk match within each pair.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across the two builds, 16 boots and 48 clients exercised 192 launch passes, 384 default requests, 192 classic size changes, 1,536 observer callbacks, 576 placeholder entries and 768 scene modifier queries. Of those queries, 192 produced a modifier. The same profile-specific panel checks apply as in the composition workload.
+
+### Running the SplashBoard workload
+
+From the fork root with the [private 24A446 inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-splash
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-splash
+```
+
+The paired runner includes this workload in `--startup`. Look under `storage-lab/pac-kernel/apple-sb-splash` for the boot logs, captures, `summary.log` and the `launch_callback` entry in `next-messages.json`.
+
 ## Status services and the application controller
 
 The `--sb-controller` workload extends the composition test with 17 pinned ranges from the private 24A446 cache. The [relocation model](controller_model.py) checks the source bytes, class sizes, selectors and SpringBoard ivar offsets. The build checks the linked instruction bindings before QEMU starts. The guest verifies the mapped ranges and calls the relocated code with [local service objects](libkernel/libs/controller_lab.h).

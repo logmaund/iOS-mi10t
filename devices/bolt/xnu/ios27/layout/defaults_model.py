@@ -219,4 +219,7 @@ def plan(lab,report,arch):
     if 'controller' in report:
         from controller_model import extend
         extend(lab,report,arch,parts)
+    if 'splash' in report:
+        from splash_model import extend
+        extend(lab,report,arch,parts)
     return parts
