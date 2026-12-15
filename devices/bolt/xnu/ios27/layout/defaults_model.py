@@ -240,4 +240,7 @@ def plan(lab,report,arch):
     if 'alerts' in report:
         from alerts_model import extend
         extend(lab,report,arch,parts)
+    if 'notification_center' in report:
+        from notification_model import extend
+        extend(lab,report,arch,parts)
     return parts

@@ -295,6 +295,9 @@ static int ws_connect(void) {
     REQUIRE(gp_finish());
 #ifdef LAB_ALERTS
     REQUIRE(ma_finish());
+#ifdef LAB_NOTIFICATION_CENTER
+    REQUIRE(nc_finish());
+#endif
 #endif
 #endif
 #endif
@@ -350,6 +353,9 @@ static void ws_report(void) {
     gp_report();
 #ifdef LAB_ALERTS
     ma_report();
+#ifdef LAB_NOTIFICATION_CENTER
+    nc_report();
+#endif
 #endif
 #endif
 #endif

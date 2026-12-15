@@ -725,4 +725,7 @@ def next_messages(lab,work,report):
     if 'alerts' in report:
         from alerts_model import continuation
         continuation(cache,entry,result)
+    if 'notification_center' in report:
+        from notification_model import continuation
+        continuation(cache,entry,result)
     return result

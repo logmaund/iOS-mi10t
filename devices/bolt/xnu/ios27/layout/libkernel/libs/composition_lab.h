@@ -130,6 +130,9 @@ void *lab_ca_monitor(void *obj,void *cmd,void *handle) {
 #include "policy_lab.h"
 #ifdef LAB_ALERTS
 #include "alerts_lab.h"
+#ifdef LAB_NOTIFICATION_CENTER
+#include "notification_lab.h"
+#endif
 #endif
 #endif
 #endif
@@ -157,6 +160,9 @@ static int ca_launch(void) {
     gp_prepare();
 #ifdef LAB_ALERTS
     ma_prepare();
+#ifdef LAB_NOTIFICATION_CENTER
+    nc_prepare();
+#endif
 #endif
 #endif
 #endif

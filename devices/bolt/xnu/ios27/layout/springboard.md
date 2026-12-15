@@ -2,6 +2,60 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## User notification center and post-launch services
+
+The `--sb-notifications` workload continues the 24A446 `applicationDidFinishLaunching:` path from word 1179 through word 1246. The [source model](notification_model.py) pins 17 ranges in the local shared cache. The [guest adapters](libkernel/libs/notification_lab.h) provide process-local endpoints. The relocated code retains its conditional branches. Unused message decoding, diagnostic logging and unsupported error paths trap.
+
+### Notification lifetime
+
+The original `SBUserNotificationCenter` initializer receives the existing application controller. The guest checks its identity at byte 8 and the center at application byte 1424. In `start`, the bootstrap adapter checks the name `com.apple.SBUserNotification` and allocates a guest XNU receive right. A local channel copies the original block, preserving its owner and port and re-signing its pointers on ARM64e. Connection and cancellation events exercise the original callback. The latter releases the right via the guest kernel. A second, isolated start receives a failed check-in and must leave its channel empty.
+
+The guest seeds two pending objects and calls `_userNotificationDone:` twice. Each completion must remove its own observer and object. The first leaves the remaining collection intact. The second clears the collection. The original destructor clears the channel, collection and controller in order. There is no live bootstrap registry, external message delivery or notification UI in this test.
+
+### Post-launch service construction
+
+The original `_preparePostDidLaunchSystemServices` installs five services. Offsets below are measured from the SpringBoard application object in bytes.
+
+| Offset | Service | Guest check |
+| --- | --- | --- |
+| 2208 | SBKeyboardFocusCoordinator | Alternate the DeferringGraph feature flag and check the two-enforcer pipeline on the other path |
+| 1280 | SBKeyboardFocusService | Check scene resolver getters, focus controller, service queue and listener activation |
+| 2224 | SBKeyboardSuppressionManager | Check the scene manager, dictionary, diagnostic registration and weak slot cleanup |
+| 1024 | SBMenuBarSystemService | Check the menu bar entitlement argument and delegate |
+| 1072 | SBStateDumpService | Check the distinct state dump entitlement argument and delegate |
+
+The scene store uses the guest application. The resolver forwards the existing system UI scenes slot, including nil. Focus dependencies, listener, queue, diagnostic registration, authenticators and service server use guest stand-ins. No external clients are authenticated. The workload does not implement keyboard input, display a menu or draw the home screen.
+
+The next call at word 1247 is `-[SpringBoard _initializeAndStartObservingDefaultsIfNecessary]`.
+
+### Paired notification results
+
+Two independent builds ran the following pairs with a shared kernel and RAM disk within each pair. Every boot completed three guest clients and each client made four launch passes.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+The 16 boots completed 192 launch passes. Each build rejected 59 altered inputs for this workload and 5,124 altered transcripts. Both builds matched on the guest result lines, catalogs and boot summaries. All panel captures matched the prior alerts workload for each profile.
+
+The first ARM64e attempt stopped before the notification checks. Its interpreter needed 65,672 bytes for symbol strings and the audit buffer held 65,536. The [framework audit](frameworks.h) now reserves 128 KiB for strings and 8,192 entries for defined names. It still checks both bounds. The table above covers the two complete builds after this correction.
+
+### Running the notification workload
+
+From the fork root with the [private inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-notifications
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-notifications
+```
+
+The paired runner includes this workload in `--startup`. Inspect `storage-lab/pac-kernel/apple-sb-notifications` for the logs, panel captures, `summary.log` and the `launch_callback` entry in `next-messages.json`.
+
 ## Modal alerts and startup deferral
 
 The `--sb-alerts` workload extends `applicationDidFinishLaunching:` from word 924 through 1178 in 24A446. The [model](alerts_model.py) checks 30 original ranges, the selectors, notification names and offsets. The [guest adapters](libkernel/libs/alerts_lab.h) supply collection storage, the notification center, the monitor and synthetic events.
