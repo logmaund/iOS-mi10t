@@ -234,4 +234,7 @@ def plan(lab,report,arch):
     if 'preferences' in report:
         from preferences_model import extend
         extend(lab,report,arch,parts)
+    if 'policy' in report:
+        from policy_model import extend
+        extend(lab,report,arch,parts)
     return parts

@@ -2,6 +2,55 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Authentication policy and observer setup
+
+The `--sb-policy` workload continues `applicationDidFinishLaunching:` from word 680 through 923 of the 24A446 build. The [source checks](policy_model.py) pin 24 more ranges and validate the selector calls, classes, ivar offsets and notification names. The [guest bindings](libkernel/libs/policy_lab.h) supply temporary objects and record calls within a single process.
+
+### Construction and ownership
+
+`SBDefaultAuthenticationPolicy` receives the shared synthetic keybag, existing session controller and restart manager. The relocated getters must return the same three pointers. The preexisting session type selects the model. Passes one through three use an empty journal model fixture because the virtual board has no SEP. Pass four runs the educational initializer with the original keybag argument and records its refresh request. A second assignment of the same model must leave the delegate registration count at one.
+
+| Application slot in bytes | Object | Guest checks |
+| --- | --- | --- |
+| 696 | SBFUserAuthenticationController | Model, assertion manager, policy, keybag observer and display coordinator |
+| 688 | SBFDeviceLockOutController | Thermal and private authentication observer registrations, initial state notification |
+| 1496 | SBSecureRenderingViolationHandler | Coordinator setter and getter, including a nil read after manually clearing the weak slot |
+| 1720 | SBSoftwareUpdatePasscodePolicyManager | Policy link, map, keybag and completion notification registration |
+| 1704 | SBiCloudPasscodeRequirementLockoutController | Policy link, separate map and keybag |
+
+The test checks the assertion manager's two tracker references and captures the diagnostic, sync and display deferral blocks at registration. It validates their owners, flags, invoke targets and temporary weak capture cleanup. The ARM64e check authenticates the stack block’s signed class pointer using its storage address and the discriminator from the original instructions. The baseline check reads the plain pointer. Guest endpoints handle registration only. Unexpected callback delivery fails the run. The guest records timer and secure display requests without scheduling a timer or changing any display policy.
+
+All lock state inputs are synthetic. The harness verifies the two optional policy selectors against the cache without invoking them. It never receives a passcode or accesses a journal, secure hardware, Apple account or update service. Only the initialization path is covered. The original logging payloads, unsupported hardware and nil-dependency error paths trap. The test panels remain unchanged.
+
+The next unexecuted load at word 924 is `SBModalAlertPresentationCoordinator`, followed by a lookup of the scene deactivation manager and `initWithSceneDeactivationManager:`.
+
+### Paired policy results
+
+Two independent builds ran the following pairs with a shared kernel and RAM disk within each pair. Every boot completed three guest clients and each client made four launch passes.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+The 16 boots completed 192 launch passes. Each build rejected 73 altered inputs for this workload and 4,884 altered transcripts. Both builds matched on the guest result lines, catalogs and boot summaries. All panel captures matched the prior preferences workload for each profile.
+
+
+### Running the policy workload
+
+From the fork root with the [private inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-policy
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-policy
+```
+
+The paired runner includes this workload in `--startup`. Inspect `storage-lab/pac-kernel/apple-sb-policy` for the logs, panel captures, `summary.log` and the `launch_callback` entry in `next-messages.json`.
+
 ## Local and external defaults, thermal and backlight setup
 
 The `--sb-preferences` workload continues `applicationDidFinishLaunching:` from word 474 through 679 in 24A446. The [source checks](preferences_model.py) pin 18 additional instruction ranges, verify class sizes and selector stubs, and match the local getter to the one used earlier during startup. The [guest bindings](libkernel/libs/preferences_lab.h) keep service state inside the test process.
@@ -24,7 +73,7 @@ The controller initializer stores a guest stand-in for the shared mobile keybag.
 
 The thermal initializer takes the same scene manager as the face manager from application offset 1440, sets three 32-bit sentinels and installs the controller at offset 2024. The backlight initializer takes a local system service and sets a one-second idle sleep prevention interval. The test checks the weak service slot, empty hash and map handles, and the coordinator at offset 1880. These are local bindings without sensor input, display control or a physical power policy.
 
-The next instruction at word 680 loads `SBDefaultAuthenticationPolicy`. Its initializer is outside this test. Log emission is disabled in the extended range. Unused logging and nil-initializer error paths trap. The panels remain test output. The full home screen has not launched.
+In the preferences workload the next instruction at word 680 loads `SBDefaultAuthenticationPolicy`. Its initializer is outside this test. Log emission is disabled in the extended range. Unused logging and nil-initializer error paths trap. The panels remain test output. The full home screen has not launched.
 
 ### Paired preferences results
 

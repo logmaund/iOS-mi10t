@@ -291,6 +291,9 @@ static int ws_connect(void) {
     REQUIRE(ap_finish());
 #ifdef LAB_PREFERENCES
     REQUIRE(pf_finish());
+#ifdef LAB_POLICY
+    REQUIRE(gp_finish());
+#endif
 #endif
 #endif
 #endif
@@ -340,6 +343,9 @@ static void ws_report(void) {
     ap_report();
 #ifdef LAB_PREFERENCES
     pf_report();
+#ifdef LAB_POLICY
+    gp_report();
+#endif
 #endif
 #endif
 #endif

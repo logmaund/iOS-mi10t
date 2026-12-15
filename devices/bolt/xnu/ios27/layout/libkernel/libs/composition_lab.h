@@ -126,6 +126,9 @@ void *lab_ca_monitor(void *obj,void *cmd,void *handle) {
 #include "appearance_lab.h"
 #ifdef LAB_PREFERENCES
 #include "preferences_lab.h"
+#ifdef LAB_POLICY
+#include "policy_lab.h"
+#endif
 #endif
 #endif
 #endif
@@ -147,6 +150,9 @@ static int ca_launch(void) {
     ap_prepare();
 #ifdef LAB_PREFERENCES
     pf_prepare();
+#ifdef LAB_POLICY
+    gp_prepare();
+#endif
 #endif
 #endif
 #endif

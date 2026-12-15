@@ -182,6 +182,9 @@ def assembly(values,parts=None):
             if load=='init21':
                 lines[i+1]=f'add x21, x{reg}, {symbol}@PAGEOFF'
                 continue
+            if load=='add3':
+                lines[i+1]=f'add x3, x{reg}, {symbol}@PAGEOFF'
+                continue
             if load=='add1':
                 lines[i+1]=f'add x1, x{reg}, {symbol}@PAGEOFF'
                 continue
@@ -459,6 +462,7 @@ def verify_binary(lab,binary,values,parts=None):
                     elif load=='flags': base=0xfd400000|reg<<5
                     elif load=='store20': base=0xf9000014|reg<<5
                     elif load=='init21': base=0x91000015|reg<<5
+                    elif load=='add3': base=0x91000003|reg<<5
                     elif load=='add1': base=0x91000001|reg<<5
                     elif load=='store_arg64': base=0xf9000000|reg<<5
                     elif load in ('replace','replace9'):
@@ -466,7 +470,7 @@ def verify_binary(lab,binary,values,parts=None):
                         need(actual[i+2]==(0xf9000000|reg<<5|(op&0x3ffc00)),'Replacement store')
                     else: base=(0x91000000|reg<<5|reg) if load is None else (0xf9400000|reg<<5|load)
                     need(op&~(4095<<10)==base,'Data reference')
-                    scale=1 if load in (None,'add1','init21','read_byte','write_byte','mark_byte') else 4 if load in ('offset','read_word','store_arg') else 8
+                    scale=1 if load in (None,'add1','add3','init21','read_byte','write_byte','mark_byte') else 4 if load in ('offset','read_word','store_arg') else 8
                     need(page(pc,word)+(op>>10&4095)*scale==symbols[sym],'Data binding')
                 elif i not in shared_words and (i-1 not in refs or refs[i-1][2] in SHARED_REFS) and not (i-2 in refs and refs[i-2][2] in ('replace','replace9','mark_byte')):
                     need(word==words[i],'Changed startup instruction')
@@ -713,5 +717,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'preferences' in report:
         from preferences_model import continuation
+        continuation(cache,entry,result)
+    if 'policy' in report:
+        from policy_model import continuation
         continuation(cache,entry,result)
     return result
