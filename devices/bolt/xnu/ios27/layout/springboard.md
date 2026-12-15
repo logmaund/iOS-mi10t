@@ -2,6 +2,31 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Swift runtime availability
+
+The [runtime audit](swift_runtime_audit.py) uses the validated `4501f22` roots and saved `dce9559` replay. No compatible provider can be loaded through either current guest interpreter. There is no guest build in this step.
+
+* The [ARM64 linker](../../usb-log/multi/linker.c) resolves a fixed set of fixture install names. The [ARM64e loader](../dynprobe/loader.c) and [startup reader](../dynprobe/startup.h) load the Probe, Alpha and Beta fixtures. Recognizing a dependency name in a fixture does not provide its implementation. The embedded binaries checked in both roots have no Swift provider. No local Swift runtime source build with a guest-compatible target and dependencies was found.
+* The 24A446 arm64e cache has both Swift exports. Swift Core directly requires libc++, libSystem, libobjc and libswiftPrespecialized. The guest maps the cache as read-only data. A normal native load would need a compatible loader, dependency initialization and the real metadata registration machinery. Image identity, platform checks and pointer authentication must remain intact. The saved UIKit class prefix stops before this sequence. No native resolver call or initializer return has been observed.
+* The installed Command Line Tools `swift-5.0/iphoneos` arm64 library exports `swift_getWitnessTable` but lacks this control's `swift_conformsToProtocol2` import. It has six direct loads including Foundation and CoreFoundation. It cannot satisfy this control unchanged, nor does the guest supply those libraries. The separate Xcode SDK query stopped at the license prompt. No agreement or toolchain selection was changed.
+* The Mac control compiles [a resilient protocol](WitnessContract.swift) and [a separate client](WitnessClient.swift) using the active Command Line Tools. Its client calls the witness accessor and its library performs dynamic lookup. The conforming type dispatches, an unrelated type with a matching method is rejected, and repeated lookup still works. This is host-only evidence. The two guests' saved startup traces and compositor frames are rechecked separately.
+
+The smallest next guest test is to establish normal dependency loading for a self-authored iOS-target client and one ordinary dylib using the target's real system libraries. Verify the client and dylib's actual install names and dependency closure first. Once a trusted matching Swift provider and its dependencies can load normally, run the same two-module control with native image registration and reject the unrelated type on both profiles. UIKit still requires the actual registered UIKit and AnimationKit type metadata and resilient witness lookup. No fixture can confer that identity.
+
+After storage preflight, run from this folder in a fresh host-only stage with the project lock held.
+
+```sh
+set -eu
+umask 077
+lab="$HOME/.local/share/bolt-xnu"
+stage="$(mktemp -d "$lab/storage-lab/pac-kernel/apple-sb-runtime-audit.stage.XXXXXX")"
+swiftc -print-target-info > "$stage/compiler.json"
+swiftc -Onone -enable-library-evolution -module-name WitnessContract -emit-library -emit-module -emit-module-path "$stage/WitnessContract.swiftmodule" -Xlinker -install_name -Xlinker @rpath/libWitnessContract.dylib -o "$stage/libWitnessContract.dylib" WitnessContract.swift
+swiftc -Onone -I "$stage" -L "$stage" -lWitnessContract -Xlinker -rpath -Xlinker @executable_path WitnessClient.swift -o "$stage/client"
+"$stage/client" > "$stage/host.log"
+"$lab/.venv/bin/python" -Bu swift_runtime_audit.py "$lab" "$stage"
+```
+
 ## Swift witness lookup audit
 
 The [read-only audit](swift_witness_audit.py) checks the 24A446 UIKit `__swift5_proto` list and the type and protocol indexes against the pinned registration caller. Of 2,367 records, exactly one names this definition type directly. It matches the exact AnimationKit protocol descriptor and the caller's conformance descriptor at `0x1865dcc58`. A second independent direct protocol pair resolves. Swapping the type or protocol and omitting the record from the search produce no match. These are file-level queries. There is no attempted Swift dispatch or runtime failure injection.
