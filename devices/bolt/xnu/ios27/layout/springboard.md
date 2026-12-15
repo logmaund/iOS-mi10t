@@ -2,6 +2,32 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Scene assistant lookup
+
+`--sb-scene-assistant` extends `6b20852`. The [read-only 24A446 trace](lifetime_model.py) pins ten ranges. `SBWindowScene.assistantController` asks for `_abstractWindowSceneDelegate`. The inherited `UIScene.delegate` reads offset 24. A missing delegate or one outside the `SBAbstractWindowSceneDelegate` hierarchy leads to `NSAssertionHandler`. The delegate forwards through `_sbWindowSceneContext` and its box’s `object`. The context getter loads a pointer at offset 24 and the setter calls `objc_storeStrong`. No assistant service request occurs in those accessors. A cleared context property and a missing scene delegate have different semantics.
+
+The [guest adapter](libkernel/libs/scene_assistant.h) uses checked message dispatch. It reports a missing or mistyped delegate as an explicit failure. An unchecked send still traps on an unsupported path. The [probe](libkernel/libs/construct.h) separately tests the context on initialized guest proxies. Three `SBAssistantSceneController` values exercise identity, self-assignment, replacement, explicit clearing and final release with zeroing weak references. The cache declares conformance to `SBAssistantSceneControlling`. These proxies supply identity only. No assistant service or delegate is installed.
+
+The scene has no delegate. The runtime cannot yet invoke `-[SBAbstractWindowSceneDelegate init]`, whose pinned prefix includes an `applicationController` query. The valid delegate-to-context path and that query remain unexecuted. The Home controller’s explicit final-method preflight still refuses allocation because its `dealloc` is unbound. The relocated UIKit class initializer runs on class proxies. No Home instance, instance initializer return, final release or SpringBoard-rendered frame is claimed. Captures exercise the guest compositor.
+
+From this folder use the [paired inputs](../../../../paired-qemu.md) and a fresh stage after storage preflight, with the project lock held.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+stage="$(mktemp -d "$lab/storage-lab/pac-kernel/apple-sb-scene-assistant.stage.XXXXXX")"
+"$lab/.venv/bin/python" -Bu - "$lab" "$stage" --sb-scene-assistant <<'PYTHON'
+import os, sys
+from pathlib import Path
+from controls import verify
+from test_layout import options, run
+os.umask(0o077)
+lab, _, *features = options([sys.argv[0], sys.argv[1], sys.argv[3]])
+stage = Path(sys.argv[2])
+run(lab, stage, *features)
+verify(lab, stage, *features)
+PYTHON
+```
+
 ## Controller construction
 
 `--sb-construct` extends `2923c88`. The [construction probe](libkernel/libs/construct.h) enters the normal guest `objc_alloc` with the `SBHomeScreenViewController` class proxy. The [allocator](libkernel/libs/instances.c) counts exits at the missing final method check. The attempt must increment exactly that counter, return nil and leave the live instance count unchanged. If it returns storage, the probe sends `init`, releases a non-nil result and fails this saved expectation. An initializer returning nil owns failure cleanup.

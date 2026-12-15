@@ -47,6 +47,9 @@ void object_setIvar(Counter *obj,const LabIvar *v,Counter *value) {
     (void)lab_store_object(obj,v,value);
 }
 void lab_drop_fields(Counter *obj) {
+#ifdef LAB_SCENE_ASSISTANT
+    lab_drop_assistant(obj);
+#endif
     // The ownership slot has already been retired. Only the two validated
     // layouts have a strong field, at byte eight, and no other owned data.
     const LabIvar *v=class_getInstanceVariable(obj->isa,"_mutatable");

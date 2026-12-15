@@ -27,6 +27,49 @@ bool lab_scene_read(const LabIvar *field,Counter **slot,Counter **out) {
     return true;
 }
 
+#ifdef LAB_SCENE_ASSISTANT
+static int assistant_dependency(Counter *scene) {
+    ClassRecord *cls=lab_proxy_class("SBWindowSceneContext");
+    ClassRecord *value=lab_proxy_class("SBAssistantSceneController");
+    ClassRecord *delegate=lab_proxy_class("SBAbstractWindowSceneDelegate");
+    const char *get="assistantController", *set="setAssistantController:";
+    REQUIRE(cls && value && delegate && lab_proxy_bound(cls,get) && lab_proxy_bound(cls,set));
+    REQUIRE(!lab_proxy_bound(scene->isa,set) && !lab_proxy_bound(delegate,"init"));
+    REQUIRE(!objc_alloc_init(delegate));
+    uintptr_t result=1;
+    REQUIRE(lab_proxy_send(scene,scene->isa,get,0,&result)==LAB_DELEGATE_REQUIRED && !result);
+    Counter *context=objc_alloc_init(cls),*weak=NULL;
+    REQUIRE(context && lab_check_delegate(context)==LAB_DELEGATE_REQUIRED);
+    REQUIRE(lab_proxy_send(context,cls,get,0,&result)==LAB_BOUND && !result);
+    REQUIRE(lab_proxy_send(context,cls,set,(uintptr_t)cls,&result)==LAB_METADATA);
+    REQUIRE(!objc_msgSend(context,get,0));
+    // These are guest proxies for identity and weak lifetime only. No
+    // assistant service is started and no delegate is injected into a scene.
+    Counter *a=objc_alloc_init(value), *b=objc_alloc_init(value), *c=objc_alloc_init(value);
+    REQUIRE(a && b && c && objc_storeWeak(&weak,a)==a);
+    objc_msgSend(context,set,(uintptr_t)a);
+    REQUIRE(lab_retain_count(a)==2);
+    objc_release(a);
+    REQUIRE(weak==a && objc_msgSend(context,get,0)==(uintptr_t)a);
+    objc_msgSend(context,set,(uintptr_t)a);
+    REQUIRE(weak==a && objc_msgSend(context,get,0)==(uintptr_t)a && lab_retain_count(a)==1);
+    objc_msgSend(context,set,(uintptr_t)b);
+    REQUIRE(!weak && objc_storeWeak(&weak,b)==b);
+    objc_release(b);
+    REQUIRE(weak==b && objc_msgSend(context,get,0)==(uintptr_t)b && lab_retain_count(b)==1);
+    objc_msgSend(context,set,0);
+    REQUIRE(!weak && !objc_msgSend(context,get,0));
+    REQUIRE(objc_storeWeak(&weak,c)==c);
+    objc_msgSend(context,set,(uintptr_t)c);
+    objc_release(c);
+    REQUIRE(weak==c && lab_retain_count(c)==1);
+    objc_release(context);
+    REQUIRE(!weak);
+    objc_destroyWeak(&weak);
+    return 1;
+}
+#endif
+
 static int scene_dependency(ClassRecord *child) {
     unsigned live=lab_live_instances();
     ClassRecord *scene=lab_proxy_class("SBWindowScene");
@@ -51,14 +94,23 @@ static int scene_dependency(ClassRecord *child) {
     objc_autoreleasePoolPop(pool);
     REQUIRE(slot==held && lab_retain_count(held)==1);
     // Perform the first subsequent checked message on the live scene.
+#ifdef LAB_SCENE_ASSISTANT
+    REQUIRE(assistant_dependency(held));
+#else
     // Metadata discovery is not an implementation or a nil return.
     uintptr_t result=1;
     REQUIRE(lab_proxy_send(held,scene,"assistantController",0,&result)==LAB_METADATA && !result);
+#endif
     objc_release(held);
     REQUIRE(!slot && lab_live_instances()==live);
     REQUIRE(lab_scene_read(field,&slot,&value) && !value);
     objc_destroyWeak(&slot);
     say("ROOTINIT scene weak offset 1104, wrong field rejected, zeroed nil, claim 1 then released\n");
+#ifdef LAB_SCENE_ASSISTANT
+    say("ROOTINIT context strong assistant identity, replace, clear, drop and weak zero\n");
+    say("ROOTINIT scene needs SBAbstractWindowSceneDelegate, absent and wrong type rejected, init unbound\n");
+#else
     say("ROOTINIT nonnil SBWindowScene assistantController metadata only\n");
+#endif
     return 1;
 }

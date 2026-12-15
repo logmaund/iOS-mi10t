@@ -98,6 +98,9 @@ unsigned lab_entry_expected(void) {
     if(lab_display_owner) total+=2; // Local finalizers on main and worker.
 #ifdef LAB_CONSTRUCT
     if(lab_display_owner) total++; // Weak return dependency's scene proxy.
+#ifdef LAB_SCENE_ASSISTANT
+    if(lab_display_owner) total+=4; // One context and three owned values.
+#endif
 #endif
 #endif
     if(lab_display_owner) total+=3; // Two local child allocations and one base.

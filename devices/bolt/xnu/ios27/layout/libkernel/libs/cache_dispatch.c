@@ -68,10 +68,16 @@ static enum Binding binding(const LabMethod *m) {
     }
     return None;
 }
+#ifdef LAB_SCENE_ASSISTANT
+#include "scene_assistant.h"
+#endif
 bool lab_proxy_bound(ClassRecord *cls,const char *cmd) {
     LabMethod m;
     if(!lab_table_find(lab_proxy_key(cls),cmd,&m)) return false;
 #ifdef LAB_INSTANCES
+#ifdef LAB_SCENE_ASSISTANT
+    if(scene_op(&m)!=NoSceneOp) return true;
+#endif
     if(lab_instance_bound(cls,&m)) return true;
 #endif
     return binding(&m)!=None;
@@ -91,6 +97,9 @@ int lab_proxy_send(void *obj,ClassRecord *start,const char *cmd,uintptr_t arg,ui
     LabMethod m;
     if(!from || !lab_table_find(k,cmd,&m)) return LAB_MISSING;
     ClassRecord *cls=lab_proxy_key(obj)?obj:actual;
+#ifdef LAB_SCENE_ASSISTANT
+    if(scene_op(&m)!=NoSceneOp) return lab_scene_send(obj,&m,arg,out);
+#endif
     switch(binding(&m)) {
 #ifdef LAB_CONTROLLER_LIFETIME
     case Initiate:

@@ -68,3 +68,61 @@ def inspect_construction(lab):
     s.selector(d+11*4,'assistantController')
     need(s.method(scene,'assistantController')==0x224af9254,'Scene next method')
     return dict(ranges=s.ranges,offset=offset,weakLayout=layout.hex())
+
+
+def inspect_scene_assistant(lab):
+    """Resolve the forwarding chain without executing or modifying cache code."""
+    pins={
+        'scene':(19,'53a271fe9b9a397b21f777b6642351afe5b7a57db77f79f236c70dff8e28b568'),
+        'checked_delegate':(42,'6e8d575001b4269cad3f3d974984079b0e28d7f26450932beb97bb879504d7d9'),
+        'failure':(22,'db41911287007d1b2c96fe4efa8bb026f9a5006f16a8767414fa02f80e9dbc38'),
+        'delegate':(5,'35795e02625f9924b9a8c973f3ded84ba5f6deee5dfac0bcbcb7f1bfcf7694ba'),
+        'forward':(19,'9afc0bb25900418077b6dc03bafe45a231f930de0337effff117d30eb6d9ad17'),
+        'context':(2,'97e30794dfd151d1289edf24335520cab1e7e438f9a9a4820f48dcf4cf526003'),
+        'box':(2,'dfb556a413c8bda5332942d0202e8d5f1e52f45158aec3676294cf11ad5909cb'),
+        'get':(2,'bd237e5d99f6462770946dd64c9d5273577f92aeb78154ba485fef49e0d73851'),
+        'set':(3,'20955c8af31711c1ad292191da82bafd9a144c6576729a128b0b79b2ffcd0fcc'),
+        'delegate_init_prefix':(22,'29eb9e7ec20f0fc7fd449540952d1e41462bc1a04c2f44f209a41f1b88bf4f96'),
+    }
+    s=read_source(lab,pins,'Scene assistant')
+    def method(key,owner,name):
+        cls=export(s.cache,UI if owner=='UIScene' else SB,'_OBJC_CLASS_$_'+owner)
+        return s.code(key,s.method(cls,name))
+    def objc(name): return export(s.cache,'/usr/lib/libobjc.A.dylib','_objc_'+name)
+    for key,owner,first in [('scene','SBWindowScene','_abstractWindowSceneDelegate'),
+                            ('forward','SBAbstractWindowSceneDelegate','_sbWindowSceneContext')]:
+        a=method(key,owner,'assistantController')
+        s.selector(a+16,first)
+        s.selector(a+28,'assistantController')
+        for i,fn in [(5,'claimAutoreleasedReturnValue'),(8,'claimAutoreleasedReturnValue'),
+                     (10,'release_x19'),(18,'autoreleaseReturnValue')]:
+            pc=a+i*4
+            need(resolve(s.cache,pc,s.u(pc))==objc(fn),'Assistant ownership '+fn)
+    a=method('checked_delegate','SBWindowScene','_abstractWindowSceneDelegate')
+    s.selector(a+28,'delegate')
+    s.named(a+40,'SBAbstractWindowSceneDelegate')
+    for i,fn in [(12,'opt_class'),(19,'opt_isKindOfClass')]:
+        pc=a+i*4
+        need(resolve(s.cache,pc,s.u(pc))==objc(fn),'Delegate type check '+fn)
+    f=s.code('failure',s.target(a+160))
+    s.named(f+28,'NSAssertionHandler')
+    s.selector(f+36,'currentHandler')
+    s.selector(f+76,'handleFailureInMethod:object:file:lineNumber:description:')
+    d=method('delegate','UIScene','delegate')
+    need(s.u(s.pair(d,4))==24 and resolve(s.cache,d+16,s.u(d+16))==objc('retainAutoreleaseReturnValue'),
+         'Delegate slot')
+    i=method('delegate_init_prefix','SBAbstractWindowSceneDelegate','init')
+    s.selector(i+76,'applicationController')
+    c=method('context','SBAbstractWindowSceneDelegate','_sbWindowSceneContext')
+    s.selector(c+4,'object')
+    b=method('box','SBMainThreadDeallocBox','object')
+    g=method('get','SBWindowSceneContext','assistantController')
+    w=method('set','SBWindowSceneContext','setAssistantController:')
+    need([((s.u(pc)>>10)&4095)*8 for pc in (c,b,g)]==[40,16,24] and
+         (s.u(w+4)>>10)&4095==24 and s.ptr(s.pair(s.target(w+8)))==objc('storeStrong'),
+         'Assistant slot and strong setter')
+    cls=export(s.cache,SB,'_OBJC_CLASS_$_SBAssistantSceneController')
+    prot=s.ptr(s.ro(cls)+40)
+    need(s.q(prot)==4 and 'SBAssistantSceneControlling' in
+         [s.string(s.ptr(s.ptr(prot+8*i+8)+8)) for i in range(4)],'Assistant value class')
+    return dict(ranges=s.ranges,offset=24,ownership='strong',delegate='SBAbstractWindowSceneDelegate')

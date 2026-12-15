@@ -201,7 +201,7 @@ def subclass(part,frame,trap):
                   24:'_lab_trait_method',25:'_lab_trait_image',27:'_objc_release_x20'})
 
 
-def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_init=False,lifetime=False,construct=False):
+def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_init=False,lifetime=False,construct=False,scene_assistant=False):
     expected=['ROOTINIT UIResponder allocated and weak cleared',
               'ROOTINIT UIViewController +initialize stopped before _class_setCustomDeallocInitiation',
               'ROOTINIT UIView +initialize stopped before _class_setCustomDeallocInitiation',
@@ -233,6 +233,10 @@ def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_ini
             'ROOTINIT scene weak offset 1104, wrong field rejected, zeroed nil, claim 1 then released',
             'ROOTINIT nonnil SBWindowScene assistantController metadata only']
         expected[-1]='ROOTINIT dealloc preflight refused before storage, init calls 0, releases 0, no owned view'
+    if scene_assistant:
+        expected[10:11]=[
+            'ROOTINIT context strong assistant identity, replace, clear, drop and weak zero',
+            'ROOTINIT scene needs SBAbstractWindowSceneDelegate, absent and wrong type rejected, init unbound']
     rows=text.splitlines()
     need([r for r in rows if r.startswith('ROOTINIT ')]==expected and
          rows.index('WINDOW visibility resumed')<rows.index(expected[0]),'UIKit initialization boundary')

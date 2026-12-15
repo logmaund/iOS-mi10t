@@ -66,7 +66,11 @@ unsigned lab_controller_preflight(void);
 
 #ifdef LAB_LOOKUP
 #include "cache_dispatch.h"
-enum { LAB_MISSING, LAB_METADATA, LAB_BOUND };
+enum { LAB_MISSING, LAB_METADATA, LAB_BOUND, LAB_DELEGATE_REQUIRED };
+#ifdef LAB_SCENE_ASSISTANT
+int lab_check_delegate(Counter *);
+void lab_drop_assistant(Counter *);
+#endif
 uint32_t lab_proxy_key(const void *);
 ClassRecord *lab_proxy_class(const char *);
 bool lab_proxy_bound(ClassRecord *,const char *);
