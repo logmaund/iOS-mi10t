@@ -59,3 +59,31 @@ replay="$(mktemp -d "$p/apple-sb-witness-audit.stage.XXXXXX")"
 "$py" -B runpath.py --verify "$lab" "$stage"
 "$py" -Bu ../layout/swift_witness_audit.py "$lab" "$replay"
 ```
+
+## Swift provider boundary after the sibling test
+
+The [dependency audit](swift_dependency_audit.py) compares the actual imports of the existing signed **macOS** control with two local file inventories. It does not load either iOS provider. On this Mac the active Command Line Tools report an iPhoneOS target triple but fail while type-checking the unmodified Swift contract. The error is `unable to load standard library for target 'arm64-apple-ios16.5'`. The project's kernel SDK lacks the Swift module. Xcode terms and selection were left unchanged.
+
+The host control has 11 Swift Core imports in the client and one in the contract. All 12 are direct exports in the read-only 24A446 Swift Core inventory. No re-export hop was found. The older Command Line Tools iPhoneOS compatibility library lacks the contract's only Swift import, `_swift_conformsToProtocol2`. The presence of a symbol in an export trie does not establish runtime compatibility. Likewise, the order of load commands does not identify which dependency fails first. Both Mach-O files explicitly list libSystem, but their reported import tables have no direct libSystem symbol to justify adding a re-export.
+
+The guest result covers the existing C sibling control only. No iOS-targeted Swift binary reached this loader. The Swift fixture includes system dependencies beyond the single sibling edge, and its Mac build uses a different target and chained fixups. No failure of a particular Swift Core dependency in the guest has been observed. No new guest binaries were built.
+
+For the next check the owner can review and accept Xcode's terms if they agree and select a licensed installation with an iPhoneOS SDK and Swift standard library. Alternatively, provide a legitimately built, matching iOS ARM64 client and contract library with their toolchain and deployment versions. Verify the real platform, import and fixup requirements with those artifacts before attempting a trusted guest load. Providing the SDK alone does not supply the required runtime in the guest.
+
+With the validated controls present and storage preflight complete, run from this folder. The type check is a separate readiness check. If it fails, the two replay commands remain independent.
+
+```sh
+swiftc -typecheck -target arm64-apple-ios16.5 -module-name WitnessContract -enable-library-evolution ../layout/WitnessContract.swift
+```
+
+```sh
+set -eu
+umask 077
+lab="$HOME/.local/share/bolt-xnu"
+p="$lab/storage-lab/pac-kernel"
+py="$lab/.venv/bin/python"
+stage="$(mktemp -d "$p/paired-import-provider-audit.stage.XXXXXX")"
+replay="$(mktemp -d "$p/apple-sb-witness-audit.stage.XXXXXX")"
+"$py" -Bu swift_dependency_audit.py "$lab" "$stage"
+"$py" -Bu ../layout/swift_witness_audit.py "$lab" "$replay"
+```
