@@ -138,6 +138,12 @@ Counter *objc_retain(Counter *obj) {
 #endif
     lab_lock(&refs_lock);
     unsigned *count=ref_field(obj);
+#ifdef LAB_TEARDOWN
+    if(!*count && lab_class_has_dealloc(obj->isa)) {
+        lab_unlock(&refs_lock);
+        return obj;
+    }
+#endif
     CHECK(*count && *count!=~0u);
     (*count)++;
     lab_unlock(&refs_lock);
@@ -151,6 +157,12 @@ void objc_release(Counter *obj) {
 #endif
     lab_lock(&refs_lock);
     unsigned *count=ref_field(obj);
+#ifdef LAB_TEARDOWN
+    if(!*count && lab_class_has_dealloc(obj->isa)) {
+        lab_unlock(&refs_lock);
+        return;
+    }
+#endif
     CHECK(*count);
     bool last=!--*count;
     if(last) {
@@ -172,7 +184,16 @@ void objc_release(Counter *obj) {
     }
     lab_unlock(&refs_lock);
 #ifdef LAB_OBJC_RUNTIME
-    if(last && !queue_object) { lab_dispose(obj); return; }
+    if(last && !queue_object) {
+#ifdef LAB_TEARDOWN
+        // Count zero and weak-slot clearing are published under refs_lock.
+        // A method may reenter release or arrange deferred disposal.
+        lab_last_release(obj);
+#else
+        lab_dispose(obj);
+#endif
+        return;
+    }
 #endif
     if(last) mfm_free(obj);
 }
@@ -242,6 +263,9 @@ void *objc_autoreleasePoolPush(void) {
 }
 Counter *objc_autorelease(Counter *obj) {
     if(!obj || lab_immortal(obj)) return obj;
+#ifdef LAB_TEARDOWN
+    if(lab_class_has_dealloc(obj->isa) && !lab_retain_count(obj)) return obj;
+#endif
     LabThread *t=pthread_self();
     CHECK(t->pools.depth && t->pools.used<32);
     t->pools.objects[t->pools.used++]=obj;

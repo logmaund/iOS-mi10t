@@ -82,7 +82,13 @@ START_PINS={
 }
 
 
-def inspect_start(s,ui):
+TEARDOWN_PINS={
+    'start_controller':(40,'d726eb5269a4700f23ed567e8214070555f260aa3adfb46789937fe90f23e046'),
+    'start_view':(41,'89986ec995bd34ca4120c7d162f913ed3083375efcc420c2fe465b9dad0f8bb0'),
+}
+
+
+def inspect_start(s,ui,teardown=False):
     objc='/usr/lib/libobjc.A.dylib'
     parent=export(s.cache,ui,'_OBJC_CLASS_$_UIResponder')
     for key,name in [('start_controller','UIViewController'),('start_view','UIView')]:
@@ -94,11 +100,33 @@ def inspect_start(s,ui):
             need(s.u(a)>>26==0x25 and resolve(s.cache,a,s.u(a))==export(s.cache,objc,symbol),
                  'Initializer call '+symbol)
         need(s.u(pc+11*4)==0x54000300 and s.u(pc+35*4)==0xaa1303e0,'Initializer base-class path')
+        if not teardown: continue
+        ref=pc+37*4
+        if name=='UIViewController':
+            need(s.pair(ref,8)==0x1e00f3848 and s.named(ref,'NSHashTable')==0x1e6ef91b0,
+                 'Hash table receiver')
+            s.selector(pc+39*4,'weakObjectsHashTable')
+        else:
+            cg='/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics'
+            slot=export(s.cache,cg,'_kCGColorSpaceExtendedSRGB')
+            need(s.pair(ref,8)==0x1e00e71f0 and s.ptr(s.pair(ref,8))==slot==0x1e05a2578 and
+                 s.ptr(slot)==0x1e8feacb8 and s.string(s.ptr(s.ptr(slot)+16))=='kCGColorSpaceExtendedSRGB',
+                 'Color space constant')
+            call=pc+40*4
+            need(resolve(s.cache,call,s.u(call))==export(s.cache,cg,'_CGColorSpaceCreateWithName'),
+                 'Color space constructor')
 
 
-def extend_start(add,frame,trap):
+def extend_start(add,frame,trap,teardown=False):
     for key in START_PINS:
         w=frame(key,34)
+        if teardown:
+            # Return the next original call's argument without calling the service.
+            controller=key=='start_controller'
+            argument=('_lab_hash_receiver',8,0) if controller else ('_lab_colour_slot',8,8)
+            add(key,w[:12]+[trap]*23+w[35:-1]+w[30:35],{9:'init_class',36:'register_dealloc'},
+                {7:('_lab_'+key+'_class',20,0),37:argument})
+            continue
         # The original class equality branch at 11 must take us to 35.
         # Return the argument to the unavailable call via the method's own
         # register restore sequence. No class-ready state is recorded.
@@ -106,11 +134,17 @@ def extend_start(add,frame,trap):
             {7:('_lab_'+key+'_class',20,0)})
 
 
-def verify_stop(text):
+def verify_stop(text,teardown=False):
     expected=['ROOTINIT UIResponder allocated and weak cleared',
               'ROOTINIT UIViewController +initialize stopped before _class_setCustomDeallocInitiation',
               'ROOTINIT UIView +initialize stopped before _class_setCustomDeallocInitiation',
               'ROOTINIT blocked before SpringBoard allocation, no owned view']
+    if teardown:
+        expected=expected[:1]+[
+            'ROOTINIT local 4 disposals, 2 initiations, 1 deferred, weak cleared',
+            'ROOTINIT UIViewController registered, before +[NSHashTable weakObjectsHashTable]',
+            'ROOTINIT UIView registered, before CGColorSpaceCreateWithName extended sRGB',
+            expected[-1]]
     rows=text.splitlines()
     need([r for r in rows if r.startswith('ROOTINIT ')]==expected and
          rows.index('WINDOW visibility resumed')<rows.index(expected[0]),'UIKit initialization boundary')

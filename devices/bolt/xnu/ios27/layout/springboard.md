@@ -2,6 +2,31 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Custom teardown registration
+
+`--sb-teardown` extends the diagnostic at `fd52b2b`. The [guest Objective-C runtime](libkernel/libs/teardown.h) supplies the local equivalent of `_class_setCustomDeallocInitiation`. Its per-process table holds class identities. Registration is idempotent and lookup follows the superclass chain. The [final release path](libkernel/libs/main_objects.h) transitions the count to zero and clears weak slots under the ownership lock. It releases the lock before sending `_objc_initiateDealloc`. A class may defer its `dealloc` send. Retain and release during that interval cannot resurrect the object or restart teardown. See [Apple's lifetime contract](https://github.com/apple-oss-distributions/objc4/blob/main/runtime/objc-internal.h#L346-L403) and [class registration implementation](https://github.com/apple-oss-distributions/objc4/blob/main/runtime/objc-runtime-new.mm#L5692-L5708).
+
+Before the UIKit probes, the display client tests four local objects with the guest method dispatcher. A base instance deallocates normally before registration. A second instance uses the registered callback on its final release. A subclass defers disposal until a later send, checks that its state survives and forwards to its superclass. An unrelated class implements the same callback but never opts in. The checks require two initiations, one deferred subclass teardown, four disposals and balanced allocation counts. Deferred completion is driven by the test. No main-thread scheduling service is implied.
+
+The [source checks](root_model.py) pin the next calls and the [guest](runtime.c) reads their arguments from the mapped 24A446 cache. Both previously isolated UIKit base-class paths now execute the registration call at word 36 against the guest runtime. The diagnostic observes registration on each base and its SpringBoard subclass and verifies the next argument. The following calls are outside the executed ranges.
+
+| Initializer | Last original word | First unexecuted call | Operand |
+| --- | --- | --- | --- |
+| `+[UIViewController initialize]` | 38 | `+[NSHashTable weakObjectsHashTable]` at `0x1848d7fc0` | Foundation class reference |
+| `+[UIView initialize]` | 39 | `CGColorSpaceCreateWithName` at `0x1848d92a4` | `kCGColorSpaceExtendedSRGB` |
+
+The cache remains read-only. These are relocated excerpts with guest class lookup and registration. Neither initializer completes. UIKit instance allocation, Apple's own teardown method bodies and live SpringBoard controller ownership remain unverified. The earlier geometry, lifecycle and guest-compositor tests are independent.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-teardown
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-teardown
+grep '^ROOTINIT ' "$lab/storage-lab/pac-kernel/apple-sb-teardown/"*.log
+```
+
+Two builds (`apple-sb-teardown` and `apple-sb-teardown-rebuild`) each completed eight boots using the matrix below. All 16 display clients logged the same five `ROOTINIT` records in order. All 80 captures were byte-identical to `fd52b2b`. Across 192 scene passes the event totals stayed at 1,536 deliveries, 1,152 transitions and 384 duplicates ignored. Host checks rejected 272 altered diagnostic traces, 608 queue mutations and 48 invalid layout pairs. The final allocator check includes exactly four additional typed allocations and four frees per display client.
+
 ## UIKit class initialization boundary
 
 `--sb-root-init` checks the first missing operation on the path to ordinary SpringBoard view ownership. A passing run means the test observed the expected stop. **The controller did not acquire a view.** The isolated layout and display regression from `8a2dd4b` finishes before this probe starts. Its setup, retention counter, bounds changes and software pixels provide no evidence of ownership in UIKit.

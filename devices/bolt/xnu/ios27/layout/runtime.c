@@ -131,6 +131,20 @@ static int defaults_setup(void) {
     }
 #endif
 #ifdef LAB_COMPOSITION
+#ifdef LAB_TEARDOWN
+    // Read the next two operands from the mapped cache. Neither is messaged.
+    extern const U *lab_hash_receiver,*lab_colour_name;
+    extern const U **lab_colour_slot;
+    const U *hash_ref=view_at(0x1e00f3848ULL,8),*colour_ref=view_at(0x1e00e71f0ULL,8);
+    MUST(hash_ref && colour_ref && class_target(hash_ref)==0x1e6ef91b0ULL &&
+         class_target(colour_ref)==0x1e05a2578ULL);
+    const U *colour=view_at(class_target(colour_ref),8);
+    MUST(colour && class_target(colour)==0x1e8feacb8ULL);
+    lab_hash_receiver=view_at(class_target(hash_ref),40);
+    lab_colour_name=view_at(class_target(colour),32);
+    lab_colour_slot=&lab_colour_name;
+    MUST(lab_hash_receiver && lab_colour_name && lab_hash_receiver!=lab_colour_name);
+#endif
     for(W i=0;i<sizeof(composition_ranges)/sizeof(composition_ranges[0]);i++) {
         const Q *row=composition_ranges[i];
         const U *bytes=view_at(row[0],row[1]);

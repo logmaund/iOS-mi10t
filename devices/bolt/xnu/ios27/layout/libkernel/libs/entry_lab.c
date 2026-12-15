@@ -73,6 +73,10 @@ unsigned lab_entry_expected(void) {
     // Only the display client allocates and frees one UIResponder control.
     extern uint64_t lab_display_owner;
     total+=lab_display_owner!=0;
+#ifdef LAB_TEARDOWN
+    // Pre-registration control, direct and inherited teardown, unrelated control.
+    if(lab_display_owner) total+=4;
+#endif
 #endif
     return complete?total:0;
 #else

@@ -16,6 +16,12 @@ extern uintptr_t _objc_empty_cache[2];
 void lab_classes_init(void);
 bool lab_class_record(const void *);
 void lab_dispose(Counter *);
+#ifdef LAB_TEARDOWN
+void lab_register_dealloc(ClassRecord *);
+bool lab_class_has_dealloc(ClassRecord *);
+bool lab_test_dealloc(void);
+void lab_last_release(Counter *);
+#endif
 void run_objc_lab(void);
 uintptr_t objc_client(void *,uintptr_t,Counter *);
 uintptr_t objc_vectors(void *,void *);

@@ -17,7 +17,12 @@ static ClassRecord manager,manager_meta;
 #ifdef LAB_VERSION
 static ClassRecord boot_provider,boot_meta;
 #ifdef LAB_PREFERENCES
+#ifdef LAB_TEARDOWN
+enum { records=30 };
+static ClassRecord lifetime[3],lifetime_meta[3];
+#else
 enum { records=24 };
+#endif
 static ClassRecord providers[4],provider_meta[4];
 #else
 enum { records=16 };
@@ -72,6 +77,9 @@ static bool registered(const void *p) {
 #ifdef LAB_TAGGED
     if(p==&immediate) return true;
 #endif
+#ifdef LAB_TEARDOWN
+    for(unsigned i=0;i<3;i++) if(p==lifetime+i) return true;
+#endif
     return p==&lab_root || p==&probe || p==&child;
 }
 bool class_isMetaClass(ClassRecord *cls) {
@@ -92,6 +100,9 @@ bool class_isMetaClass(ClassRecord *cls) {
     if(cls==&manager_meta) return true;
 #endif
     if(cls==&local_meta || cls==&misc_meta) return true;
+#endif
+#ifdef LAB_TEARDOWN
+    for(unsigned i=0;i<3;i++) if(cls==lifetime_meta+i) return true;
 #endif
     return cls==&lab_meta || cls==&probe_meta || cls==&child_meta;
 }
@@ -118,6 +129,10 @@ ClassRecord *objc_lookUpClass(const char *name) {
 #endif
     if(name && local_provider.ro && !strcmp(name,local_provider.ro->name)) return &local_provider;
     if(name && misc_provider.ro && !strcmp(name,misc_provider.ro->name)) return &misc_provider;
+#endif
+#ifdef LAB_TEARDOWN
+    if(name) for(unsigned i=0;i<3;i++)
+        if(lifetime[i].ro && !strcmp(name,lifetime[i].ro->name)) return lifetime+i;
 #endif
     if(name) for(ClassRecord *c=&child;c;c=c->parent)
         if(!strcmp(c->ro->name,name)) return c;
@@ -365,6 +380,9 @@ void lab_register_boot(WordMethod getter,WordMethod read) {
     method(14,"lastRestoreIdentifier","@16@0:8",read);
 }
 #endif
+#ifdef LAB_TEARDOWN
+#include "teardown.h"
+#endif
 void lab_classes_init(void) {
     record(0,&lab_root,&lab_meta,NULL,"NSObject");
     record(1,&lab_meta,&lab_meta,&lab_root,"NSObject");
@@ -378,6 +396,9 @@ void lab_classes_init(void) {
     method(2,"advance:","Q24@0:8Q16",advance);
     method(2,"total","Q16@0:8",total);
     method(4,"advance:","Q24@0:8Q16",twice);
+#ifdef LAB_TEARDOWN
+    lifetime_classes();
+#endif
 #ifdef LAB_TAGGED
     record(6,&immediate,&immediate_meta,&lab_root,"LabImmediate");
     record(7,&immediate_meta,&lab_meta,&lab_meta,"LabImmediate");
