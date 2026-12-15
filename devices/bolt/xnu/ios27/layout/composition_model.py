@@ -26,12 +26,21 @@ PINS={
     'hidden':(8,'d58147a138dd0f5f65514824f76355b7896a38c3185f63c55ddbee10c50f520b'),
 }
 
+SPACE_PINS={
+    'scene_space':(29,'35b36f132fcd057098505a8672e169d6481b143060a1c4e2823e69b80975ce9a'),
+    'settings_scene':(19,'5004a82cdad4e2e16c88466c84ee6f1aeda181f78816e4205a303e3be1d8d102'),
+    'effective':(43,'9bf843f4be27a4b28566f597c0da11d6dd2229df766a9320ae53128af9fa5bd7'),
+    'space_init':(35,'551e5b6ee0ba27028cf932c97db93d8af7155416fe7b55afaacba7f738e856b6'),
+    'space_bounds':(2,'8ed36f07716010c57bbd7b6b1b50f7095cd963e51fff340d86972cce1f64486d'),
+}
+
 UI='/System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore'
 CA='/System/Library/Frameworks/QuartzCore.framework/QuartzCore'
 
 
 def inspect(lab,report):
-    s=read_source(lab,PINS,'Composition')
+    pins={**PINS,**SPACE_PINS} if 'scene_space' in report else PINS
+    s=read_source(lab,pins,'Composition')
     def cls(image,name): return export(s.cache,image,'_OBJC_CLASS_$_'+name)
     def meta(x,name): return s.method(s.ptr(x),name)
     code,m=s.code,s.method
@@ -73,7 +82,24 @@ def inspect(lab,report):
     for key,name in [('add','addSublayer:'),('alpha','setOpacity:'),('position','setPosition:'),
                      ('bounds','setBounds:'),('hidden','setHidden:')]:
         code(key,m(layer,name))
-    need(set(s.ranges)==set(PINS),'Incomplete composition inputs')
+    if 'scene_space' in report:
+        owner=s.pair(code('scene_space',init+117*4))
+        base_scene=s.ptr(scene+8)
+        need(s.string(s.ptr(s.ro(owner)+24))=='_UIWindowSceneCoordinateSpace' and
+             s.u(s.ro(owner)+8)==24 and s.string(s.ptr(s.ro(base_scene)+24))=='UIScene','Space layout')
+        for i,sel in [(125,'_settingsScene'),(128,'_effectiveSettings'),
+                      (134,'initWithWindowScene:effectiveSettings:'),(148,'setContextCreationPolicyHolder:')]:
+            s.selector(init+i*4,sel)
+        settings=code('settings_scene',m(base_scene,'_settingsScene'))
+        effective=code('effective',s.target(m(base_scene,'_effectiveSettings')))
+        space=code('space_init',m(owner,'initWithWindowScene:effectiveSettings:'))
+        s.selector(code('space_bounds',m(owner,'bounds'))+4,'bounds')
+        s.selector(effective+32*4,'settings')
+        need(s.named(space+12*4,'_UIWindowSceneCoordinateSpace')==owner and
+             s.string(s.pair(space+15*4))=='init','Space initializer')
+        need([s.u(s.pair(a+4*i,scale)) for a,i,scale in [(init,139,1),(settings,5,4),
+              (effective,5,4),(effective,23,4),(effective,28,4)]]==[312,168,168,152,56],'Space ivars')
+    need(set(s.ranges)==set(pins),'Incomplete composition inputs')
     return s.ranges,s.words
 
 
@@ -149,6 +175,28 @@ def extend(lab,report,arch,parts):
                  93:('_lab_ca_screen_class',8,None),103:('_lab_ca_fbs_class',8,None),
                  105:('_lab_ca_screen_class',9,None)})
     parts['_lab_ws_scene']=(w,calls,refs)
+    if 'scene_space' in report:
+        # Continue straight from _setScene: through the coordinate-space store.
+        # Retain the bounded return before the next context-binder operation.
+        w=w[:117]+list(b['scene_space'])+w[117:]
+        for i in (24,61): redirect(w,i,len(w)-1)
+        for i,fn in {119:'ws_arg20',122:'ca_space_alloc',125:'ca_settings_scene',126:'identity',
+                     128:'ca_effective',129:'identity',134:'ca_space_init',136:'ws_drop25',
+                     137:'ws_drop28',138:'ws_drop27',145:'ev_old9'}.items(): calls[i]='_lab_'+fn
+        refs.update({117:('_lab_ca_space_class',8,'add26'),139:('_lab_ca_space_offset',27,None)})
+        parts['_lab_ws_scene']=(w,calls,refs)
+        weak=('_lab_ca_parent_offset',8,'offset')
+        add('settings_scene',frame('settings_scene',18),{8:'ca_load_parent',13:'identity',14:'ws_drop20'},{5:weak})
+        # This guest has one root scene. Unimplemented inherited or synthesized
+        # settings must fail instead of allowing a window to use fallback bounds.
+        add('effective',frame('effective',42),{8:'ca_load_parent',10:'ws_drop20',13:'ca_effective',
+            14:'identity',16:'identity',19:'ca_unexpected',21:'identity',32:'ca_record_settings',
+            34:'identity',37:'ca_unexpected',38:'identity',39:'identity'},
+            {5:weak,23:('_lab_ca_override_offset',8,'offset'),28:('_lab_ca_record_offset',8,'offset')})
+        add('space_init',frame('space_init',34),{8:'ws_arg2',10:'ws_arg20',18:'ca_space_super',
+            23:'ca_store_scene',26:'ca_store_settings',27:'ws_drop21',28:'ws_drop19'},
+            {12:('_lab_ca_space_ref',8,8),15:('_lab_ca_init_name',8,'add1')})
+        add('space_bounds',b['space_bounds'],{1:'ca_settings_bounds'})
     for k in ('screen','fbs'): add(k,b[k],{2:'ca_scene_store'})
     add('rotation',frame('rotation',23,pac=2),{7:'ca_device',10:'ca_client_settings',11:'identity',
          14:'ca_server_settings',15:'identity',17:'ca_orientation',19:'ws_drop19'})
@@ -180,6 +228,8 @@ def extend(lab,report,arch,parts):
 def header(ranges):
     return restore_model.header(ranges).replace('LAB_RESTORE','LAB_COMPOSITION').replace('restore_ranges','composition_ranges')
 
+
+SPACE_LINE='LIBKERNEL SB coordinate space 4 scene stores, 4 settings bounds, 4 window frames'
 
 def lines():
     return ['LIBKERNEL SB delegate 4 self assignments, 4 launch prefixes, 12 status objects',

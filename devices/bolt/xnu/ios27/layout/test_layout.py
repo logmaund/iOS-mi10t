@@ -15,7 +15,7 @@ import defaults_model,priority_model,user_model,io_model,sqlite_model,language_m
 import frameworks as fw
 
 
-def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False,migration=False,wallpaper=False,snapshots=False,chrono=False,uikit=False,events=False,workspace=False,composition=False,controller=False,splash=False,buttons=False,restart=False,appearance=False,preferences=False,policy=False,alerts=False,notification_center=False):
+def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False,migration=False,wallpaper=False,snapshots=False,chrono=False,uikit=False,events=False,workspace=False,composition=False,controller=False,splash=False,buttons=False,restart=False,appearance=False,preferences=False,policy=False,alerts=False,notification_center=False,scene_space=False):
     disk,report=inventory(lab,work)
     folder=lab/'storage-lab/userspace'
     cache=audit.Cache(folder/'inspect',json.loads((folder/'ipsw.json').read_text()))
@@ -98,6 +98,7 @@ def reference(lab,work,apple=False,callbacks=False,libraries=False,threads=False
         report['events']=event_model.inspect(lab,report)[0]
     if workspace:
         report['workspace']=workspace_model.inspect(lab,report)[0]
+    if scene_space: report['scene_space']=True
     if composition: report['composition']=composition_model.inspect(lab,report)[0]
     if controller: report['controller']=controller_model.inspect(lab,report)[0]
     if splash: report['splash']=splash_model.inspect(lab,report)[0]
@@ -192,7 +193,7 @@ def stage(lab,work,name,report,reuse=False,*,home=False):
     out=work/'build'
     out.mkdir(exist_ok=True,parents=True)
     (out/'launch.h').write_text(header(report,reuse))
-    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc','channel','queues','scheduling','buffers','xpc_data','values','endpoints','objects','transfer','registry','strings','syscalls','objc_runtime','tagged','lookup','instances','ivars','properties','sb_entry','defaults','priority','users','io','sqlite','language','version','paths','restore','migration','wallpaper','snapshots','chrono','uikit','events','workspace','composition','controller','splash','buttons','restart','appearance','preferences','policy','alerts','notification_center')}
+    features={key:key in report for key in ('callbacks','libraries','threads','sync','dispatch','blocks','mainqueue','runloop','rpc','channel','queues','scheduling','buffers','xpc_data','values','endpoints','objects','transfer','registry','strings','syscalls','objc_runtime','tagged','lookup','instances','ivars','properties','sb_entry','defaults','priority','users','io','sqlite','language','version','paths','restore','migration','wallpaper','snapshots','chrono','uikit','events','workspace','composition','controller','splash','buttons','restart','appearance','preferences','policy','alerts','notification_center','scene_space')}
     if features['properties']:
         from property_index import assembly
         (out/'property_bodies.s').write_text(assembly(report['properties']))
@@ -362,6 +363,7 @@ def transcript(name,report,reuse=False):
         if 'paths' in report: prepared+=path_model.lines()
         if 'workspace' in report: prepared+=workspace_model.lines()
         if 'composition' in report: prepared+=composition_model.lines()
+        if 'scene_space' in report: prepared.append(composition_model.SPACE_LINE)
         if 'controller' in report: prepared+=controller_model.lines()
         if 'splash' in report: prepared+=splash_model.lines()
         if 'buttons' in report: prepared+=buttons_model.lines()
@@ -433,6 +435,7 @@ def check(text,name,report,reuse=False):
     if 'appearance' in report: mode+='appearance updates, capture layout and user session, '
     if 'preferences' in report: mode+='defaults providers, thermal and backlight setup, '
     if 'policy' in report: mode+='authentication policy and observer setup, '
+    if 'scene_space' in report: mode+='scene coordinate space, '
     if 'notification_center' in report: mode+='user notification center and post-launch services, '
     if 'alerts' in report: mode+='modal presenter and deferred alert queues, '
     if 'splash' in report: mode+='display, SplashBoard, library observers and scene hosting, '
@@ -473,8 +476,8 @@ def check(text,name,report,reuse=False):
     return mode+('ARM64 classes' if name=='baseline' else 'ARM64e constructors')
 
 
-def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False,migration=False,wallpaper=False,snapshots=False,chrono=False,uikit=False,events=False,workspace=False,composition=False,controller=False,splash=False,buttons=False,restart=False,appearance=False,preferences=False,policy=False,alerts=False,notification_center=False):
-    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime,tagged,methods,lookup,instances,ivars,properties,sb_entry,defaults,priority,users,io,sqlite,language,version,paths,restore,migration,wallpaper,snapshots,chrono,uikit,events,workspace,composition,controller,splash,buttons,restart,appearance,preferences,policy,alerts,notification_center)
+def run(lab,work,reuse=False,apple=False,callbacks=False,libraries=False,threads=False,sync=False,dispatch=False,blocks=False,mainqueue=False,runloop=False,rpc=False,frameworks=False,channel=False,queues=False,scheduling=False,buffers=False,xpc_data=False,values=False,endpoints=False,objects=False,transfer=False,registry=False,strings=False,syscalls=False,objc_runtime=False,tagged=False,methods=False,lookup=False,instances=False,ivars=False,properties=False,sb_entry=False,defaults=False,priority=False,users=False,io=False,sqlite=False,language=False,version=False,paths=False,restore=False,migration=False,wallpaper=False,snapshots=False,chrono=False,uikit=False,events=False,workspace=False,composition=False,controller=False,splash=False,buttons=False,restart=False,appearance=False,preferences=False,policy=False,alerts=False,notification_center=False,scene_space=False):
+    disk,report=reference(lab,work,apple,callbacks,libraries,threads,sync,dispatch,blocks,mainqueue,runloop,rpc,frameworks,channel,queues,scheduling,buffers,xpc_data,values,endpoints,objects,transfer,registry,strings,syscalls,objc_runtime,tagged,methods,lookup,instances,ivars,properties,sb_entry,defaults,priority,users,io,sqlite,language,version,paths,restore,migration,wallpaper,snapshots,chrono,uikit,events,workspace,composition,controller,splash,buttons,restart,appearance,preferences,policy,alerts,notification_center,scene_space)
     tree=work.parent/'xnu'
     if not (work/'xnu').exists(): (work/'xnu').symlink_to(tree)
     need((work/'xnu').resolve()==tree.resolve(),'Experimental kernel tree')
@@ -512,7 +515,8 @@ MODES={'':'layout','--reuse':'reuse','--libkernel':'apple-init','--callbacks':'a
        '--objc-runtime':'apple-objc-runtime','--tagged':'apple-tagged','--methods':'apple-methods','--lookup':'apple-lookup',
        '--instances':'apple-instances','--ivars':'apple-ivars','--properties':'apple-properties','--sb-entry':'apple-sb-entry','--sb-defaults':'apple-sb-defaults',
        '--sb-priority':'apple-sb-priority','--sb-users':'apple-sb-users','--sb-io':'apple-sb-io','--sb-sqlite':'apple-sb-sqlite','--sb-language':'apple-sb-language','--sb-version':'apple-sb-version','--sb-path':'apple-sb-path','--sb-restore':'apple-sb-restore',
-       '--sb-migration':'apple-sb-migration','--sb-wallpaper':'apple-sb-wallpaper','--sb-snapshots':'apple-sb-snapshots','--sb-chrono':'apple-sb-chrono','--sb-uikit':'apple-sb-uikit','--sb-events':'apple-sb-events','--sb-workspace':'apple-sb-workspace','--sb-composition':'apple-sb-composition','--sb-controller':'apple-sb-controller','--sb-splash':'apple-sb-splash','--sb-buttons':'apple-sb-buttons','--sb-restart':'apple-sb-restart','--sb-appearance':'apple-sb-appearance','--sb-preferences':'apple-sb-preferences','--sb-policy':'apple-sb-policy','--sb-alerts':'apple-sb-alerts','--sb-notifications':'apple-sb-notifications'}
+       '--sb-migration':'apple-sb-migration','--sb-wallpaper':'apple-sb-wallpaper','--sb-snapshots':'apple-sb-snapshots','--sb-chrono':'apple-sb-chrono','--sb-uikit':'apple-sb-uikit','--sb-events':'apple-sb-events','--sb-workspace':'apple-sb-workspace','--sb-composition':'apple-sb-composition','--sb-controller':'apple-sb-controller','--sb-splash':'apple-sb-splash','--sb-buttons':'apple-sb-buttons','--sb-restart':'apple-sb-restart','--sb-appearance':'apple-sb-appearance','--sb-preferences':'apple-sb-preferences','--sb-policy':'apple-sb-policy','--sb-alerts':'apple-sb-alerts','--sb-notifications':'apple-sb-notifications',
+       '--sb-scene-space':'apple-sb-scene-space'}
 
 
 def options(argv):

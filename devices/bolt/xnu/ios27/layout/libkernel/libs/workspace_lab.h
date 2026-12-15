@@ -48,6 +48,9 @@ static struct {
 
 #ifdef LAB_COMPOSITION
 #include "composition_lab.h"
+#ifdef LAB_SCENE_SPACE
+#include "scene_space.h"
+#endif
 #endif
 
 static void ws_prepare(void) {
@@ -164,6 +167,9 @@ WSScene *lab_ws_scene_super(void **pair,const char *sel,void *session,void *opti
              options==&ws.connection && sel==lab_ws_init_name && !ws.allocated);
     ws.allocated=true;
     ws.scene.isa=lab_ws_scene_class;
+#ifdef LAB_SCENE_SPACE
+    ca_root_scene(&ws.scene);
+#endif
     return &ws.scene;
 }
 void *lab_ws_spec(void *options) {
@@ -204,18 +210,30 @@ void *lab_ws_bind_surface(void *receiver,void *cmd,void *substrate) {
 }
 void *lab_ws_space(WSScene *scene) {
     EV_CHECK(scene==&ws.scene && scene->fields[43]==&ws.binder);
+#ifdef LAB_SCENE_SPACE
+    return scene->fields[38];
+#else
     return &ws.space;
+#endif
 }
-WSRect lab_ws_bounds(void *space) {
-    EV_CHECK(space==&ws.space);
+static WSRect ws_panel_bounds(void) {
 #ifdef LAB_COMPOSITION
     if(ca.orientation>2) return (WSRect){0,0,2436,1125};
 #endif
     return (WSRect){0,0,1125,2436};
 }
+WSRect lab_ws_bounds(void *space) {
+#ifdef LAB_SCENE_SPACE
+    EV_CHECK(space==&coords.space);
+    return lab_ca_space_bounds(space);
+#else
+    EV_CHECK(space==&ws.space);
+    return ws_panel_bounds();
+#endif
+}
 WSWindow *lab_ws_frame(WSWindow *window,void *cmd,void *debug,WSScene *scene,WSRect rect) {
     (void)cmd;
-    WSRect expected=lab_ws_bounds(&ws.space);
+    WSRect expected=ws_panel_bounds();
     EV_CHECK(!ws.attached && !debug && scene==&ws.scene && window==&ws.window &&
              rect.x==0 && rect.y==0 && rect.width==expected.width && rect.height==expected.height);
     window->scene=scene;
@@ -273,6 +291,9 @@ static int ws_connect(void) {
     REQUIRE(scene==&ws.scene && scene->isa && class_getInstanceSize(scene->isa)==sizeof(*scene));
 #ifdef LAB_COMPOSITION
     REQUIRE(ca_metrics_ready(scene));
+#ifdef LAB_SCENE_SPACE
+    REQUIRE(ca_space_ready(scene));
+#endif
 #endif
     ws.window.isa=lab_proxy_class("UIWindow");
     REQUIRE(ws.window.isa && class_getInstanceSize(ws.window.isa)==sizeof(ws.window));
@@ -328,6 +349,9 @@ static int ws_close(void) {
 #endif
     ws.key=NULL;
     ws.window.scene=NULL;
+#ifdef LAB_SCENE_SPACE
+    REQUIRE(ca_space_close());
+#endif
     ws.attached=ws.shown=false;
     lab_ws_started=0;
     return 1;
@@ -337,6 +361,9 @@ static void ws_report(void) {
     say("LIBKERNEL SB window 4 scenes, 4 key windows, 8 events, 2 queued frames\n");
 #ifdef LAB_COMPOSITION
     ca_report();
+#ifdef LAB_SCENE_SPACE
+    say("LIBKERNEL SB coordinate space 4 scene stores, 4 settings bounds, 4 window frames\n");
+#endif
 #ifdef LAB_CONTROLLER
     st_report();
 #ifdef LAB_SPLASH

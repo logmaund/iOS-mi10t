@@ -183,6 +183,9 @@ def assembly(values,parts=None):
             if load=='init21':
                 lines[i+1]=f'add x21, x{reg}, {symbol}@PAGEOFF'
                 continue
+            if load=='add26':
+                lines[i+1]=f'add x26, x{reg}, {symbol}@PAGEOFF'
+                continue
             if load=='add3':
                 lines[i+1]=f'add x3, x{reg}, {symbol}@PAGEOFF'
                 continue
@@ -340,7 +343,9 @@ ldr x3, [sp, #96]
             sym=f'_lab_ev_note{index}'
             extra+=f'.globl {sym}\n{sym}:\nmov w1, #{index}\nb _lab_ev_note\n'
     if parts and '_lab_ws_start' in parts:
-        for fn,regs in [('arg',(2,3,4,19,20,21,22,23)),('drop',(19,20,21,22,23,25,26))]:
+        drops=(19,20,21,22,23,25,26)
+        if '_lab_ca_space_init' in parts: drops+=(27,28)
+        for fn,regs in [('arg',(2,3,4,19,20,21,22,23)),('drop',drops)]:
             for reg in regs:
                 sym=f'_lab_ws_{fn}{reg}'
                 end='ret' if fn=='drop' else f'mov x0, x{reg}\nret'
@@ -463,6 +468,7 @@ def verify_binary(lab,binary,values,parts=None):
                     elif load=='flags': base=0xfd400000|reg<<5
                     elif load=='store20': base=0xf9000014|reg<<5
                     elif load=='init21': base=0x91000015|reg<<5
+                    elif load=='add26': base=0x9100001a|reg<<5
                     elif load=='add3': base=0x91000003|reg<<5
                     elif load=='add1': base=0x91000001|reg<<5
                     elif load=='store_arg64': base=0xf9000000|reg<<5
@@ -471,7 +477,7 @@ def verify_binary(lab,binary,values,parts=None):
                         need(actual[i+2]==(0xf9000000|reg<<5|(op&0x3ffc00)),'Replacement store')
                     else: base=(0x91000000|reg<<5|reg) if load is None else (0xf9400000|reg<<5|load)
                     need(op&~(4095<<10)==base,'Data reference')
-                    scale=1 if load in (None,'add1','add3','init21','read_byte','write_byte','mark_byte') else 4 if load in ('offset','read_word','store_arg') else 8
+                    scale=1 if load in (None,'add1','add3','add26','init21','read_byte','write_byte','mark_byte') else 4 if load in ('offset','read_word','store_arg') else 8
                     need(page(pc,word)+(op>>10&4095)*scale==symbols[sym],'Data binding')
                 elif i not in shared_words and (i-1 not in refs or refs[i-1][2] in SHARED_REFS) and not (i-2 in refs and refs[i-2][2] in ('replace','replace9','mark_byte')):
                     need(word==words[i],'Changed startup instruction')
@@ -701,6 +707,9 @@ def next_messages(lab,work,report):
     if 'composition' in report:
         from composition_model import continuation
         continuation(cache,entry,result)
+    if 'scene_space' in report:
+        result['application'].update(scene='UIWindowScene through word 145, coordinate space stored',
+            scene_stop=dict(word=146,next_selector='setContextCreationPolicyHolder:',call_word=148,executed=False))
     if 'controller' in report:
         from controller_model import continuation
         continuation(cache,entry,result)

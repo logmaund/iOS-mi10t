@@ -2,6 +2,23 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Scene coordinate space
+
+`--sb-scene-space` uses the same 24A446 launch path as `--sb-notifications`. The [composition model](composition_model.py) continues the relocated `UIWindowScene initWithSession:connectionOptions:` from word 117 through 145. Five extra pinned ranges cover that continuation, the UIScene settings-scene and effective-settings lookups, and the coordinate-space initializer and bounds getter. The primary scene has no parent or overrides. Its effective settings come from the local FrontBoard record. Unsupported inherited or synthesized settings stop the test.
+
+The [guest adapters](libkernel/libs/scene_space.h) supply a single scene, allocation, NSObject initialization, pass-scoped references and simulated panel geometry. UIKit stores the coordinate space at byte 312. The window adapter retrieves that slot and the relocated bounds getter forwards to the saved settings. Each client checks four orientations and verifies the window frame independently. A missing store, wrong object or unused bounds fails the run.
+
+Execution returns to the harness before word 146. The next scene message at 148 is `setContextCreationPolicyHolder:` on the context binder. The harness still drives window creation separately. The [guest compositor](libkernel/libs/layer_display.h) tests samples in each frame and the [panel checks](panel_capture.py) require two swaps and a reviewed final pixel hash. The visible test pattern is guest-drawn. Neither the SpringBoard home screen nor a system compositor runs here.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-scene-space
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-scene-space
+```
+
+Two local builds in `apple-sb-scene-space` and `apple-sb-scene-space-rebuild` produced identical summaries. Each passed eight boots. Baseline ARM64 used Cortex-A55 on Bolt, Cortex-A76 on Apollo and max on both. Experimental ARM64e used Cortex-A710 and max on both. All 16 final PNGs matched the corresponding notification checkpoint byte for byte. Across 192 scene passes, each boot preserved all 297 earlier SpringBoard trace lines and added three coordinate-space summaries. Each build rejected 5,148 altered transcripts.
+
 ## User notification center and post-launch services
 
 The `--sb-notifications` workload continues the 24A446 `applicationDidFinishLaunching:` path from word 1179 through word 1246. The [source model](notification_model.py) pins 17 ranges in the local shared cache. The [guest adapters](libkernel/libs/notification_lab.h) provide process-local endpoints. The relocated code retains its conditional branches. Unused message decoding, diagnostic logging and unsupported error paths trap.
