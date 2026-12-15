@@ -42,3 +42,29 @@ def inspect(lab):
     d=s.code('child_dealloc_prefix',s.method(child,'dealloc'))
     need(d!=s.method(base,'dealloc'),'Distinct SpringBoard teardown')
     return s.ranges
+
+
+def inspect_construction(lab):
+    # Read-only evidence. The first call is a direct helper, not -windowScene.
+    pins={
+        'destructor':(66,'d0da65e21a18a4ad861d69876b0bd1541fb73b9404b4f3a97e929f3dd228a89f'),
+        'scene_read':(14,'9924c34e6cf65498863dff67f8aa57dce6f4281f9f2c2e5e501bad2faf04d103'),
+    }
+    s=read_source(lab,pins,'Controller construction')
+    child=export(s.cache,SB,'_OBJC_CLASS_$_SBHomeScreenViewController')
+    scene=export(s.cache,SB,'_OBJC_CLASS_$_SBWindowScene')
+    d=s.code('destructor',s.method(child,'dealloc'))
+    w=s.code('scene_read',s.target(d+8*4))
+    ro=s.ro(child)
+    # First weak-layout run skips six pointer slots and describes one weak word.
+    layout=s.cache.read(s.ptr(ro+56),3)
+    offset=s.u(s.pair(w+4*4,4))
+    need(layout==bytes.fromhex('615400') and s.u(ro+4)==1008 and s.u(ro+8)==1208 and
+         s.u(ro+4)+(6+1+5)*8==offset==1104,'Scene weak layout')
+    for call,symbol in [(w+7*4,'_objc_loadWeakRetained'),(w+13*4,'_objc_autoreleaseReturnValue'),
+                        (d+9*4,'_objc_claimAutoreleasedReturnValue')]:
+        need(resolve(s.cache,call,s.u(call))==export(s.cache,'/usr/lib/libobjc.A.dylib',symbol),
+             'Window scene ownership '+symbol)
+    s.selector(d+11*4,'assistantController')
+    need(s.method(scene,'assistantController')==0x224af9254,'Scene next method')
+    return dict(ranges=s.ranges,offset=offset,weakLayout=layout.hex())

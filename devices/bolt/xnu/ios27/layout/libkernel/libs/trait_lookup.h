@@ -28,6 +28,9 @@ const void *lab_trait_image(uintptr_t address) {
     trait.images++;
     return header;
 }
+#ifdef LAB_CONSTRUCT
+#include "construct.h"
+#endif
 static int trait_subclass(ClassRecord *base) {
     ClassRecord *child=lab_proxy_class("SBHomeScreenViewController");
     REQUIRE(base && child && class_getSuperclass(child)==base);
@@ -57,7 +60,11 @@ static int trait_subclass(ClassRecord *base) {
     REQUIRE(!trait.queries && !trait.images);
 #ifdef LAB_AUTO_INIT
     unsigned live=lab_live_instances(),parent=lab_init_order(class_getSuperclass(base));
+#ifdef LAB_CONSTRUCT
+    REQUIRE(parent && controller_attempt(child));
+#else
     REQUIRE(parent && !objc_alloc(child));
+#endif
     unsigned first=lab_init_order(base),second=lab_init_order(child);
     REQUIRE(first>parent && second>first && lab_class_has_dealloc(child));
     REQUIRE(!objc_alloc(child) && !objc_alloc(base) && lab_live_instances()==live);
@@ -93,6 +100,9 @@ static int trait_subclass(ClassRecord *base) {
     say("ROOTINIT objc_alloc initialized UIViewController then SBHomeScreenViewController once\n");
 #ifdef LAB_CONTROLLER_LIFETIME
     say("ROOTINIT inherited initiation bound, SpringBoard dealloc override metadata only\n");
+#ifdef LAB_CONSTRUCT
+    REQUIRE(scene_dependency(child));
+#endif
 #endif
 #endif
     return 1;

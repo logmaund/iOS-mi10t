@@ -182,7 +182,11 @@ static int root_init_boundary(void) {
 #ifdef LAB_AUTO_INIT
     REQUIRE(!lab_init_order(lab_start_view_class) && !lab_init_order(lab_proxy_class("SBHomeScreenView")));
 #ifdef LAB_CONTROLLER_LIFETIME
+#ifdef LAB_CONSTRUCT
+    say("ROOTINIT dealloc preflight refused before storage, init calls 0, releases 0, no owned view\n");
+#else
     say("ROOTINIT allocation refused before SBHomeScreenViewController dealloc, UIKit init unbound, no owned view\n");
+#endif
 #else
     say("ROOTINIT allocation refused, unbound UIViewController -init and _objc_initiateDealloc, no owned view\n");
 #endif

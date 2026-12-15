@@ -120,6 +120,17 @@ bool lab_initialized(Counter *obj) {
     os_unfair_lock_unlock(&object_lock);
     return ready;
 }
+#ifdef LAB_CONSTRUCT
+// Count only exits taken at the missing terminal method guard, before
+// allocating storage. No method is invoked by this lookup.
+static unsigned refused_dealloc;
+unsigned lab_controller_preflight(void) {
+    os_unfair_lock_lock(&object_lock);
+    unsigned count=refused_dealloc;
+    os_unfair_lock_unlock(&object_lock);
+    return count;
+}
+#endif
 Counter *lab_instance_alloc(ClassRecord *cls,size_t extra) {
     size_t bytes;
     if(__builtin_add_overflow(class_getInstanceSize(cls),extra,&bytes) ||
@@ -131,7 +142,14 @@ Counter *lab_instance_alloc(ClassRecord *cls,size_t extra) {
         if(!lab_proxy_bound(cls,"_objc_initiateDealloc")) return NULL;
 #ifdef LAB_CONTROLLER_LIFETIME
         // The initiation adapter ends in a dynamic send, never a direct free.
-        if(!lab_proxy_bound(cls,"dealloc")) return NULL;
+        if(!lab_proxy_bound(cls,"dealloc")) {
+#ifdef LAB_CONSTRUCT
+            os_unfair_lock_lock(&object_lock);
+            refused_dealloc++;
+            os_unfair_lock_unlock(&object_lock);
+#endif
+            return NULL;
+        }
 #endif
     }
 #endif

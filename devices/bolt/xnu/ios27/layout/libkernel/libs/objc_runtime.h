@@ -59,6 +59,10 @@ void objc_destroyWeak(Counter **);
 void *objc_autoreleasePoolPush(void);
 void objc_autoreleasePoolPop(void *);
 Counter *objc_autorelease(Counter *);
+#ifdef LAB_CONSTRUCT
+Counter *objc_autoreleaseReturnValue(Counter *);
+unsigned lab_controller_preflight(void);
+#endif
 
 #ifdef LAB_LOOKUP
 #include "cache_dispatch.h"

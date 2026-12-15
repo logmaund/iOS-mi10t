@@ -2,6 +2,34 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Controller construction
+
+`--sb-construct` extends `2923c88`. The [construction probe](libkernel/libs/construct.h) enters the normal guest `objc_alloc` with the `SBHomeScreenViewController` class proxy. The [allocator](libkernel/libs/instances.c) counts exits at the missing final method check. The attempt must increment exactly that counter, return nil and leave the live instance count unchanged. If it returns storage, the probe sends `init`, releases a non-nil result and fails this saved expectation. An initializer returning nil owns failure cleanup.
+
+The eight boots ran the inherited UIKit class initializer for the base and subclass. Every attempt stopped at the explicit final-method preflight before storage allocation. No instance initializer returned and no controller release or failure unwind occurred. No SpringBoard frame was drawn. The guest compositor's 40 captures matched the preceding build.
+
+The [read-only trace](lifetime_model.py) checks the whole 66-instruction final method and the 14-instruction direct helper at its first call. The helper reads `_windowScene` at byte 1104, a weak reference in the second weak-layout run. It calls `objc_loadWeakRetained` and tail-calls `objc_autoreleaseReturnValue`. The caller claims the returned object. The guest already had the weak load and claim. This pass supplies the missing autorelease fallback for an already-owned value.
+
+A separate registered weak slot and a guest `SBWindowScene` proxy exercise that exact ownership sequence without inventing a controller. The test rejects a neighboring field and aliased output, checks counts 1, 2 and 3, then checks one claim remains after dropping the original reference and draining the pool. Releasing it must clear the slot. The checked message to a live scene finds only metadata for `assistantController`, the next send on the non-nil path. No code in the actual destructor executed. Neither this ownership test nor a nil scene can establish that the complete teardown is callable.
+
+From this folder use the [paired inputs](../../../../paired-qemu.md) and a fresh stage after storage preflight, with the project lock held.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+stage="$(mktemp -d "$lab/storage-lab/pac-kernel/apple-sb-construct.stage.XXXXXX")"
+"$lab/.venv/bin/python" -Bu - "$lab" "$stage" --sb-construct <<'PYTHON'
+import os, sys
+from pathlib import Path
+from test_layout import options, run
+from controls import verify
+os.umask(0o077)
+lab, _, *features = options([sys.argv[0], sys.argv[1], sys.argv[3]])
+stage = Path(sys.argv[2])
+run(lab, stage, *features)
+verify(lab, stage, *features)
+PYTHON
+```
+
 ## Controller lifetime
 
 `--sb-lifetime` continues from `5f31e4d`. The [host trace](lifetime_model.py) checks six immutable 24A446 instruction ranges and their selector, field, superclass and dispatch references. It runs as part of the paired reference inventory. The following results describe different stages of constructing a controller.

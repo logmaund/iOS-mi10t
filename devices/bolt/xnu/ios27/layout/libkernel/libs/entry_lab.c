@@ -5,6 +5,20 @@
 #include "byte_strings.h"
 #define REQUIRE(e) do { if(!(e)) { say("LIBKERNEL SB failure "); say_number(__LINE__); say("\n"); return 0; } } while(0)
 static unsigned returned,claimed;
+#ifdef LAB_CONSTRUCT
+static unsigned scene_claims;
+Counter *objc_autoreleaseReturnValue(Counter *obj) {
+    // The sender already owns a reference. The fallback consumes it at drain.
+    return objc_autorelease(obj);
+}
+#endif
+static unsigned startup_claims(void) {
+#ifdef LAB_CONSTRUCT
+    return claimed-scene_claims;
+#else
+    return claimed;
+#endif
+}
 Counter *objc_retainAutoreleaseReturnValue(Counter *obj) {
     returned++;
     return objc_autorelease(objc_retain(obj));
@@ -82,6 +96,9 @@ unsigned lab_entry_expected(void) {
 #ifdef LAB_AUTO_INIT
 #ifdef LAB_CONTROLLER_LIFETIME
     if(lab_display_owner) total+=2; // Local finalizers on main and worker.
+#ifdef LAB_CONSTRUCT
+    if(lab_display_owner) total++; // Weak return dependency's scene proxy.
+#endif
 #endif
     if(lab_display_owner) total+=3; // Two local child allocations and one base.
 #endif
@@ -282,7 +299,10 @@ int lab_entry_test(void) {
         REQUIRE(kit.runs==i+1 && !bad);
 #endif
         REQUIRE(initialized==1 && lab_once_token==UINTPTR_MAX && observed && observed==lab_log_value);
-        REQUIRE(stops==i+1 && events==1 && claimed==expected_handoffs(stops) && returned==expected_returns(stops));
+#ifdef LAB_CONSTRUCT
+        REQUIRE(scene_claims==(lab_display_owner && i+1==passes));
+#endif
+        REQUIRE(stops==i+1 && events==1 && startup_claims()==expected_handoffs(stops) && returned==expected_returns(stops));
         objc_autoreleasePoolPop(outer);
         REQUIRE(lab_retain_count(observed)==1);
     }
@@ -342,7 +362,7 @@ void lab_entry_report(void) {
     say_number(stops);
     say(" runs, logging enabled "); say_number(events); say(" disabled "); say_number(checks-events); say("\n");
     lab_defaults_report();
-    say("LIBKERNEL SB defaults "); say_number(claimed); say(" claims, ");
+    say("LIBKERNEL SB defaults "); say_number(startup_claims()); say(" claims, ");
     say_number(stops); say(" pools drained, both providers released\n");
 #ifdef LAB_PRIORITY
     extern void lab_priority_report(void);
