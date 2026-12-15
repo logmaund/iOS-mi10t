@@ -92,11 +92,13 @@ static uintptr_t miscellaneous(void *obj,const char *cmd,uintptr_t arg) {
     if(!result || result!=weak_misc || result!=lazy() || result->isa!=lab_misc_class) errors++;
     return (uintptr_t)result;
 }
-// Two more sends follow the entry checkpoint during the launch callback.
-#ifdef LAB_PREFERENCES
-enum { late_sends=2 };
+// Additional sends follow the entry checkpoint during the launch callback.
+#ifdef LAB_ALERTS
+enum { late_sends=3, late_misc=1 };
+#elif defined(LAB_PREFERENCES)
+enum { late_sends=2, late_misc=0 };
 #else
-enum { late_sends=0 };
+enum { late_sends=0, late_misc=0 };
 #endif
 static unsigned local_count(unsigned n) {
 #ifdef LAB_RESTORE
@@ -106,7 +108,7 @@ static unsigned local_count(unsigned n) {
 #endif
 }
 static uintptr_t dynamic_limit(void *obj,const char *cmd,uintptr_t arg) {
-    if(!obj || obj!=weak_misc || strcmp(cmd,limit_selector) || reads+1!=miscs || locals!=local_count(reads)+1) {
+    if(!obj || obj!=weak_misc || strcmp(cmd,limit_selector) || reads*(1+late_misc)+1!=miscs || locals!=local_count(reads)+1) {
         errors++;
         return 0;
     }
@@ -153,7 +155,7 @@ int lab_defaults_begin(unsigned pass) {
 }
 int lab_defaults_result(unsigned pass,unsigned value) {
     CHECK(!errors && pass<4 && value==(pass!=1));
-    CHECK(requests==previous_requests+value && reads==pass+1 && locals+late_sends==local_count(reads) && miscs==reads);
+    CHECK(requests==previous_requests+value && reads==pass+1 && locals+late_sends==local_count(reads) && miscs+late_misc==reads*(1+late_misc));
     CHECK(lab_local_once==UINTPTR_MAX && lab_misc_once==UINTPTR_MAX);
     unsigned refs=1+local_sends;
 #ifdef LAB_RESTORE
@@ -171,7 +173,7 @@ int lab_defaults_drained(void) {
     return 1;
 }
 int lab_defaults_finish(void) {
-    CHECK(reads==4 && locals==local_count(reads) && requests==3 && override==-1);
+    CHECK(reads==4 && miscs==reads*(1+late_misc) && locals==local_count(reads) && requests==3 && override==-1);
     Counter *old=lazy(),*empty=NULL;
     memcpy((uint8_t *)lab_local_object+lab_misc_offset,&empty,sizeof(empty));
     objc_release(old);

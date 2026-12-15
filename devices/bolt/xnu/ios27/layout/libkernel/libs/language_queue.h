@@ -81,6 +81,14 @@ void lab_hb_drain(void) {
 }
 #endif
 
+#ifdef LAB_ALERTS
+extern void lab_ma_run(unsigned sequence);
+void lab_ma_schedule(unsigned sequence) {
+    CHECK(pthread_self()==initial && !main_running && !lab_lang_pending());
+    dispatch_async(&main_lane,^{ lab_ma_run(sequence); });
+}
+#endif
+
 #ifdef LAB_APPEARANCE
 extern void lab_ap_deliver(unsigned);
 void lab_ap_schedule_main(unsigned step) {

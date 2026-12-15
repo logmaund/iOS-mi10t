@@ -2,6 +2,57 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Modal alerts and startup deferral
+
+The `--sb-alerts` workload extends `applicationDidFinishLaunching:` from word 924 through 1178 in 24A446. The [model](alerts_model.py) checks 30 original ranges, the selectors, notification names and offsets. The [guest adapters](libkernel/libs/alerts_lab.h) supply collection storage, the notification center, the monitor and synthetic events.
+
+### Presenter and controller
+
+The original application and scene manager getters retrieve the existing scene deactivation manager. The modal coordinator holds that object, installs SpringBoard as its delegate and links the system presenter. The guest checks the foreground flag and exercises the presenter's visibility queries with an empty, occupied and cleared weak table. The application may show a modal alert only while the system presenter is idle in these cases. No alert window is drawn.
+
+| Application offset in bytes | Object | Check |
+| --- | --- | --- |
+| 784 | SBModalAlertPresentationCoordinator | Deactivation manager, delegate, two sets and diagnostic registration |
+| 776 | SBModalAlertPresenter | System role, nil scene, weak table and visibility |
+| 2136 | SBAlertItemsController | Existing session, restart manager, application controller and same system presenter |
+
+The alert controller registers for setup completion, call state and three hardware button notifications. The guest checks the five name and selector pairs without delivering any device events. An additional call to each of `localDefaults` and `miscellaneousDefaults` uses the existing providers. Synthetic `suppressAlertsForKeynote` values alternate by pass. The original initializer stores the flag at byte 108. Each client checks 23 local sends, eight miscellaneous sends and 62 claims across four passes.
+
+### Queue and transition checks
+
+Startup adds the `StartupTransition` reason. A separate guest exercise repeats that hold, adds a second reason and releases them in order. Only removing the last reason may request animated queue processing. Removing it again must leave the request count unchanged. The original object queue methods exercise ordered insertion, duplicate handling, membership, removal and draining against separate guest collections.
+
+The guest copies the monitor's transition block, invokes it after initialization and routes the nested block through the main dispatch queue. One delivery uses a live receiver. In a second delivery the test clears the copied weak slot before dispatch. The latter must produce no processing request. The guest checks the registration and delivery boundaries. Actual rendering, live notifications and the downstream queue processor are outside this workload.
+
+The next load at word 1179 is `SBUserNotificationCenter`. Its `initWithApplicationController:` method has not run in this workload.
+
+### Paired alerts results
+
+Two independent builds ran the following pairs with a shared kernel and RAM disk within each pair. Every boot completed three guest clients and each client made four launch passes.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+The 16 boots completed 192 launch passes. Each build rejected 80 altered inputs for this workload and 5,004 altered transcripts. Both builds matched on the guest result lines, catalogs and boot summaries. All panel captures matched the prior policy workload for each profile.
+
+
+### Running the alerts workload
+
+From the fork root with the [private inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-alerts
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-alerts
+```
+
+The paired runner includes this workload in `--startup`. Inspect `storage-lab/pac-kernel/apple-sb-alerts` for the logs, panel captures, `summary.log` and the `launch_callback` entry in `next-messages.json`.
+
 ## Authentication policy and observer setup
 
 The `--sb-policy` workload continues `applicationDidFinishLaunching:` from word 680 through 923 of the 24A446 build. The [source checks](policy_model.py) pin 24 more ranges and validate the selector calls, classes, ivar offsets and notification names. The [guest bindings](libkernel/libs/policy_lab.h) supply temporary objects and record calls within a single process.
@@ -22,7 +73,7 @@ The test checks the assertion manager's two tracker references and captures the 
 
 All lock state inputs are synthetic. The harness verifies the two optional policy selectors against the cache without invoking them. It never receives a passcode or accesses a journal, secure hardware, Apple account or update service. Only the initialization path is covered. The original logging payloads, unsupported hardware and nil-dependency error paths trap. The test panels remain unchanged.
 
-The next unexecuted load at word 924 is `SBModalAlertPresentationCoordinator`, followed by a lookup of the scene deactivation manager and `initWithSceneDeactivationManager:`.
+In the policy workload the next unexecuted load at word 924 is `SBModalAlertPresentationCoordinator`, followed by a lookup of the scene deactivation manager and `initWithSceneDeactivationManager:`.
 
 ### Paired policy results
 

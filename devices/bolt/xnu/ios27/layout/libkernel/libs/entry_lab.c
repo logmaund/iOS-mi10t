@@ -31,7 +31,10 @@ static Counter *observed;
 #ifdef LAB_USERS
 #ifdef LAB_LANGUAGE
 #ifdef LAB_VERSION
-#ifdef LAB_PREFERENCES
+#ifdef LAB_ALERTS
+// The alert controller claims both local and miscellaneous defaults.
+enum { passes=4, handoffs=14, expected_objects=21 };
+#elif defined(LAB_PREFERENCES)
 // Five claimed returns in the thermal initializer, plus two warm-up sends.
 enum { passes=4, handoffs=12, expected_objects=21 };
 #else

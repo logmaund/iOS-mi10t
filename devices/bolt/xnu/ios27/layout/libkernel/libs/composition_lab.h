@@ -128,6 +128,9 @@ void *lab_ca_monitor(void *obj,void *cmd,void *handle) {
 #include "preferences_lab.h"
 #ifdef LAB_POLICY
 #include "policy_lab.h"
+#ifdef LAB_ALERTS
+#include "alerts_lab.h"
+#endif
 #endif
 #endif
 #endif
@@ -152,6 +155,9 @@ static int ca_launch(void) {
     pf_prepare();
 #ifdef LAB_POLICY
     gp_prepare();
+#ifdef LAB_ALERTS
+    ma_prepare();
+#endif
 #endif
 #endif
 #endif

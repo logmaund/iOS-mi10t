@@ -107,6 +107,7 @@ LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 # Some routines reuse one ADRP across multiple loads or stores.
 # Each tuple identifies a word relative to that ADRP, its instruction and opcode.
 SHARED_REFS={
+    'ma_sets':[(i,'ldr x0',0xf9400000) for i in (1,6,11)],
     'pf_defaults':[(i,'ldr x0',0xf9400000) for i in (1,5)],
     'pf_thermal':[(i,'ldr x0',0xf9400000) for i in (1,16)],
     'ap_colors':[(i,'ldr x0',0xf9400000) for i in (1,86)],
@@ -360,7 +361,7 @@ ldr x3, [sp, #96]
             sym=f'_lab_ap_arg{reg}'
             extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nret\n'
     if parts and '_lab_pf_thermal' in parts:
-        for reg in (21,22):
+        for reg in ((21,22,24,25) if '_lab_ma_items' in parts else (21,22)):
             sym=f'_lab_pf_drop{reg}'
             extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb _objc_release\n'
     # The stop label is also the end of the verified main instruction range.
@@ -720,5 +721,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'policy' in report:
         from policy_model import continuation
+        continuation(cache,entry,result)
+    if 'alerts' in report:
+        from alerts_model import continuation
         continuation(cache,entry,result)
     return result
