@@ -2,6 +2,56 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Restart workspace, deferred snapshots and scene manager
+
+The `--sb-restart` workload adds 28 verified ranges from iOS 27.0.1 build 24A446. The [relocation model](restart_model.py) binds the normal return of `SBApplicationController` and continues `applicationDidFinishLaunching:` through word 304. The [guest adapters](libkernel/libs/restart_lab.h) provide local objects and state for the original methods.
+
+### Deferred migration
+
+The two flag reads resolve to the same bytes as the earlier restore setters. Each launch exercises the original application enumeration and selection loops when its flags are set. The three local records represent a system application, an ordinary application and an internal application. Each starts with two scene entries, a launch directory and a container in memory.
+
+| Launch | System flag | Legacy flag | Expected result |
+| --- | --- | --- | --- |
+| 1 and 2 | Off | Off | All records unchanged |
+| 3 | On | On | Two scene predicates followed by three launch directory and container removals |
+| 4 | On | Off | Only the system and internal scene entries removed |
+
+The system flush invokes the content type 1 predicate builder. The legacy path tests an empty content type 2 group for system and internal applications. The nonempty group path remains unimplemented and traps. These manifests model deletion in guest memory. They never remove files on either phone or the host.
+
+The controller registers a first-unlock callback with a local provider, stores the app protection and monitoring objects and adds the restriction observer. A second registration must leave a single observer and a single initial update. Three weak references are released before returning the controller. First-unlock delivery and the protection service internals remain outside the test.
+
+### Restart and scene queries
+
+`SBRestartManagerWorkspaceDataSource` runs its two read-only queries against guest lock and switcher objects. The four passes cover both lock states with and without a primary application. The test checks the primary bundle identifier and nil propagation. The manager retains its source, system service and startup controller. The original reason methods add and remove a local pending reason. The pending query must ignore that reason when asked to exclude external reasons. The startup transition is idle. No restart, termination or shutdown is requested.
+
+`SBSceneManager` sets its FrontBoard delegate and enumerates a guest scene. The scene-added callback uses the original handle lookup with two strong map hits, one fallback to the weak map and one miss. The miss takes the legacy registration branch. The face contact expectation manager initializes with the same scene manager. The next unexecuted launch operation is `SBBiomeAppearanceChangeObserver` at word 305. There is no live sensor, diagnostic service or rendered home screen in this test.
+
+### Paired restart results
+
+Two independent builds ran the following pairs with a shared kernel and RAM disk within each pair. Every boot completed three guest clients and each client made four launch passes.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+The 16 boots completed 192 launch passes. Each build rejected 64 altered inputs for this workload and 4,548 altered transcripts. Both builds matched on the guest result lines, catalogs and boot summaries. All panel captures matched the prior button workload for each profile.
+
+### Running the restart workload
+
+From the fork root with the [private inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-restart
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-restart
+```
+
+The paired runner includes this workload in `--startup`. Inspect `storage-lab/pac-kernel/apple-sb-restart` for individual logs, panel captures, `summary.log` and the `launch_callback` record in `next-messages.json`.
+
 ## Hardware buttons, icon visibility and common startup
 
 The `--sb-buttons` workload extends the previous launch path with 29 ranges from the private 24A446 cache. The [model](buttons_model.py) checks their addresses, content, selectors and ivar offsets. The [guest code](libkernel/libs/buttons_lab.h) provides a local system service server, registration collections, test clients, visibility rules, app records and process information.

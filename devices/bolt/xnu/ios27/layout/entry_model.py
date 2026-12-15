@@ -107,6 +107,10 @@ LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 # Some routines reuse one ADRP across multiple loads or stores.
 # Each tuple identifies a word relative to that ADRP, its instruction and opcode.
 SHARED_REFS={
+    'rs_flag':[(1,'ldrb w8',0x39400008)],
+    'rs_signed24':[(1,'ldrsw x24',0xb9800018)],
+    'rs_maps':[(i,'ldr x0',0xf9400000) for i in (1,7)],
+    'rs_caches':[(i,'ldr x0',0xf9400000) for i in (1,6,11,16,21,26)],
     'hb_auth':[(i,'ldr x0',0xf9400000) for i in (1,10,19)],
     'hb_layout':[(i,'ldr x0',0xf9400000) for i in (1,7)],
     'hb_sets':[(i,'ldr x0',0xf9400000) for i in (1,8,11,143)],
@@ -341,6 +345,10 @@ ldr x3, [sp, #96]
     if parts and '_lab_hb_deliver' in parts:
         # The notification block clears the ivar and releases the prior set in x9.
         extra+='.globl _lab_hb_old9\n_lab_hb_old9:\nmov x0, x9\nb _lab_hb_clear\n'
+    if parts and '_lab_rs_bind' in parts:
+        for reg in (25,27):
+            sym=f'_lab_rs_arg{reg}'
+            extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nret\n'
     # The stop label is also the end of the verified main instruction range.
     return f""".text
 .p2align 2
@@ -685,5 +693,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'buttons' in report:
         from buttons_model import continuation
+        continuation(cache,entry,result)
+    if 'restart' in report:
+        from restart_model import continuation
         continuation(cache,entry,result)
     return result

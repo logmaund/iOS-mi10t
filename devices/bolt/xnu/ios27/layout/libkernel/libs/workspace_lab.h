@@ -285,6 +285,9 @@ static int ws_connect(void) {
     REQUIRE(dp_finish());
 #ifdef LAB_BUTTONS
     REQUIRE(hb_finish());
+#ifdef LAB_RESTART
+    REQUIRE(rs_finish());
+#endif
 #endif
 #endif
     return 1;
@@ -325,6 +328,9 @@ static void ws_report(void) {
     dp_report();
 #ifdef LAB_BUTTONS
     hb_report();
+#ifdef LAB_RESTART
+    rs_report();
+#endif
 #endif
 #endif
 #endif

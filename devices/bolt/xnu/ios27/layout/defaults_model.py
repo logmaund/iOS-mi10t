@@ -225,4 +225,7 @@ def plan(lab,report,arch):
     if 'buttons' in report:
         from buttons_model import extend
         extend(lab,report,arch,parts)
+    if 'restart' in report:
+        from restart_model import extend
+        extend(lab,report,arch,parts)
     return parts

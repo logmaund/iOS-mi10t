@@ -74,6 +74,13 @@ static int defaults_setup(void) {
         MUST(bytes && mix(FNV_SEED,bytes,row[1])==row[2]);
     }
 #endif
+#ifdef LAB_RESTART
+    for(W i=0;i<sizeof(restart_ranges)/sizeof(restart_ranges[0]);i++) {
+        const Q *row=restart_ranges[i];
+        const U *bytes=view_at(row[0],row[1]);
+        MUST(bytes && mix(FNV_SEED,bytes,row[1])==row[2]);
+    }
+#endif
 #ifdef LAB_SPLASH
     for(W i=0;i<sizeof(splash_ranges)/sizeof(splash_ranges[0]);i++) {
         const Q *row=splash_ranges[i];
