@@ -34,3 +34,28 @@ replay="$(mktemp -d "$p/apple-sb-witness-audit.stage.XXXXXX")"
 ```
 
 The first two commands are the import test and its saved-output verification. The final command independently checks both saved guest configurations and creates fresh logs and panel captures. Only promote after validating both suites and recording the manifest.
+
+## WitnessContract runpath
+
+The first library load in the [Swift client](../layout/WitnessClient.swift) from the Mac control is `@rpath/libWitnessContract.dylib`. Its one `LC_RPATH` is `@executable_path`. A missing name in the original loader's absolute-name list previously stopped resolution. [The paired check](runpath.py) verifies both signed Mac binaries against the saved runtime audit, reruns the Mac control and compares the dependency name, runpath and install name with the local iOS-targeted fixtures.
+
+The opt-in `BOLT_WITNESS_RPATH` build of the [project interpreter](../../usb-log/multi/linker.c) accepts that single sibling edge in the paired RAM root. It checks the kernel's executable path in the launch stack for a direct child of `/bin`, with one argument and an empty environment. It accepts one matching runpath regardless of load-command order. Only the explicit sibling filename is used. An absent runpath, another directory or mixed dependency list fails. The existing fixed-name path, two-dependency bound, library identity, symbol binding and memory protections remain in place. There is no general search or fallback.
+
+The signed ARM64 [C client](client.c) calls `contract_transform` twice and returns 42 for the [tripler](provider.c) in its own directory. The same signed executable returns loader status 111 with the file absent. Separately linked clients without a runpath and with an unsupported Frameworks subdirectory both return loader status 109, even with the library present. The entire previous three-program matrix runs alongside these programs. Mac signature checks verify local ad hoc signatures. These tests make no claim of device trust.
+
+The macOS control's real Swift conformance works on macOS. The guest uses a C library with the same install name and classic ARM64 binds. The Mac binaries are never copied into the guest. A genuine iOS Swift test still needs matching iOS-targeted Swift artifacts, their actual fixup format, libSystem and Swift Core through a supported loader. This build provides none of those system libraries. The 40 separate layout captures are guest compositor output.
+
+Reproduce from this folder after the storage preflight with the project lock held. Keep the validated `79d74a9` fixtures in `paired-import` and the Mac control in `apple-sb-runtime-audit`.
+
+```sh
+set -eu
+umask 077
+lab="$HOME/.local/share/bolt-xnu"
+p="$lab/storage-lab/pac-kernel"
+py="$lab/.venv/bin/python"
+stage="$(mktemp -d "$p/paired-import-rpath.stage.XXXXXX")"
+replay="$(mktemp -d "$p/apple-sb-witness-audit.stage.XXXXXX")"
+"$py" -Bu runpath.py "$lab" "$stage"
+"$py" -B runpath.py --verify "$lab" "$stage"
+"$py" -Bu ../layout/swift_witness_audit.py "$lab" "$replay"
+```

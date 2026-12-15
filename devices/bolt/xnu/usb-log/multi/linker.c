@@ -19,6 +19,8 @@ typedef struct {
 } Info;
 #ifdef BOLT_CLASS_LIBRARY
 enum { APP, BOLT, STAGE, CLASSES, COUNT };
+#elif defined(BOLT_WITNESS_RPATH)
+enum { APP, BOLT, STAGE, WITNESS, COUNT };
 #else
 enum { APP, BOLT, STAGE, COUNT };
 #endif
@@ -29,13 +31,41 @@ typedef struct {
 #ifdef BOLT_CLASS_LIBRARY
     unsigned chains;
 #endif
+#ifdef BOLT_WITNESS_RPATH
+    // The sibling is an alternative. Keep the original two-edge limit.
+    unsigned dep[2],ndep,entry,state;
+#else
     unsigned dep[COUNT-1],ndep,entry,state;
+#endif
 } Image;
 static Image images[COUNT];
 
 __asm__(".globl _start\n_start:\n\tmov x1, sp\n\tand sp, x1, #-16\n\tldr x0, [x1]\n\tb _link_test\n");
 
+#ifdef BOLT_WITNESS_RPATH
+// Only the paired RAM-root build uses this sibling library. The first
+// argument to _start is the program header, x1 is the original XNU stack.
+#define WITNESS_FILE "libWitnessContract.dylib"
+static const char *witness_sibling;
+static const char *sibling_path(const uint64_t *stack) {
+    // These fixtures have one argument and an empty environment. Use
+    // XNU's executable_path entry, never argv[0] or a search environment.
+    if(stack[1]!=1 || !stack[2] || stack[3] || stack[4] || !stack[5]) return 0;
+    const char *key="executable_path=/bin/";
+    const char *source=(const char *)stack[5];
+    while(*key) if(*source++!=*key++) return 0;
+    if(!*source) return 0;
+    for(unsigned n=0;source[n];n++)
+        if(n>=63 || !((source[n]>='a' && source[n]<='z') || source[n]=='_')) return 0;
+    // /bin is the only admitted executable directory in this RAM root.
+    return "/bin/" WITNESS_FILE;
+}
+#endif
+
 static const char *path(unsigned id) {
+#ifdef BOLT_WITNESS_RPATH
+    if(id==WITNESS) return "@rpath/" WITNESS_FILE;
+#endif
 #ifdef BOLT_CLASS_LIBRARY
     if(id==CLASSES) return "/usr/lib/libClasses.dylib";
 #endif
@@ -55,6 +85,10 @@ static int parse(unsigned id,byte *base,size_t length) {
     const Header *h=(const Header *)base;
     Image *im=&images[id];
     unsigned data=id!=BOLT, seg=0, identity=0;
+#ifdef BOLT_WITNESS_RPATH
+    unsigned runpaths=0, witness_imports=0;
+    if(id==WITNESS) data=0; // Same read-only leaf layout as libBolt.
+#endif
     unsigned link=(2+data)*PAGE;
     if(!base || length<=link || length>link+PAGE || h->magic!=0xfeedfacf ||
        h->cpu!=0x0100000c || h->type!=(id==APP?2u:6u) ||
@@ -92,6 +126,12 @@ static int parse(unsigned id,byte *base,size_t length) {
         } else if(c->kind==0x80000028) {
             if(id!=APP || c->size!=24 || im->entry || ((const uint64_t *)p)[1]!=PAGE) return 0;
             im->entry=PAGE;
+#ifdef BOLT_WITNESS_RPATH
+        } else if(c->kind==0x8000001c) { // LC_RPATH may follow LC_LOAD_DYLIB.
+            if(id!=APP || c->size<=12 || ((const uint32_t *)p)[2]!=12 || runpaths ||
+               !match(p+12,p+c->size,"@executable_path")) return 0;
+            runpaths++;
+#endif
         } else if(c->kind==12 || c->kind==13) {
             if(c->size<=24 || ((const uint32_t *)p)[2]!=24) return 0;
             unsigned n=BOLT;
@@ -100,7 +140,13 @@ static int parse(unsigned id,byte *base,size_t length) {
             if(c->kind==13) {
                 if(n!=id || identity++) return 0;
             } else {
-                if(im->ndep>=COUNT-1) return 0;
+#ifdef BOLT_WITNESS_RPATH
+                if(n==WITNESS) {
+                    if(id!=APP || witness_imports || !witness_sibling) return 0;
+                    witness_imports++;
+                }
+#endif
+                if(im->ndep>=sizeof(im->dep)/sizeof(im->dep[0])) return 0;
                 im->dep[im->ndep++]=n;
             }
         } else if(c->kind==0x80000034) {
@@ -118,6 +164,9 @@ static int parse(unsigned id,byte *base,size_t length) {
     if(im->chains) return p==end && seg==4 && !identity && im->entry && !im->info &&
         im->ndep==1 && im->dep[0]==CLASSES && im->chains<=length-link;
     for(unsigned i=0;i<im->ndep;i++) if(im->dep[i]==CLASSES) return 0;
+#endif
+#ifdef BOLT_WITNESS_RPATH
+    if(witness_imports!=runpaths || (witness_imports && im->ndep!=1)) return 0;
 #endif
     const Info *f=im->info;
     if(p!=end || seg!=2+data+(id==APP) || identity!=(id!=APP) ||
@@ -185,7 +234,14 @@ static int load(unsigned id) {
     if(id==CLASSES) return load_classes(im);
 #endif
     if(id!=APP) {
-        long fd=syscall6(SYS_open,(long)path(id),0,0,0,0,0);
+        const char *file=path(id);
+#ifdef BOLT_WITNESS_RPATH
+        if(id==WITNESS) {
+            if(!witness_sibling) return 111;
+            file=witness_sibling;
+        }
+#endif
+        long fd=syscall6(SYS_open,(long)file,0,0,0,0,0);
         if(fd<0) return 111;
         long size=syscall6(SYS_SEEK,fd,0,2,0,0,0);
         if(size<=2*PAGE || size>4*PAGE) return 112;
@@ -212,7 +268,12 @@ static int load(unsigned id) {
     im->state=2;
     return 0;
 }
+#ifdef BOLT_WITNESS_RPATH
+__attribute__((noreturn)) void link_test(byte *base,const uint64_t *stack) {
+    witness_sibling=sibling_path(stack);
+#else
 __attribute__((noreturn)) void link_test(byte *base) {
+#endif
     int result=0;
 #ifdef PAIRED_LAYOUT
     result=layout_begin();
