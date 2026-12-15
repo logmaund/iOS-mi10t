@@ -2,6 +2,23 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Swift witness lookup audit
+
+The [read-only audit](swift_witness_audit.py) checks the 24A446 UIKit `__swift5_proto` list and the type and protocol indexes against the pinned registration caller. Of 2,367 records, exactly one names this definition type directly. It matches the exact AnimationKit protocol descriptor and the caller's conformance descriptor at `0x1865dcc58`. A second independent direct protocol pair resolves. Swapping the type or protocol and omitting the record from the search produce no match. These are file-level queries. There is no attempted Swift dispatch or runtime failure injection.
+
+The on-disk conformance uses resilient requirements and has no ready table pattern. The lazy slot is empty. The original slow path requests `swift_getWitnessTable` at `0x18492e010`. The symbol resolves to `0x181cb76a4` in the *file* inventory. Neither guest root links a Swift provider. The original cache is a read-only data mapping in [resolver.c](../userspace/resolver.c). Its contents do not supply executable targets. The actual class prefix still stops at word 39. The call to resolve the table is downstream of real type accessor execution, which also remains unverified. No new UIKit entry, registration return or Apple frame is implied.
+
+The missing prerequisite is a supported, initialized Swift runtime with the actual linked and registered UIKit and AnimationKit metadata. This audit creates no witness, invokes no accessor, and changes no dispatch, protection or loader behavior. The paired replay reuses the validated `4501f22` profile EFI images and read-only cache disk. It checks the existing layout traces, lifetime tests and all five guest compositor captures per boot against that checkpoint.
+
+After storage preflight, from this folder use a fresh audit stage with the project lock held.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+stage="$(mktemp -d "$lab/storage-lab/pac-kernel/apple-sb-witness-audit.stage.XXXXXX")"
+"$lab/.venv/bin/python" -Bu swift_witness_audit.py "$lab" "$stage"
+"$lab/.venv/bin/python" -B colour_reference.py "$stage"
+```
+
 ## AnimationKit registration
 
 Run `--sb-animation-registry` for an instrumented check of the type association on the Home-view class initialization path. The last executed relocated `+[UIView initialize]` prefix still ends at the name load (word 39). The guest interprets the subsequent color store. The [read-only analysis](animation_model.py) links the original tail branch (word 51) to the UIKit helper at `0x18492df98`. No native continuation, helper return or Home instance initialization is claimed.
