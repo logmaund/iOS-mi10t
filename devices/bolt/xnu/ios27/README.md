@@ -10,6 +10,8 @@ See the [paired startup comparison](compat/README.md) for the guest runtime and 
 
 The [paired cache test](cache/README.md) reads the original system cryptex, checks every cached image header and locates the SpringBoard framework export in each guest. The [runtime layout test](layout/README.md) keeps those regions at their relative offsets throughout a project client launch. The [independent launch test](layout/README.md#independent-launches) compares two live clients and a restart against the same cache files. The [libkernel test](layout/libkernel/README.md) runs Apple’s open-source Mach initialization and verifies its ports on both profiles. The [callback workload](layout/libkernel/callbacks.md) tests Apple’s allocation and thread wrappers in the same interpreters. The [early heap and thread key test](layout/libkernel/libs/README.md) runs selected Apple libmalloc and libpthread sources across client startup and teardown. The [zone and synchronization test](layout/libkernel/libs/sync.md) checks two workers exchanging allocations through Apple’s mutex and condition-variable routines. The [dispatch suite](layout/libkernel/libs/dispatch.md) tests asynchronous callbacks, groups and barriers with two pthread workers.
 
+The [paired single-import test](single-import/README.md) checks local ARM64 dependency binding and rejection of absent and incompatible providers on both profiles.
+
 ## Measurements
 
 The inputs match the Apollo profile for iPhone13,1, D52gAP, build 24A446. All three partition payloads matched the SHA-256 hashes of the staged images. The host also checked the protective MBR, primary and backup GPT checksums, partition identities, sizes and alignment.
