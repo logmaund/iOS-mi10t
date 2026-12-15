@@ -37,6 +37,18 @@ const U *lab_colour_slice(unsigned drawing) {
     return bytes && mix(FNV_SEED,bytes,length)==expected?bytes:0;
 }
 #endif
+#ifdef LAB_ANIMATION_REGISTRY
+// Metadata and code are always borrowed from the original read-only mapping.
+const U *lab_animation_range(Q address) {
+    for(unsigned i=0;i<sizeof(animation_ranges)/sizeof(animation_ranges[0]);i++) {
+        if(animation_ranges[i][0]!=address) continue;
+        Q length=animation_ranges[i][1];
+        const U *bytes=view_at(address,length);
+        return bytes && mix(FNV_SEED,bytes,length)==animation_ranges[i][2]?bytes:0;
+    }
+    return 0;
+}
+#endif
 int apple_begin(void);
 int apple_fork_check(void);
 int apple_intact(void);

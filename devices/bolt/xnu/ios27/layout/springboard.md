@@ -2,6 +2,33 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## AnimationKit registration
+
+Run `--sb-animation-registry` for an instrumented check of the type association on the Home-view class initialization path. The last executed relocated `+[UIView initialize]` prefix still ends at the name load (word 39). The guest interprets the subsequent color store. The [read-only analysis](animation_model.py) links the original tail branch (word 51) to the UIKit helper at `0x18492df98`. No native continuation, helper return or Home instance initialization is claimed.
+
+The helper obtains the AnimationKit registry metatype (Swift self in x20) and the UIKit definition metatype (x19 then x0). It requests the witness table for the definition’s conformance to `AnimationKit.PlatformAnimationHostDefinition` (result needed in x1). The source checks follow both descriptor backlinks and match all three resilient requirement references. The on-disk witness cache is empty. The accessor needs `swift_getWitnessTable` at `0x18492e010` after obtaining the real type metadata through `objc_opt_self`. Neither native accessor nor Swift runtime was run. A conformance descriptor cannot serve as a witness table.
+
+The entire pinned setter at `0x19f1e3b68` checks the first slot, returns when occupied, otherwise stores the two arguments. It calls no compositor or service, performs no retain, and has no replacement path here. This finding covers registration only. The [guest model](libkernel/libs/animation_registry.h) records a typed association in test storage while the cache is mapped. It rejects the wrong receiver, definition, protocol or missing conformance before modeling the first write. A second request leaves the binding intact. The test checks the binding after leaving the caller and discards it before unmapping. Neither an actual host nor a witness pointer is manufactured. All saved pixels come from the guest compositor.
+
+From this folder use the [paired inputs](../../../../paired-qemu.md) and a fresh stage after storage preflight, with the project lock held.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+stage="$(mktemp -d "$lab/storage-lab/pac-kernel/apple-sb-animation-registry.stage.XXXXXX")"
+"$lab/.venv/bin/python" -Bu - "$lab" "$stage" --sb-animation-registry <<'PYTHON'
+import os, sys
+from pathlib import Path
+from controls import verify
+from test_layout import options, run
+os.umask(0o077)
+lab, _, *features = options([sys.argv[0], sys.argv[1], sys.argv[3]])
+stage = Path(sys.argv[2])
+run(lab, stage, *features)
+verify(lab, stage, *features)
+PYTHON
+"$lab/.venv/bin/python" -B colour_reference.py "$stage"
+```
+
 ## UIKit color storage
 
 `--sb-colour-store` continues from `d657e3b`. The next initialization call is independent of the color space. The [source checks](root_model.py) identify the tail target at word 51 of `+[UIView initialize]`. It starts a new metadata request with zero in the argument register and registers an AnimationKit platform animation host definition. No color parameter is passed. The verified reader occurs later in `-[UIView drawLayer:inContext:]`.

@@ -220,7 +220,7 @@ def subclass(part,frame,trap):
                   24:'_lab_trait_method',25:'_lab_trait_image',27:'_objc_release_x20'})
 
 
-def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_init=False,lifetime=False,construct=False,scene_assistant=False,delegate_context=False,extended_srgb=False,colour_store=False):
+def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_init=False,lifetime=False,construct=False,scene_assistant=False,delegate_context=False,extended_srgb=False,colour_store=False,animation_registry=False):
     expected=['ROOTINIT UIResponder allocated and weak cleared',
               'ROOTINIT UIViewController +initialize stopped before _class_setCustomDeallocInitiation',
               'ROOTINIT UIView +initialize stopped before _class_setCustomDeallocInitiation',
@@ -267,6 +267,10 @@ def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_ini
         expected[-3:-3]=[
             'ROOTINIT interpreted UIView store, missing name and duplicate store rejected',
             'ROOTINIT separate drawLayer reader, wrong slot rejected, fill and stroke share identity']
+    if animation_registry:
+        expected[-3:-3]=[
+            'ROOTINIT AnimationKit metadata, UIKit definition and 3 protocol requirements matched',
+            'ROOTINIT guest first definition stable, invalid bindings rejected, Swift table unresolved']
     rows=text.splitlines()
     need([r for r in rows if r.startswith('ROOTINIT ')]==expected and
          rows.index('WINDOW visibility resumed')<rows.index(expected[0]),'UIKit initialization boundary')

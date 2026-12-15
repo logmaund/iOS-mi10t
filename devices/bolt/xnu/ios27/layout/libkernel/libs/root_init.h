@@ -81,6 +81,9 @@ extern const void *lab_ca_start_controller(ClassRecord *);
 extern const void *lab_ca_start_view(ClassRecord *);
 #ifdef LAB_EXTENDED_SRGB
 #include "extended_srgb.h"
+#ifdef LAB_ANIMATION_REGISTRY
+#include "animation_registry.h"
+#endif
 #endif
 static unsigned init_queries;
 ClassRecord *lab_init_class(ClassRecord *receiver) {
@@ -117,6 +120,9 @@ static int root_init_stop(ClassRecord *base,ClassRecord *child,const char *owner
         REQUIRE(operand && operand==(base==lab_start_controller_class?lab_hash_receiver:lab_colour_name));
 #ifdef LAB_EXTENDED_SRGB
         REQUIRE(base==lab_start_view_class && colour_handoff(operand));
+#ifdef LAB_ANIMATION_REGISTRY
+        REQUIRE(animation_probe(&colour_store));
+#endif
 #endif
     }
     unsigned expected=before+1;
@@ -177,11 +183,18 @@ static int root_init_boundary(void) {
 #ifdef LAB_TEARDOWN
     REQUIRE(!lab_class_has_dealloc(responder));
 #ifdef LAB_EXTENDED_SRGB
+#ifdef LAB_ANIMATION_REGISTRY
+    REQUIRE(animation_finish());
+#endif
     REQUIRE(colour_finish());
     say("ROOTINIT UIView registered, extended sRGB name from UIKit prefix\n");
 #ifdef LAB_COLOUR_STORE
     say("ROOTINIT interpreted UIView store, missing name and duplicate store rejected\n");
     say("ROOTINIT separate drawLayer reader, wrong slot rejected, fill and stroke share identity\n");
+#endif
+#ifdef LAB_ANIMATION_REGISTRY
+    say("ROOTINIT AnimationKit metadata, UIKit definition and 3 protocol requirements matched\n");
+    say("ROOTINIT guest first definition stable, invalid bindings rejected, Swift table unresolved\n");
 #endif
     say("ROOTINIT guest extended sRGB 6 conversions, signed round trips, knees, failures rejected\n");
     say("ROOTINIT guest colour owner released once, UIView initialization incomplete\n");
