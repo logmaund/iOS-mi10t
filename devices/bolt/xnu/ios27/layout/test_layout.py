@@ -188,7 +188,7 @@ def payload(name):
     return 'app',files,code
 
 
-def stage(lab,work,name,report,reuse=False):
+def stage(lab,work,name,report,reuse=False,*,home=False):
     out=work/'build'
     out.mkdir(exist_ok=True,parents=True)
     (out/'launch.h').write_text(header(report,reuse))
@@ -200,7 +200,7 @@ def stage(lab,work,name,report,reuse=False):
         import entry_model
         (out/'entry_path.s').write_text(entry_model.assembly(entry_model.inputs(lab,work.parent,report),
             defaults_model.plan(lab,report,name)))
-    libs=apple_build.build(lab,out,name,**features) if 'libkernel' in report else []
+    libs=apple_build.build(lab,out,name,home=home,**features) if 'libkernel' in report else []
     if name=='baseline': arm64(lab,out,layout=True,startup_libs=libs)
     else: arm64e(lab,out,initializers=True,layout=True,startup_libs=libs)
     if libs: apple_build.verify(lab,out,name,**features)

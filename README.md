@@ -2,6 +2,8 @@
 
 The **Mi 10T** is the primary device. The **Razer Phone 2** is a test device for shared components. See [device profiles, checks and hardware status](devices/README.md). Run `python3 -B tools/check.py` for both offline profiles. The [paired QEMU guide](devices/paired-qemu.md) covers the default emulator suite and comparison results.
 
+Open [Daybreak.command](Daybreak.command) for the paired local emulator UI. The [Daybreak guide](devices/bolt/xnu/ios27/layout/daybreak.md) covers input, simulated apps and launch checks.
+
 The original project description and its author's handset results follow.
 
 ---

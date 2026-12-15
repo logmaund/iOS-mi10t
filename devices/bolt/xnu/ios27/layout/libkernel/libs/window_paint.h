@@ -79,8 +79,10 @@ static void landscape(uint32_t *p) {
             }
         }
     }
+#ifndef LAB_HOME
     letters(p,138,410,"SPRINGBOARD",13,0xfff4da);
     letters(p,314,551,"WINDOW SCENE",7,0xffd4c3);
+#endif
 }
 static void paint_window(uint32_t *p,unsigned step) {
     if(!step) landscape(p);

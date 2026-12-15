@@ -61,15 +61,7 @@ int lab_window_open(void) {
     DISPLAY(panel.pixels && panel.sid && panel.pitch==WIDTH*4);
     return 1;
 }
-int lab_window_present(unsigned step) {
-    DISPLAY(step<2 && step==panel.swaps && panel.pixels);
-#ifdef LAB_COMPOSITION
-    if(step) landscape(panel.pixels);
-#endif
-    paint_window(panel.pixels,step);
-#ifdef LAB_COMPOSITION
-    DISPLAY(lab_compose(step,1,panel.pixels));
-#endif
+static int window_swap(void) {
     uint8_t request[SWAP_SIZE]={0};
     uint64_t token=0;
     DISPLAY(!connect_method(panel.framebuffer,FB_SWAP_BEGIN,NULL,0,NULL,0,&token,1,NULL,0));
@@ -81,8 +73,26 @@ int lab_window_present(unsigned step) {
     memcpy(request+0xc4,rect,16);
     memcpy(request+0x104,&one,4);
     DISPLAY(!connect_method(panel.framebuffer,FB_SWAP_END,NULL,0,request,sizeof(request),NULL,0,NULL,0));
+    return 1;
+}
+#ifdef LAB_HOME
+#include "daybreak.h"
+#endif
+int lab_window_present(unsigned step) {
+    DISPLAY(step<2 && step==panel.swaps && panel.pixels);
+#ifdef LAB_COMPOSITION
+    if(step) landscape(panel.pixels);
+#endif
+    paint_window(panel.pixels,step);
+#ifdef LAB_COMPOSITION
+    DISPLAY(lab_compose(step,1,panel.pixels));
+#endif
+    DISPLAY(window_swap());
     panel.swaps++;
     if(panel.swaps==2) {
+#ifdef LAB_HOME
+        DISPLAY(home_loop());
+#endif
         release(panel.surfaces);
         release(panel.framebuffer);
         panel.pixels=NULL;

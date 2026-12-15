@@ -112,7 +112,7 @@ def targets(cpus):
                  for cpu in cpus for phone in PHONES)
 
 
-def run_profiles(lab,efi,work,label,cpus,validate,*,disk=None,seconds=42,capture=False):
+def run_profiles(lab,efi,work,label,cpus,validate,*,disk=None,seconds=42,capture=False,display=None):
     from concurrent.futures import ThreadPoolExecutor
     from experiment import boot
     before=digest(efi)
@@ -131,7 +131,10 @@ def run_profiles(lab,efi,work,label,cpus,validate,*,disk=None,seconds=42,capture
         phone,cpu=target
         image,sha=images[phone]
         log=work/f'{label}-{phone.name}-{cpu}.log'
-        if capture:
+        if display is not None:
+            need(capture,"Interactive mode requires a panel")
+            text=display(lab,image,cpu,log,phone,disk,seconds)
+        elif capture:
             from panel_capture import capture_boot
             text=capture_boot(boot,lab,image,cpu,log,phone,disk,seconds)
         else:
