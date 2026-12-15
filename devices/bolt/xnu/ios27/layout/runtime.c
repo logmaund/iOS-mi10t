@@ -67,6 +67,13 @@ static int defaults_setup(void) {
     }
     MUST(lab_user_setup(fields));
 #endif
+#ifdef LAB_BUTTONS
+    for(W i=0;i<sizeof(buttons_ranges)/sizeof(buttons_ranges[0]);i++) {
+        const Q *row=buttons_ranges[i];
+        const U *bytes=view_at(row[0],row[1]);
+        MUST(bytes && mix(FNV_SEED,bytes,row[1])==row[2]);
+    }
+#endif
 #ifdef LAB_SPLASH
     for(W i=0;i<sizeof(splash_ranges)/sizeof(splash_ranges[0]);i++) {
         const Q *row=splash_ranges[i];

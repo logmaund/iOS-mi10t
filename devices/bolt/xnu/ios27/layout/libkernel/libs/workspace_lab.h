@@ -283,6 +283,9 @@ static int ws_connect(void) {
     REQUIRE(ws.key==win && ws.orders==1 && !bad);
 #ifdef LAB_SPLASH
     REQUIRE(dp_finish());
+#ifdef LAB_BUTTONS
+    REQUIRE(hb_finish());
+#endif
 #endif
     return 1;
 }
@@ -320,6 +323,9 @@ static void ws_report(void) {
     st_report();
 #ifdef LAB_SPLASH
     dp_report();
+#ifdef LAB_BUTTONS
+    hb_report();
+#endif
 #endif
 #endif
 #endif

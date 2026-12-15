@@ -118,6 +118,9 @@ void *lab_ca_monitor(void *obj,void *cmd,void *handle) {
 #include "controller_lab.h"
 #ifdef LAB_SPLASH
 #include "splash_lab.h"
+#ifdef LAB_BUTTONS
+#include "buttons_lab.h"
+#endif
 #endif
 #endif
 static int ca_launch(void) {
@@ -127,6 +130,9 @@ static int ca_launch(void) {
     st_prepare();
 #ifdef LAB_SPLASH
     dp_prepare();
+#ifdef LAB_BUTTONS
+    hb_prepare();
+#endif
 #endif
 #endif
     lab_ca_did(delegate,"applicationDidFinishLaunching:",lab_ev_app);

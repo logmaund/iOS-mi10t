@@ -44,3 +44,39 @@ void lab_lang_pump(void) {
     CHECK(!main_lane.items_head && !main_lane.items_tail && main_lane.base.refs==1);
     unlock();
 }
+
+#ifdef LAB_BUTTONS
+// The launcher pool is already drained. Give each queued comparison one
+// executor, then let the original guest thread drain any main-queue update.
+extern void lab_hb_run_worker(void),lab_hb_run_main(void);
+void *lab_hb_queue(long qos,unsigned long flags) { return launch_queue(qos,flags); }
+void lab_hb_schedule(void *queue) {
+    if(queue==parallel_q) {
+        CHECK(pthread_self()==initial && !main_running && !lab_lang_pending());
+        CHECK(shutdown_pool && !parallel_q->active && !parallel_q->items_head && !launch_job);
+        dispatch_async(parallel_q,^{
+            CHECK(queue==parallel_q && pthread_self()!=initial);
+            lab_hb_run_worker();
+        });
+    } else {
+        CHECK(queue==&main_lane && pthread_self()!=initial && !lab_lang_pending());
+        dispatch_async(&main_lane,^{
+            CHECK(queue==&main_lane && lab_lang_running());
+            lab_hb_run_main();
+        });
+    }
+}
+void lab_hb_drain(void) {
+    Job *job=&executors[0];
+    void *result=NULL;
+    CHECK(pthread_self()==initial && shutdown_pool && !launch_job);
+    CHECK(parallel_q->items_head && parallel_q->items_head==parallel_q->items_tail);
+    *job=(Job){0};
+    CHECK(!pthread_create(&job->thread,NULL,execute_items,job));
+    CHECK(await_phase(&job->ready,1));
+    CHECK(!pthread_join(job->thread,&result) && result==job);
+    released(job->stack,5);
+    solitary();
+    CHECK(!parallel_q->active && !parallel_q->items_head && !parallel_q->items_tail && parallel_q->base.refs==1);
+}
+#endif

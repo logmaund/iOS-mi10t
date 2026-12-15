@@ -222,4 +222,7 @@ def plan(lab,report,arch):
     if 'splash' in report:
         from splash_model import extend
         extend(lab,report,arch,parts)
+    if 'buttons' in report:
+        from buttons_model import extend
+        extend(lab,report,arch,parts)
     return parts

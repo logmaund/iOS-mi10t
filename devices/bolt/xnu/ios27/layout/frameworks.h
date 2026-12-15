@@ -53,23 +53,28 @@ static int fw_table(const U *h,W end,int local,FrameworkTable *t,struct library 
 // The two migration interpreters have more than 32 KiB of symbol strings.
 // Keep explicit bounds for both tables and the shared nlist scratch space.
 static U fw_strings[65536];
-static const char *fw_names[2048];
+static const char *fw_names[4096];
 static W fw_count;
 static int fw_local(void) {
     FrameworkTable t;
     const char *path="/usr/lib/dyld";
     MUST(fetch(path,0,head,sizeof(head)) && word(head+20)<=sizeof(head)-32);
     MUST(fw_table(head,32+word(head+20),1,&t,0) && t.count<=sizeof(fw_names)/sizeof(*fw_names));
-    W bytes=t.count*16;
-    MUST(bytes<=sizeof(fixups) && t.length<=sizeof(fw_strings));
-    MUST(fetch(path,t.symbols+16ULL*t.first,fixups,bytes));
-    MUST(fetch(path,t.strings,fw_strings,t.length));
-    for(W i=0;i<t.count;i++) {
-        const U *p=fixups+i*16;
-        MUST((p[4]&0xe1)==1 && (p[4]&14));
-        const char *s=str_at(fw_strings,t.length,word(p));
-        MUST(s && *s);
-        fw_names[i]=s;
+    MUST(t.length<=sizeof(fw_strings) && fetch(path,t.strings,fw_strings,t.length));
+    // Read nlist_64 chunks. The button workload exceeds one scratch buffer.
+    const W capacity=sizeof(fixups)/16;
+    for(W base=0;base<t.count;) {
+        W count=t.count-base;
+        if(count>capacity) count=capacity;
+        MUST(count && fetch(path,t.symbols+16ULL*(t.first+base),fixups,count*16));
+        for(W i=0;i<count;i++) {
+            const U *p=fixups+i*16;
+            MUST((p[4]&0xe1)==1 && (p[4]&14));
+            const char *s=str_at(fw_strings,t.length,word(p));
+            MUST(s && *s);
+            fw_names[base+i]=s;
+        }
+        base+=count;
     }
     fw_count=t.count;
     return 1;

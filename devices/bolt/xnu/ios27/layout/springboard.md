@@ -2,6 +2,62 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Hardware buttons, icon visibility and common startup
+
+The `--sb-buttons` workload extends the previous launch path with 29 ranges from the private 24A446 cache. The [model](buttons_model.py) checks their addresses, content, selectors and ivar offsets. The [guest code](libkernel/libs/buttons_lab.h) provides a local system service server, registration collections, test clients, visibility rules, app records and process information.
+
+The [framework audit](frameworks.h) now reads symbol records in bounded chunks. Both builds exceed the previous 2,048-record scratch buffer. The name table allows up to 4,096 entries and the original string and scratch buffer bounds still apply.
+
+### Button routing
+
+The original `SBHardwareButtonService` initialization uses three distinct local policy objects and registers a delegate. After startup the harness sets and reads back the application controller and checks the Home button consumer mask. It calls the original single-press-up methods for Home, Lock, Volume Up and Volume Down. Each kind first has no registrations. The next call includes three clients with a low priority, disabled delivery or the wrong event mask. The final call adds an eligible client at the requested priority.
+
+The original routing loop decides which client receives the event. The guest checks its kind, event number, priority and destination at a local message endpoint. There are no physical button events, external XPC messages or continuation handlers in this test.
+
+### Application inventory and visibility
+
+The initial load uses the three accepted test records. SpringBoard excludes itself. The harness models one new application and one replacement. The relocated code groups the records, calls a local per-application loader and builds sets of bundle identifiers. The change notification must contain one addition, one replacement and no removals. The controller also registers its memory warning selector.
+
+The launch code registers the original icon preference callback at a local notification center. After the window is key, the harness ignores an unrelated name and posts three matching notifications. Each call copies the rule dictionary and submits a comparison to the guest dispatch queue. A guest pthread runs the relocated comparison block. The guest joins the worker before draining any pending main-queue item. The guest copies stack captures into per-pass storage and assigns the invoke pointers separately so ARM64e can sign them for their new addresses.
+
+| Preferences | Expected hidden set after draining | Main delivery |
+| --- | --- | --- |
+| Unchanged | Second application | None |
+| Swap visibility | First application | One |
+| Show both | Empty | One |
+
+The cached set must remain unchanged until the main callback clears it and signals the local restriction observer. A subsequent call to the original hidden-identifier method rebuilds it. The test exercises model changes without rendering icons or changing host preferences.
+
+### Common launch path
+
+The common initialization helper uses an already initialized once token and checks both an absent previous exit and a normal, non-signal exit. The date cache takes a cold and a warm path. The sensitive UI logger feature and store demo mode remain off. The display-layout coordinator stores two separate sets and the local main publisher. The controller stops before word 271 at the deferred migration checks. The outer callback stops before word 210 at `SBRestartManagerWorkspaceDataSource`. These are bounded paths. The home screen and the physical devices remain outside this workload.
+
+### Paired button results
+
+Two builds each booted the four pairs below. Each boot runs three clients with four launch passes per client. The kernel and RAM disk match within each pair.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across the two builds, 16 boots and 48 clients exercised 192 launch passes, 768 local event deliveries and 1,536 empty or unmatched routes. The visibility checks ran 576 worker jobs and 384 main-queue deliveries. Each build rejected 29 altered source ranges, 12 altered metadata fields and 4,428 altered transcripts. The two builds produced identical guest result lines, catalogs and boot summaries. The captured panels matched the previous SplashBoard workload for each profile.
+
+### Running the button workload
+
+From the fork root with the [private 24A446 inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-buttons
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-buttons
+```
+
+The paired runner includes this workload in `--startup`. Look under `storage-lab/pac-kernel/apple-sb-buttons` for the boot logs, captures, `summary.log` and the `launch_callback` entry in `next-messages.json`.
+
 ## Main display, SplashBoard and scene hosting
 
 The `--sb-splash` workload extends the application controller through word 223 and `applicationDidFinishLaunching:` through word 100 of the private iOS 27.0.1 (24A446) build. The [model](splash_model.py) checks 34 more instruction ranges, including the eight distinct library callbacks. It resolves the inherited initializer on `XBApplicationController`. The [guest adapters](libkernel/libs/splash_lab.h) supply objects, display and process data, collections and local service endpoints. All checks run inside the existing paired launch harness.
@@ -31,7 +87,7 @@ Two builds each booted the four pairs below. Each boot runs three clients with f
 | ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
 | ARM64e | max | max | 24/24 | 24/24 |
 
-Across the two builds, 16 boots and 48 clients exercised 192 launch passes, 384 default requests, 192 classic size changes, 1,536 observer callbacks, 576 placeholder entries and 768 scene modifier queries. Of those queries, 192 produced a modifier. The same profile-specific panel checks apply as in the composition workload.
+Across the two builds, 16 boots and 48 clients exercised 192 launch passes, 384 default requests, 192 classic size changes, 1,536 observer callbacks, 576 placeholder entries and 768 scene modifier queries. Of those queries, 192 produced a modifier. Each build rejected 29 altered source ranges, 12 altered metadata fields and 4,428 altered transcripts. The two builds produced identical guest result lines, catalogs and boot summaries. The captured panels matched the previous SplashBoard workload for each profile.
 
 ### Running the SplashBoard workload
 
@@ -78,7 +134,7 @@ Two builds each booted the four pairs below. Each boot runs three clients with f
 | ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
 | ARM64e | max | max | 24/24 | 24/24 |
 
-Across 16 boots the 48 clients completed 192 launch passes, 768 domain registrations, 384 resolution sessions, 1,152 resolution calls, 1,536 filter evaluations and 768 locked lookups. The same profile-specific panel checks apply as in the composition workload.
+Across 16 boots the 48 clients completed 192 launch passes, 768 domain registrations, 384 resolution sessions, 1,152 resolution calls, 1,536 filter evaluations and 768 locked lookups. Each build rejected 29 altered source ranges, 12 altered metadata fields and 4,428 altered transcripts. The two builds produced identical guest result lines, catalogs and boot summaries. The captured panels matched the previous SplashBoard workload for each profile.
 
 ### Running the controller workload
 
