@@ -82,6 +82,10 @@ unsigned lab_retain_count(Counter *);
 bool lab_initialized(Counter *);
 bool lab_reject_init(Counter *);
 unsigned lab_live_instances(void);
+#ifdef LAB_AUTO_INIT
+bool lab_prepare_class(ClassRecord *);
+bool lab_test_auto_init(void);
+#endif
 unsigned lab_init_order(ClassRecord *);
 int lab_instance_test(void);
 void lab_instance_report(void);

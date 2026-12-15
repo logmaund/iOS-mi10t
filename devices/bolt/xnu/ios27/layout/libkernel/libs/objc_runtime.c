@@ -19,7 +19,12 @@ static ClassRecord boot_provider,boot_meta;
 #ifdef LAB_PREFERENCES
 #ifdef LAB_TEARDOWN
 #ifdef LAB_WEAK_TABLE
+#ifdef LAB_AUTO_INIT
+enum { records=38, weak_capacity=8 };
+static ClassRecord startup[2],startup_meta[2];
+#else
 enum { records=34, weak_capacity=8 };
+#endif
 ClassRecord lab_weak_class;
 static ClassRecord weak_meta,weak_key,key_meta;
 typedef struct {
@@ -90,6 +95,9 @@ static bool registered(const void *p) {
 #endif
 #ifdef LAB_TEARDOWN
 #ifdef LAB_WEAK_TABLE
+#ifdef LAB_AUTO_INIT
+    if(p==startup || p==startup+1) return true;
+#endif
     if(p==&lab_weak_class || p==&weak_key) return true;
 #endif
     for(unsigned i=0;i<3;i++) if(p==lifetime+i) return true;
@@ -117,6 +125,9 @@ bool class_isMetaClass(ClassRecord *cls) {
 #endif
 #ifdef LAB_TEARDOWN
 #ifdef LAB_WEAK_TABLE
+#ifdef LAB_AUTO_INIT
+    if(cls==startup_meta || cls==startup_meta+1) return true;
+#endif
     if(cls==&weak_meta || cls==&key_meta) return true;
 #endif
     for(unsigned i=0;i<3;i++) if(cls==lifetime_meta+i) return true;
@@ -149,6 +160,9 @@ ClassRecord *objc_lookUpClass(const char *name) {
 #endif
 #ifdef LAB_TEARDOWN
 #ifdef LAB_WEAK_TABLE
+#ifdef LAB_AUTO_INIT
+    for(unsigned i=0;i<2;i++) if(name && startup[i].ro && !strcmp(name,startup[i].ro->name)) return startup+i;
+#endif
     if(name && !strcmp(name,"NSConcreteHashTable")) return &lab_weak_class;
     if(name && !strcmp(name,"LabWeakKey")) return &weak_key;
 #endif
@@ -236,6 +250,9 @@ Counter *class_createInstance(ClassRecord *cls,size_t extra) {
 #endif
     if(!registered(cls) || __builtin_add_overflow(class_getInstanceSize(cls),extra,&bytes))
         return NULL;
+#ifdef LAB_AUTO_INIT
+    if(!lab_prepare_class(cls)) return NULL;
+#endif
     Counter *obj=malloc_type_calloc(1,bytes,0x4f424a430001ull);
     if(obj) { obj->isa=cls; obj->refs=1; }
     return obj;
@@ -405,6 +422,9 @@ void lab_register_boot(WordMethod getter,WordMethod read) {
 }
 #endif
 #ifdef LAB_TEARDOWN
+#ifdef LAB_AUTO_INIT
+#include "auto_init.h"
+#endif
 #include "teardown.h"
 #ifdef LAB_WEAK_TABLE
 #include "weak_table.h"
@@ -424,6 +444,9 @@ void lab_classes_init(void) {
     method(2,"total","Q16@0:8",total);
     method(4,"advance:","Q24@0:8Q16",twice);
 #ifdef LAB_TEARDOWN
+#ifdef LAB_AUTO_INIT
+    startup_classes();
+#endif
     lifetime_classes();
 #ifdef LAB_WEAK_TABLE
     weak_classes();

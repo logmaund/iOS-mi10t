@@ -30,7 +30,12 @@ const void *lab_trait_image(uintptr_t address) {
 }
 static int trait_subclass(ClassRecord *base) {
     ClassRecord *child=lab_proxy_class("SBHomeScreenViewController");
-    REQUIRE(base && child && class_getSuperclass(child)==base && lab_class_has_dealloc(child));
+    REQUIRE(base && child && class_getSuperclass(child)==base);
+#ifdef LAB_AUTO_INIT
+    REQUIRE(!lab_class_has_dealloc(child) && !lab_init_order(base) && !lab_init_order(child));
+#else
+    REQUIRE(lab_class_has_dealloc(child));
+#endif
     LabMethod hit;
     REQUIRE(lab_table_find(lab_proxy_key(child),lab_trait_selector,&hit) &&
             hit.key==lab_proxy_key(base) && !strcmp(hit.owner,"UIViewController") &&
@@ -50,10 +55,27 @@ static int trait_subclass(ClassRecord *base) {
     REQUIRE(ui && sb && ui!=sb);
     say("ROOTINIT lookup inherited traitCollection, distinct loadView, missing rejected\n");
     REQUIRE(!trait.queries && !trait.images);
+#ifdef LAB_AUTO_INIT
+    unsigned live=lab_live_instances(),parent=lab_init_order(class_getSuperclass(base));
+    REQUIRE(parent && !objc_alloc(child));
+    unsigned first=lab_init_order(base),second=lab_init_order(child);
+    REQUIRE(first>parent && second>first && lab_class_has_dealloc(child));
+    REQUIRE(!objc_alloc(child) && !objc_alloc(base) && lab_live_instances()==live);
+    REQUIRE(lab_init_order(base)==first && lab_init_order(child)==second);
+    REQUIRE(lab_table_find(lab_proxy_key(child),"init",&hit) && hit.key==lab_proxy_key(base) &&
+            !strcmp(hit.types,"@16@0:8") && !lab_proxy_bound(child,"init") &&
+            !lab_designated(lab_proxy_key(child)));
+    REQUIRE(lab_table_find(lab_proxy_key(child),"_objc_initiateDealloc",&hit) &&
+            hit.key==lab_proxy_key(base) && !lab_proxy_bound(child,"_objc_initiateDealloc"));
+#else
     lab_ca_start_controller(child);
+#endif
     REQUIRE(trait.queries==2 && trait.images==2 && trait.receiver[0]==base && trait.receiver[1]==child);
     REQUIRE(trait.address[0]==0x184877e48ULL && trait.address[1]==trait.address[0] &&
             trait.image[0]==ui && trait.image[1]==ui);
     say("ROOTINIT SBHomeScreenViewController inherited +initialize returned, 2 UIKitCore lookups\n");
+#ifdef LAB_AUTO_INIT
+    say("ROOTINIT objc_alloc initialized UIViewController then SBHomeScreenViewController once\n");
+#endif
     return 1;
 }

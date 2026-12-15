@@ -47,13 +47,17 @@ static int weak_factory_control(void) {
 static int controller_table(ClassRecord *base) {
     REQUIRE(!lab_hash_slot && !hash_watch && factories==1);
     void *pool=objc_autoreleasePoolPush();
+#ifdef LAB_AUTO_INIT
+    REQUIRE(trait_subclass(base));
+#else
     lab_ca_start_controller(base);
+#endif
     REQUIRE(factories==2 && hash_claims==1 && old_releases==1);
     REQUIRE(lab_hash_slot && lab_hash_slot==hash_watch && lab_retain_count(lab_hash_slot)==2);
     objc_autoreleasePoolPop(pool);
     Counter *t=lab_hash_slot;
     REQUIRE(t && t==hash_watch && lab_retain_count(t)==1 && !objc_msgSend(t,"count",0));
-#ifdef LAB_TRAIT_LOOKUP
+#if defined(LAB_TRAIT_LOOKUP) && !defined(LAB_AUTO_INIT)
     REQUIRE(trait_subclass(base));
     REQUIRE(factories==2 && hash_claims==1 && old_releases==1);
     REQUIRE(lab_hash_slot==t && hash_watch==t && lab_retain_count(t)==1);
@@ -134,6 +138,10 @@ static int root_init_boundary(void) {
     REQUIRE(weak_factory_control());
     say("ROOTINIT weak table duplicate and equal 1, collision 2, released 0\n");
 #endif
+#ifdef LAB_AUTO_INIT
+    REQUIRE(lab_test_auto_init());
+    say("ROOTINIT local +initialize parent then child once, 3 allocations released\n");
+#endif
     lab_start_controller_class=lab_proxy_class("UIViewController");
     lab_start_view_class=lab_proxy_class("UIView");
 #ifdef LAB_WEAK_TABLE
@@ -162,6 +170,11 @@ static int root_init_boundary(void) {
 #else
     REQUIRE(init_queries==2 && lab_live_instances()==live);
 #endif
+#ifdef LAB_AUTO_INIT
+    REQUIRE(!lab_init_order(lab_start_view_class) && !lab_init_order(lab_proxy_class("SBHomeScreenView")));
+    say("ROOTINIT allocation refused, unbound UIViewController -init and _objc_initiateDealloc, no owned view\n");
+#else
     say("ROOTINIT blocked before SpringBoard allocation, no owned view\n");
+#endif
     return 1;
 }

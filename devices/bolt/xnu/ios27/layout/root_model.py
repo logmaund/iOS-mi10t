@@ -201,7 +201,7 @@ def subclass(part,frame,trap):
                   24:'_lab_trait_method',25:'_lab_trait_image',27:'_objc_release_x20'})
 
 
-def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False):
+def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_init=False):
     expected=['ROOTINIT UIResponder allocated and weak cleared',
               'ROOTINIT UIViewController +initialize stopped before _class_setCustomDeallocInitiation',
               'ROOTINIT UIView +initialize stopped before _class_setCustomDeallocInitiation',
@@ -220,6 +220,10 @@ def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False):
         expected[3:3]=[
             'ROOTINIT lookup inherited traitCollection, distinct loadView, missing rejected',
             'ROOTINIT SBHomeScreenViewController inherited +initialize returned, 2 UIKitCore lookups']
+    if auto_init:
+        expected.insert(3,'ROOTINIT local +initialize parent then child once, 3 allocations released')
+        expected.insert(6,'ROOTINIT objc_alloc initialized UIViewController then SBHomeScreenViewController once')
+        expected[-1]='ROOTINIT allocation refused, unbound UIViewController -init and _objc_initiateDealloc, no owned view'
     rows=text.splitlines()
     need([r for r in rows if r.startswith('ROOTINIT ')]==expected and
          rows.index('WINDOW visibility resumed')<rows.index(expected[0]),'UIKit initialization boundary')

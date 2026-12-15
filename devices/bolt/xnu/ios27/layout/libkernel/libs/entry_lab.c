@@ -79,6 +79,9 @@ unsigned lab_entry_expected(void) {
 #ifdef LAB_WEAK_TABLE
     // Two concrete tables, three equal/colliding keys, one proxy member.
     if(lab_display_owner) total+=6;
+#ifdef LAB_AUTO_INIT
+    if(lab_display_owner) total+=3; // Two local child allocations and one base.
+#endif
 #endif
 #endif
 #endif

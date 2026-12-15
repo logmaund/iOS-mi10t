@@ -8,7 +8,10 @@ enum { capacity=32 };
 typedef struct { Counter *object; unsigned refs; bool initialized,reject_init; } Entry;
 static Entry live[capacity];
 static LabUnfair object_lock;
-static unsigned used,serial,order[3501];
+static unsigned used;
+#ifndef LAB_AUTO_INIT
+static unsigned serial,order[3501];
+#endif
 
 enum Op { Unsupported, Initialize, Alloc, Zone, New, Init, Retain, Release,
           Autorelease, Count, Hash, Equal, Member, IsProxy };
@@ -42,7 +45,11 @@ static bool eligible(ClassRecord *cls,bool designated) {
     uint32_t k=lab_proxy_key(cls);
     if(!k || (k&1) || lab_instance_bytes(k)<sizeof(void *)) return false;
     for(uint32_t ancestor=k;ancestor;ancestor=lab_table_parent(ancestor))
-        if(!matches(ancestor+1,"initialize",Initialize)) return false;
+        if(!matches(ancestor+1,"initialize",Initialize)
+#ifdef LAB_AUTO_INIT
+           && !lab_init_order(lab_proxy_class(lab_table_name(ancestor)))
+#endif
+           ) return false;
     bool init=matches(k,"init",Init);
 #ifdef LAB_IVARS
     if(designated && !init) init=lab_designated(k);
@@ -74,6 +81,7 @@ bool lab_instance_bound(ClassRecord *start,const LabMethod *m) {
     return eligible(k&1?lab_proxy_class(lab_table_name(k)):start,op!=New);
 }
 
+#ifndef LAB_AUTO_INIT
 // Only the inherited NSObject class initializer is modeled. No user
 // callbacks can run inside this lock. Ancestors transition first.
 static void prepare_locked(uint32_t k) {
@@ -87,6 +95,7 @@ unsigned lab_init_order(ClassRecord *cls) {
     os_unfair_lock_unlock(&object_lock);
     return n;
 }
+#endif
 static Entry *entry_locked(Counter *obj) {
     if(obj) for(unsigned i=0;i<capacity;i++) if(live[i].object==obj) return live+i;
     return NULL;
@@ -113,16 +122,23 @@ bool lab_initialized(Counter *obj) {
 }
 Counter *lab_instance_alloc(ClassRecord *cls,size_t extra) {
     size_t bytes;
-    if(!eligible(cls,true) ||
-       __builtin_add_overflow(class_getInstanceSize(cls),extra,&bytes) ||
+    if(__builtin_add_overflow(class_getInstanceSize(cls),extra,&bytes) ||
        bytes>1024*1024) return NULL;
+#ifdef LAB_AUTO_INIT
+    if(!lab_prepare_class(cls)) return NULL;
+    // Never hand out a receiver that cannot take its last release.
+    if(lab_class_has_dealloc(cls) && !lab_proxy_bound(cls,"_objc_initiateDealloc")) return NULL;
+#endif
+    if(!eligible(cls,true)) return NULL;
     // Reserve at least a complete Counter even for the 8-byte root.
     Counter *obj=malloc_type_calloc(1,bytes<sizeof(Counter)?sizeof(Counter):bytes,0x50524f5859ull);
     if(!obj) return NULL;
     obj->isa=cls;
     os_unfair_lock_lock(&object_lock);
     for(unsigned i=0;i<capacity;i++) if(!live[i].object) {
+#ifndef LAB_AUTO_INIT
         prepare_locked(lab_proxy_key(cls));
+#endif
         live[i]=(Entry){obj,1,false,false};
         used++;
         os_unfair_lock_unlock(&object_lock);

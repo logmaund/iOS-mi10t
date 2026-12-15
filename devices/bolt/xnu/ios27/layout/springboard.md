@@ -2,6 +2,34 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Automatic class initialization
+
+`--sb-auto-init` extends the trait lookup checkpoint `a3102cd`. The [guest runtime](libkernel/libs/auto_init.h) tracks completion separately for each receiver. A recursive lock serializes this allocation path. Callbacks run outside the instance and reference-count locks. The local child inherits the class method. Its first allocation records the parent before the child. Another child allocation and a base allocation leave both completion records unchanged. All three allocations are released. These checks exercise sequential allocation and nested local allocations, without claiming full Objective-C message or concurrent initialization coverage.
+
+The [controller probe](libkernel/libs/trait_lookup.h) calls `objc_alloc` on the class proxy for `SBHomeScreenViewController`. The guest resolves the class method through the 24A446 metaclass tables and invokes the relocated UIKitCore `+[UIViewController initialize]` for the superclass and then the subclass. The inherited path still compares two UIKitCore implementations of `traitCollection`. The probe checks the distinct `loadView` overrides and a missing selector. Two further allocation attempts must preserve initialization order, the two trait queries, the one production weak table and the teardown registrations.
+
+The allocation returns nil. The guest cannot yet dispatch UIKit's `-_objc_initiateDealloc` for the registered custom last release. The guest also lacks the inherited `-[UIViewController init]` and an applicable designated initializer adapter. The test checks those methods against the guest bindings. It does not execute their bodies. No controller owns a view. The independent UIView prefix still stops before extended sRGB creation. The test compositor supplies the captured frames.
+
+All eight boots reached the expected allocation refusal and shell. Bolt ran Cortex-A55 and max in baseline mode. Apollo ran Cortex-A76 and max. Both ran Cortex-A710 and max in experimental mode. The controls rejected 232 modified initialization traces and 5,220 altered boot transcripts. All 40 saved test frames matched `a3102cd` byte for byte.
+
+Run from this folder with the [paired inputs](../../../../paired-qemu.md) and a fresh staging directory under the kernel output directory after checking storage and acquiring the project lock. The controls reuse both compiled variants.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+stage="$(mktemp -d "$lab/storage-lab/pac-kernel/apple-sb-auto-init.stage.XXXXXX")"
+"$lab/.venv/bin/python" -Bu - "$lab" "$stage" --sb-auto-init <<'PYTHON'
+import os, sys
+from pathlib import Path
+from test_layout import options, run
+from controls import verify
+os.umask(0o077)
+lab, _, *features = options([sys.argv[0], sys.argv[1], sys.argv[3]])
+stage = Path(sys.argv[2])
+run(lab, stage, *features)
+verify(lab, stage, *features)
+PYTHON
+```
+
 ## Inherited trait lookup
 
 `--sb-trait-lookup` extends the controller test from `42ea5bf`. The [guest dispatcher](libkernel/libs/cache_dispatch.c) resolves `+[NSObject instanceMethodForSelector:]` with its ordinary inherited method-table search. The [index](cache_lookup.h) decodes the winning compact entry's signed relative offset. The resulting cache address is only used for comparison. It is never called. The image lookup checks the address against mapped executable Mach-O text segments and returns the containing image header. A missing selector returns `LAB_MISSING` with no address.
