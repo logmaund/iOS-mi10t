@@ -19,7 +19,7 @@ ClassRecord *lab_proxy_class(const char *name) {
     return proxy(lab_table_key(name));
 }
 
-enum Binding { None, Self, Class, Superclass, Kind, Subclass, Responds, Instances, IsObject, IsView, NotView, Languages, PrivateLanguages };
+enum Binding { None, InstanceMethod, Self, Class, Superclass, Kind, Subclass, Responds, Instances, IsObject, IsView, NotView, Languages, PrivateLanguages };
 #define OBJC_IMAGE "/usr/lib/libobjc.A.dylib"
 #define UI_IMAGE "/System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore"
 #define CF_IMAGE "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
@@ -40,6 +40,10 @@ static enum Binding binding(const LabMethod *m) {
     if(!strcmp(m->source,CF_IMAGE) && !(m->key&1) &&
        !strcmp(m->selector,"isNSObject__") && !strcmp(m->types,"B16@0:8")) return IsObject;
     if(strcmp(m->source,OBJC_IMAGE)) return None;
+#ifdef LAB_TRAIT_LOOKUP
+    if((m->key&1) && !strcmp(m->selector,"instanceMethodForSelector:") &&
+       !strcmp(m->types,"^?24@0:8:16")) return InstanceMethod;
+#endif
     if(!strcmp(m->types,"#16@0:8")) {
         if(!strcmp(m->selector,"class")) return Class;
         if(!strcmp(m->selector,"superclass")) return Superclass;
@@ -79,6 +83,15 @@ int lab_proxy_send(void *obj,ClassRecord *start,const char *cmd,uintptr_t arg,ui
     if(!from || !lab_table_find(k,cmd,&m)) return LAB_MISSING;
     ClassRecord *cls=lab_proxy_key(obj)?obj:actual;
     switch(binding(&m)) {
+    case InstanceMethod:
+#ifdef LAB_TRAIT_LOOKUP
+        // Cache coordinates are for image lookup only. Never call them.
+        if(!lab_proxy_key(obj) || class_isMetaClass(cls)) return LAB_MISSING;
+        *out=lab_method_address(lab_proxy_key(cls),(const char *)arg);
+        return *out?LAB_BOUND:LAB_MISSING;
+#else
+        return LAB_METADATA;
+#endif
     case Self: *out=(uintptr_t)obj; break;
     case Class: *out=(uintptr_t)cls; break;
     case Superclass: *out=(uintptr_t)cls->parent; break;

@@ -2,6 +2,24 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Inherited trait lookup
+
+`--sb-trait-lookup` extends the controller test from `42ea5bf`. The [guest dispatcher](libkernel/libs/cache_dispatch.c) resolves `+[NSObject instanceMethodForSelector:]` with its ordinary inherited method-table search. The [index](cache_lookup.h) decodes the winning compact entry's signed relative offset. The resulting cache address is only used for comparison. It is never called. The image lookup checks the address against mapped executable Mach-O text segments and returns the containing image header. A missing selector returns `LAB_MISSING` with no address.
+
+The [guest probe](libkernel/libs/trait_lookup.h) requires both receivers to resolve `traitCollection` to UIKitCore's `UIViewController` method at `0x184877e48`. It also checks that the subclass overrides `loadView` with SpringBoard's `0x225288150`, distinct from UIKitCore's `0x1848aba94`, and that an absent selector fails. The same relocated `+[UIViewController initialize]` entry runs first on the base class and then on the `SBHomeScreenViewController` class proxy. The subclass path at words 12–34 makes both queries, compares the two headers and returns. The original branch would fail this probe if the images differed. The base weak table remains the same object with one reference.
+
+The guest invokes this inherited class method explicitly. The allocator still reports metadata only. The ordinary runtime must track completion of superclass and subclass initialization and support the controller's designated initialization path before it can construct a controller. The trait getter body, instance ownership, UI rendering by SpringBoard and the separate color-space service are outside this test. The guest compositor still supplies the independent display checks.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-trait-lookup
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-trait-lookup
+grep '^ROOTINIT ' "$lab/storage-lab/pac-kernel/apple-sb-trait-lookup/"*.log
+```
+
+One build (`apple-sb-trait-lookup`) ran eight boots. Both profiles used the same kernel and disk per pair. The controls reused those outputs. The eight `ROOTINIT` records were checked in order on every boot. All 40 QMP images matched `42ea5bf` byte for byte. Across 96 scenes the guest logged 768 deliveries, 576 transitions and 192 ignored duplicates. Separate host checks rejected 208 initialization mutations, 304 queue mutations and 24 invalid layout pairs.
+
 ## Controller weak hash table
 
 `--sb-weak-table` extends `88f04e9` only on the controller side. The [source model](root_model.py) checks the 53-word range containing the base path of `+[UIViewController initialize]` at `0x1848d7f24` and the 15-word Foundation `+[NSHashTable weakObjectsHashTable]` factory at `0x180b21e68` in 24A446. The guest runs the relocated base-class branch through the original global store and tail release. It verifies the mapped Foundation receiver and the original factory's request for `NSConcreteHashTable` with options 5 and capacity 0. The guest supplies the concrete class, initialization, memory management and relocated global. The cache remains read-only.

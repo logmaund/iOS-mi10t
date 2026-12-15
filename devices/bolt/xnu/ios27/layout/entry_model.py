@@ -107,6 +107,7 @@ LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 # Some routines reuse one ADRP across multiple loads or stores.
 # Each tuple identifies a word relative to that ADRP, its instruction and opcode.
 SHARED_REFS={
+    'trait_base':[(i,'ldr x0',0xf9400000) for i in (1,5)],
     'ma_sets':[(i,'ldr x0',0xf9400000) for i in (1,6,11)],
     'pf_defaults':[(i,'ldr x0',0xf9400000) for i in (1,5)],
     'pf_thermal':[(i,'ldr x0',0xf9400000) for i in (1,16)],

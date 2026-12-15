@@ -41,6 +41,9 @@ static int weak_factory_control(void) {
     REQUIRE(!hash_watch && !lab_hash_slot && factories==1 && !hash_claims && !old_releases);
     return 1;
 }
+#ifdef LAB_TRAIT_LOOKUP
+#include "trait_lookup.h"
+#endif
 static int controller_table(ClassRecord *base) {
     REQUIRE(!lab_hash_slot && !hash_watch && factories==1);
     void *pool=objc_autoreleasePoolPush();
@@ -50,6 +53,11 @@ static int controller_table(ClassRecord *base) {
     objc_autoreleasePoolPop(pool);
     Counter *t=lab_hash_slot;
     REQUIRE(t && t==hash_watch && lab_retain_count(t)==1 && !objc_msgSend(t,"count",0));
+#ifdef LAB_TRAIT_LOOKUP
+    REQUIRE(trait_subclass(base));
+    REQUIRE(factories==2 && hash_claims==1 && old_releases==1);
+    REQUIRE(lab_hash_slot==t && hash_watch==t && lab_retain_count(t)==1);
+#endif
     Counter *member=objc_alloc_init(lab_proxy_class("UIResponder"));
     REQUIRE(member);
     objc_msgSend(t,"addObject:",(uintptr_t)member);
@@ -96,7 +104,11 @@ static int root_init_stop(ClassRecord *base,ClassRecord *child,const char *owner
         const void *operand=prefix(base);
         REQUIRE(operand && operand==(base==lab_start_controller_class?lab_hash_receiver:lab_colour_name));
     }
-    REQUIRE(init_queries==before+1 && lab_class_has_dealloc(base) && lab_class_has_dealloc(child));
+    unsigned expected=before+1;
+#ifdef LAB_TRAIT_LOOKUP
+    if(base==lab_start_controller_class) expected++;
+#endif
+    REQUIRE(init_queries==expected && lab_class_has_dealloc(base) && lab_class_has_dealloc(child));
 #else
     REQUIRE(prefix(base)==base && init_queries==before+1);
 #endif
@@ -145,7 +157,11 @@ static int root_init_boundary(void) {
 #else
     say("ROOTINIT UIView +initialize stopped before _class_setCustomDeallocInitiation\n");
 #endif
+#ifdef LAB_TRAIT_LOOKUP
+    REQUIRE(init_queries==3 && lab_live_instances()==live);
+#else
     REQUIRE(init_queries==2 && lab_live_instances()==live);
+#endif
     say("ROOTINIT blocked before SpringBoard allocation, no owned view\n");
     return 1;
 }

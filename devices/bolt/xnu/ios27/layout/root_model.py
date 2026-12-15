@@ -111,7 +111,23 @@ def inspect_weak(s,pc):
          s.u(pc+42*4)>>10&4095==s.u(pc+43*4)>>10&4095,'Controller weak table global')
 
 
-def inspect_start(s,ui,teardown=False,weak_table=False):
+def inspect_traits(s,ui,pc,base):
+    home=export(s.cache,SB,'_OBJC_CLASS_$_SBHomeScreenViewController')
+    need(s.ptr(home+8)==base and s.method(base,'traitCollection')==0x184877e48 and
+         s.method(base,'loadView')==0x1848aba94 and s.method(home,'loadView')==0x225288150,
+         'Trait lookup reference addresses')
+    need(s.string(s.pair(pc+16*4))=='traitCollection' and s.u(pc+29*4)==0x54000301,
+         'Trait selector and image comparison')
+    for i in (19,24): s.selector(pc+i*4,'instanceMethodForSelector:')
+    for i,symbol in [(13,'_objc_opt_self'),(14,'_objc_claimAutoreleasedReturnValue'),
+                     (20,'_dyld_image_header_containing_address'),(25,'_dyld_image_header_containing_address'),
+                     (27,'_objc_release_x20')]:
+        target='/usr/lib/system/libdyld.dylib' if i in (20,25) else '/usr/lib/libobjc.A.dylib'
+        a=pc+i*4
+        need(resolve(s.cache,a,s.u(a))==export(s.cache,target,symbol),'Trait lookup '+symbol)
+
+
+def inspect_start(s,ui,teardown=False,weak_table=False,trait_lookup=False):
     objc='/usr/lib/libobjc.A.dylib'
     parent=export(s.cache,ui,'_OBJC_CLASS_$_UIResponder')
     for key,name in [('start_controller','UIViewController'),('start_view','UIView')]:
@@ -130,6 +146,7 @@ def inspect_start(s,ui,teardown=False,weak_table=False):
                  'Hash table receiver')
             s.selector(pc+39*4,'weakObjectsHashTable')
             if weak_table: inspect_weak(s,pc)
+            if trait_lookup: inspect_traits(s,ui,pc,cls)
         else:
             cg='/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics'
             slot=export(s.cache,cg,'_kCGColorSpaceExtendedSRGB')
@@ -170,7 +187,21 @@ def extend_start(add,frame,trap,teardown=False,weak_table=False):
             {7:('_lab_'+key+'_class',20,0)})
 
 
-def verify_stop(text,teardown=False,weak_table=False):
+def subclass(part,frame,trap):
+    # Reuse the base entry and its actual receiver comparison. An unexpected
+    # cross-image override reaches the end of the measured range and fails.
+    words,calls,refs=part
+    words[12:35]=frame('start_controller',34,48)[12:35]
+    words.append(trap)
+    refs.update({7:('_lab_start_controller_class',20,'trait_base'),
+                 16:('_lab_trait_selector',8,'init21')})
+    # Class objects are immortal. Use the guest's ordinary retain fallback
+    # for the claim and its register-specific release helper.
+    calls.update({13:'_objc_opt_self',14:'_objc_retain',19:'_lab_trait_method',20:'_lab_trait_image',
+                  24:'_lab_trait_method',25:'_lab_trait_image',27:'_objc_release_x20'})
+
+
+def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False):
     expected=['ROOTINIT UIResponder allocated and weak cleared',
               'ROOTINIT UIViewController +initialize stopped before _class_setCustomDeallocInitiation',
               'ROOTINIT UIView +initialize stopped before _class_setCustomDeallocInitiation',
@@ -185,6 +216,10 @@ def verify_stop(text,teardown=False,weak_table=False):
         expected[2:3]=[
             'ROOTINIT weak table duplicate and equal 1, collision 2, released 0',
             'ROOTINIT UIViewController base returned, table retained after pool, member 1 then 0']
+    if trait_lookup:
+        expected[3:3]=[
+            'ROOTINIT lookup inherited traitCollection, distinct loadView, missing rejected',
+            'ROOTINIT SBHomeScreenViewController inherited +initialize returned, 2 UIKitCore lookups']
     rows=text.splitlines()
     need([r for r in rows if r.startswith('ROOTINIT ')]==expected and
          rows.index('WINDOW visibility resumed')<rows.index(expected[0]),'UIKit initialization boundary')

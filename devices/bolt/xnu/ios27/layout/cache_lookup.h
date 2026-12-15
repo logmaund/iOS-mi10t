@@ -86,6 +86,47 @@ int lab_table_find(W key,const char *name,LabMethod *hit) {
     }
     return 0;
 }
+#ifdef LAB_TRAIT_LOOKUP
+// lab_table_find selects the first eligible definition in superclass order.
+// A compact method entry stores a signed delta from its third field.
+uint64_t lab_method_address(uint32_t key,const char *name) {
+    LabMethod hit;
+    if((key&1) || !lab_table_find(key,name,&hit)) return 0;
+    const U *list=view_at(hit.table,8);
+    if(!list || word(list)!=0xe000000f || hit.entry>=word(list+4)) return 0;
+    Q field=hit.table+16+12ULL*hit.entry;
+    const U *cell=view_at(field,4);
+    if(!cell || !word(cell)) return 0;
+    Q address=field+(int32_t)word(cell);
+    return !(address&3) && view_at(address,4)?address:0;
+}
+
+// Map a numeric method address to the read-only Mach-O header containing it.
+// Only the executable text segment is relevant to these implementation queries.
+const void *lab_cache_header(uint64_t address) {
+    if(!address || (address&3) || !view_at(address,4)) return 0;
+    for(W i=0;i<IMAGES;i++) {
+        const Image *im=images+i;
+        if(!im->queued || address<im->base) continue;
+        for(W at=32;at<im->length;) {
+            if(im->length-at<8) return 0;
+            const U *cmd=im->header+at;
+            W len=word(cmd+4);
+            if(len<8 || len>im->length-at) return 0;
+            if(word(cmd)==0x19 && len>=72 && (word(cmd+60)&4) &&
+               equal((const char *)cmd+8,"__TEXT")) {
+                Q base=wide(cmd+24),size=wide(cmd+32);
+                if(base==im->base && size>=4 && address>=base && address-base<=size-4)
+                    return im->header;
+                break;
+            }
+            at+=len;
+        }
+    }
+    return 0;
+}
+#endif
+
 static void probe_lookup(W start,const char *sel) {
     LabMethod hit;
     int found=lab_table_find(start,sel,&hit);
