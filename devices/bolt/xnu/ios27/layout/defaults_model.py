@@ -213,4 +213,7 @@ def plan(lab,report,arch):
     if 'workspace' in report:
         from workspace_model import extend
         extend(lab,report,arch,parts)
+    if 'composition' in report:
+        from composition_model import extend
+        extend(lab,report,arch,parts)
     return parts

@@ -46,6 +46,10 @@ static struct {
     unsigned trace,bindings,updates,orders,frames[2];
 } ws;
 
+#ifdef LAB_COMPOSITION
+#include "composition_lab.h"
+#endif
+
 static void ws_prepare(void) {
     EV_CHECK(!lab_ws_started && !ws.key && !ws.locked);
     ws=(typeof(ws)){0};
@@ -204,12 +208,16 @@ void *lab_ws_space(WSScene *scene) {
 }
 WSRect lab_ws_bounds(void *space) {
     EV_CHECK(space==&ws.space);
+#ifdef LAB_COMPOSITION
+    if(ca.orientation>2) return (WSRect){0,0,2436,1125};
+#endif
     return (WSRect){0,0,1125,2436};
 }
 WSWindow *lab_ws_frame(WSWindow *window,void *cmd,void *debug,WSScene *scene,WSRect rect) {
     (void)cmd;
+    WSRect expected=lab_ws_bounds(&ws.space);
     EV_CHECK(!ws.attached && !debug && scene==&ws.scene && window==&ws.window &&
-             rect.x==0 && rect.y==0 && rect.width==1125 && rect.height==2436);
+             rect.x==0 && rect.y==0 && rect.width==expected.width && rect.height==expected.height);
     window->scene=scene;
     window->frame=rect;
     ws.attached=true;
@@ -247,6 +255,9 @@ void lab_ws_key(WSWindow *win) {
 }
 static int ws_connect(void) {
     REQUIRE(ws.started && ws.workspace.delegate==lab_ev_app && !ws.locked);
+#ifdef LAB_COMPOSITION
+    REQUIRE(ca_launch());
+#endif
     REQUIRE(!lab_ws_makeid(&ws.id_class,NULL,NULL,domain_id,domain_id));
     WSIdentity *id=lab_ws_makeid(&ws.id_class,NULL,scene_id,domain_id,domain_id);
     REQUIRE(id==&ws.id && lab_ws_identifier(id)==scene_id && id->workspace==domain_id);
@@ -260,6 +271,9 @@ static int ws_connect(void) {
             lab_ws_clientIdentity(def)==&ws.app && lab_ws_specification(def)==&ws.spec);
     WSScene *scene=lab_ws_scene(&ws.scene,lab_ws_init_name,&ws.session,&ws.connection);
     REQUIRE(scene==&ws.scene && scene->isa && class_getInstanceSize(scene->isa)==sizeof(*scene));
+#ifdef LAB_COMPOSITION
+    REQUIRE(ca_metrics_ready(scene));
+#endif
     ws.window.isa=lab_proxy_class("UIWindow");
     REQUIRE(ws.window.isa && class_getInstanceSize(ws.window.isa)==sizeof(ws.window));
     WSWindow *win=lab_ws_win(&ws.window,NULL,scene);
@@ -284,6 +298,10 @@ static int ws_close(void) {
         for(unsigned i=0;i<ws.updates;i++) REQUIRE(lab_window_present(ws.frames[i]));
         say("WINDOW owner submitted 2 IOSurface swaps\n");
     }
+#ifdef LAB_COMPOSITION
+    else for(unsigned i=0;i<ws.updates;i++) REQUIRE(lab_compose(ws.frames[i],ca.orientation,NULL));
+    REQUIRE((ws.window.frame.width>ws.window.frame.height)==(ca.orientation>2));
+#endif
     ws.key=NULL;
     ws.window.scene=NULL;
     ws.attached=ws.shown=false;
@@ -293,4 +311,7 @@ static int ws_close(void) {
 static void ws_report(void) {
     say("LIBKERNEL SB workspace 4 delegates, 4 queues, 4 scene definitions, 4 incomplete rejected\n");
     say("LIBKERNEL SB window 4 scenes, 4 key windows, 8 events, 2 queued frames\n");
+#ifdef LAB_COMPOSITION
+    ca_report();
+#endif
 }

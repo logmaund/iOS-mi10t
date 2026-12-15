@@ -75,7 +75,14 @@ FRAMES={
 }
 
 
-def verify_frame(data,phone):
+# Same background with the three guest layers after the second transaction.
+COMPOSED={
+    'apollo':'ccd957cee5e72e4753c33f95beedbfece102c7443431dd3a247518ad976fe5b6',
+    'bolt':'faaecf073004aa56715dab7d084d2b252e41fa8932b906bd71a73c5276bd79da',
+}
+
+
+def verify_frame(data,phone,composition=False):
     import hashlib
     w,h=phone.width,phone.height
     need(data[:8]==b'\x89PNG\r\n\x1a\n' and data[12:16]==b'IHDR' and
@@ -85,17 +92,22 @@ def verify_frame(data,phone):
     for chunk in (data[12:33],data[37:-12]):
         need(zlib.crc32(chunk[:-4])==struct.unpack('>I',chunk[-4:])[0],'Panel checksum')
     scan=zlib.decompress(data[41:-16])
-    need(hashlib.sha256(scan).hexdigest()==FRAMES[phone.name],'Unexpected panel pixels '+phone.name)
+    if composition:
+        # Interior samples avoid the framebuffer scaler's filtered edges.
+        for x,y,rgb in [(420,1624,'75e9ca'),(473,1602,'fff1d9'),(520,1585,'3c4050')]:
+            pos=((2*y+1)*h//4872)*(w*3+1)+1+((2*x+1)*w//2250)*3
+            need(scan[pos:pos+3].hex()==rgb,f'Layer pixel {x}, {y}')
+    need(hashlib.sha256(scan).hexdigest()==(COMPOSED if composition else FRAMES)[phone.name],'Unexpected panel pixels '+phone.name)
 
 
-def verify_panels(work):
+def verify_panels(work,composition=False):
     from phone_pair import targets
     from test_layout import MATRIX
     total=0
     for mode,cpus in MATRIX.items():
         for phone,cpu in targets(cpus):
             log=work/f'{mode}-{phone.name}-{cpu}.log'
-            verify_frame(log.with_suffix('.png').read_bytes(),phone)
+            verify_frame(log.with_suffix('.png').read_bytes(),phone,composition)
             text=log.read_text(errors='replace')
             panel_base(text,phone)
             marker='WINDOW owner submitted 2 IOSurface swaps'

@@ -17,6 +17,9 @@ void window_copy(void *dst,const void *src,size_t count) {
     if(count) memcpy(dst,src,count);
 }
 #define DISPLAY(e) do { if(!(e)) { say("Window transport failure "); say_number(__LINE__); say("\n"); return 0; } } while(0)
+#ifdef LAB_COMPOSITION
+#include "layer_display.h"
+#endif
 static struct {
     uint32_t framebuffer,surfaces,sid,pitch;
     uint32_t *pixels;
@@ -60,7 +63,13 @@ int lab_window_open(void) {
 }
 int lab_window_present(unsigned step) {
     DISPLAY(step<2 && step==panel.swaps && panel.pixels);
+#ifdef LAB_COMPOSITION
+    if(step) landscape(panel.pixels);
+#endif
     paint_window(panel.pixels,step);
+#ifdef LAB_COMPOSITION
+    DISPLAY(lab_compose(step,1,panel.pixels));
+#endif
     uint8_t request[SWAP_SIZE]={0};
     uint64_t token=0;
     DISPLAY(!connect_method(panel.framebuffer,FB_SWAP_BEGIN,NULL,0,NULL,0,&token,1,NULL,0));

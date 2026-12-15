@@ -2,6 +2,57 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Scene orientation, keyboard startup and layer composition
+
+The `--sb-composition` workload uses the paired ARM64 and ARM64e profiles with the same private iOS 27.0.1 (24A446) cache as the workspace test. It adds 18 pinned instruction ranges. The [relocation model](composition_model.py) checks their selectors, class references, offsets and digests. The [guest adapters](libkernel/libs/composition_lab.h) provide the service objects and settings.
+
+### UIKit and SpringBoard
+
+UIKit setup reaches word 372. The guest supplies local process and user activity endpoints. `UIKeyboardSceneDelegate automaticKeyboardArbiterClient` takes four paths through the keyboard capability checks. The two automatic cases share one locally initialized client. The other two use the remote-keyboard branch with a local object. This checks initialization and routing without opening a keyboard or contacting a keyboard service.
+
+On the explicit delegate name path, UIKit resolves SpringBoard, follows the application subclass branch and calls `setDelegate:`. The relocated setter stores the delegate at offset 16. The getter must return the same application. The rest of the setter’s capability discovery is outside this test. The guest then invokes the start of SpringBoard’s `applicationDidFinishLaunching:`. This executes its trace and enters `_startSystemStatusServerPreApplicationController`, which installs three local objects. The first unexecuted words are 27 in the callback and 40 in the helper.
+
+The window scene initializer now reaches word 116. The original code chooses a metrics calculator at offset 456 and associates the scene. `_interfaceOrientation` selects the client or server settings. The guest supplies the orientation value, checks the null case and sizes the window accordingly.
+
+| Pass | Keyboard branch | Calculator | Orientation | Logical window |
+| --- | --- | --- | --- | --- |
+| 1 | Out-of-process input | Screen, mode 100 | Upside-down portrait | 1125 × 2436 |
+| 2 | Remote | Screen, device events enabled | Landscape, value 3 | 2436 × 1125 |
+| 3 | Automatic, keyboard process | Scene | Landscape, value 4 | 2436 × 1125 |
+| 4 | Remote | Scene | Portrait | 1125 × 2436 |
+
+### Layer rendering
+
+Each accepted event drives one transaction. The guest runs selected QuartzCore instructions from transaction begin and commit, `CALayer addSublayer:`, and the bounds, position, opacity and hidden setters. Single-thread transaction storage replaces the system thread-local slot. Property writes, insertion, locking and flush endpoints are local. The [guest compositor](libkernel/libs/layer_display.h) blends three layers over the original window. It checks clipping, the translucent backdrop, foreground glyphs and an indicator whose visibility changes on the second event.
+
+Only the last portrait pass of the fresh client submits both frames to XNU. The rest run offscreen checks. Each capture is a readback of the final emulated panel with row padding removed. The layer graphic is original test artwork. A live rotation, interactive keyboard, complete launch callback, Apple's render server, GPU acceleration and the home screen remain outside this workload.
+
+### Paired composition results
+
+Each row covers two independently packaged builds. Every boot launches three clients and each client tests all four restore cases. The kernel and RAM disk match within each profile pair.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+The two builds cover 16 boots, 48 clients, 192 launch and scene passes, 384 transaction commits, 32 IOSurface swaps and 16 final panel readbacks. The host checks the indicator, label and background sample colors before comparing the entire RGB frame against the reviewed digest for that profile. The physical phones are outside this test.
+
+### Running the composition workload
+
+From the fork root, with the [private 24A446 inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-composition
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-composition
+```
+
+The workload is included in `--startup`. Its logs, panel captures and generated catalogs stay under `storage-lab/pac-kernel/apple-sb-composition`.
+
 ## FrontBoard workspace and window rendering
 
 The `--sb-workspace` workload takes the UIKit setup path through word 309 of iOS 27.0.1 (24A446). It also exercises selected scene and window methods and renders an original test window on the emulated panel. The landscape and lettering come from the [guest software renderer](libkernel/libs/window_paint.h). They demonstrate output from XNU. SpringBoard’s home screen, Core Animation composition, touch input and hardware graphics acceleration remain untested.

@@ -107,6 +107,11 @@ LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 # Some routines reuse one ADRP across multiple loads or stores.
 # Each tuple identifies a word relative to that ADRP, its instruction and opcode.
 SHARED_REFS={
+    'ca_app_class':[(i,'ldr x0',0xf9400000) for i in (134,205)],
+    'ca_app':[(1,'ldr x8',0xf9400008),(16,'ldr x2',0xf9400002),(45,'ldr x8',0xf9400008),(97,'ldr x0',0xf9400000)],
+    'ca_keyboard_scene':[(i,'ldr x0',0xf9400000) for i in (1,3)],
+    'ca_keyboard':[(i,'ldr x0',0xf9400000) for i in (1,9,12)],
+    **{f'ca_offset{i}':[(1,f'ldrsw x{i}',0xb9800000|i)] for i in (20,25,26)},
     'ws_fence':[(134,'ldr x0',0xf9400000)],
     'ws_app':[(1,'ldr x8',0xf9400008),(16,'ldr x2',0xf9400002),(45,'ldr x8',0xf9400008)],
     'ws_once':[(1,'ldrb w9',0x39400009),(5,'strb w9',0x39000009)],
@@ -651,5 +656,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'workspace' in report:
         from workspace_model import continuation
+        continuation(cache,entry,result)
+    if 'composition' in report:
+        from composition_model import continuation
         continuation(cache,entry,result)
     return result
