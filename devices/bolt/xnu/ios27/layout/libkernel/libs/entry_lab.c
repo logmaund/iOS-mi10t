@@ -125,6 +125,10 @@ int lab_pool_checkpoint(void *pool,uintptr_t guard,int argc,const char **argv
 #ifdef LAB_WALLPAPER
     extern int lab_drain_wall(unsigned);
     REQUIRE(lab_drain_wall(stops));
+#ifdef LAB_CHRONO
+    extern int lab_ch_drain(unsigned,void **);
+    REQUIRE(lab_ch_drain(stops,frame));
+#endif
 #endif
 #endif
     REQUIRE(lab_language_result(stops));
@@ -250,7 +254,9 @@ int lab_entry_test(void) {
 }
 void lab_entry_report(void) {
 #ifdef LAB_DEFAULTS
-#ifdef LAB_SNAPSHOTS
+#ifdef LAB_CHRONO
+    say("LIBKERNEL SB defaults 1282 instructions, ");
+#elif defined(LAB_SNAPSHOTS)
     say("LIBKERNEL SB defaults 1254 instructions, ");
 #elif defined(LAB_WALLPAPER)
     say("LIBKERNEL SB defaults 1007 instructions, ");
@@ -305,6 +311,10 @@ void lab_entry_report(void) {
     extern void lab_wall_report(void);
 #ifdef LAB_SNAPSHOTS
     extern void lab_snap_report(void);
+#ifdef LAB_CHRONO
+    extern void lab_ch_report(void);
+    lab_ch_report();
+#endif
     lab_snap_report();
 #endif
     lab_wall_report();

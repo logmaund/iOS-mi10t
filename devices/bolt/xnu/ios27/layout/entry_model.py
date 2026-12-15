@@ -105,6 +105,8 @@ LOG_DATA={0:('_lab_once_token',8,8),4:('_lab_log_value',8,0)}
 SHARED_REFS={
     'path_text':[(1,'ldr x19',0xf9400013),(28,'ldr x0',0xf9400000)],
     'search_flags':[(1,'ldrb w8',0x39400008)],
+    'host_store':[(1,'strb w19',0x39000013)],
+    'host_read':[(1,'ldrb w20',0x39400014)],
     'snapshot_flag':[(1,'strb w2',0x39000002)],
     'defaults_receivers':[(i,'ldr x0',0xf9400000) for i in (1,51,115)],
     'pt_receivers':[(i,'ldr x0',0xf9400000) for i in (1,8,15,33)],
@@ -136,6 +138,9 @@ def assembly(values,parts=None):
             if load in SHARED_REFS:
                 for delta,op,_ in SHARED_REFS[load]:
                     lines[i+delta]=f'{op}, [x{reg}, {symbol}@PAGEOFF]'
+                continue
+            if load=='init21':
+                lines[i+1]=f'add x21, x{reg}, {symbol}@PAGEOFF'
                 continue
             if load=='add1':
                 lines[i+1]=f'add x1, x{reg}, {symbol}@PAGEOFF'
@@ -230,6 +235,13 @@ def assembly(values,parts=None):
                     sym=f'_lab_{fn}{reg}'
                     target='_objc_release' if fn=='release_x' else '_lab_'+fn
                     extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb {target}\n'
+        if '_lab_ch_get' in parts:
+            for fn,regs in [('ch_defer',(8,20,21,24,25)),('ch_drop',(8,19,20,21,22,23)),
+                            ('ch_hold',(1,2,19,20)),('session_drop',(19,)),('session_options_drop',(21,)),
+                            ('session_name_drop',(19,))]:
+                for reg in regs:
+                    sym=f'_lab_{fn}{reg}'
+                    extra+=f'.globl {sym}\n{sym}:\nmov x0, x{reg}\nb _lab_{fn}\n'
         extra+='.globl _lab_release_x1\n_lab_release_x1:\nmov x0, x1\nb _objc_release\n'
     landing=''
     if parts and '_lab_setup_entry' in parts:
@@ -361,6 +373,7 @@ def verify_binary(lab,binary,values,parts=None):
                     elif load=='offset': base=0xb9800000|reg<<5|reg
                     elif load=='flags': base=0xfd400000|reg<<5
                     elif load=='store20': base=0xf9000014|reg<<5
+                    elif load=='init21': base=0x91000015|reg<<5
                     elif load=='add1': base=0x91000001|reg<<5
                     elif load=='store_arg64': base=0xf9000000|reg<<5
                     elif load in ('replace','replace9'):
@@ -368,7 +381,7 @@ def verify_binary(lab,binary,values,parts=None):
                         need(actual[i+2]==(0xf9000000|reg<<5|(op&0x3ffc00)),'Replacement store')
                     else: base=(0x91000000|reg<<5|reg) if load is None else (0xf9400000|reg<<5|load)
                     need(op&~(4095<<10)==base,'Data reference')
-                    scale=1 if load in (None,'add1','read_byte','write_byte','mark_byte') else 4 if load in ('offset','read_word','store_arg') else 8
+                    scale=1 if load in (None,'add1','init21','read_byte','write_byte','mark_byte') else 4 if load in ('offset','read_word','store_arg') else 8
                     need(page(pc,word)+(op>>10&4095)*scale==symbols[sym],'Data binding')
                 elif i not in shared_words and i-1 not in refs and not (i-2 in refs and refs[i-2][2] in ('replace','replace9','mark_byte')):
                     need(word==words[i],'Changed startup instruction')
@@ -382,6 +395,11 @@ def verify_binary(lab,binary,values,parts=None):
             raise AssertionError((name,i,'Altered instruction accepted'))
     if parts:
         for label,spec in parts.items(): check(label,*spec)
+        if '_lab_ch_get' in parts:
+            from chrono_model import QUEUE,POINT
+            for sym,text in [('ch_label',QUEUE),('ch_start_label',QUEUE+'-init'),('point_name',POINT),
+                             ('session_name','Session'),('prior_name','previousProcessState')]:
+                need(section('_lab_'+sym,len(text)+1)==text.encode()+b'\0','Chrono literal '+text)
         if '_lab_snap_delete' in parts:
             from snapshot_model import KEYS
             for index,value in KEYS.items():
@@ -571,5 +589,8 @@ def next_messages(lab,work,report):
         continuation(cache,entry,result)
     if 'snapshots' in report:
         from snapshot_model import continuation
+        continuation(cache,entry,result)
+    if 'chrono' in report:
+        from chrono_model import continuation
         continuation(cache,entry,result)
     return result

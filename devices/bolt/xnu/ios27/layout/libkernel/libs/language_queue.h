@@ -30,6 +30,13 @@ void lab_schedule_wall(unsigned step) {
     dispatch_async(&main_lane,^{ lab_wall_task(step); });
 }
 #endif
+#ifdef LAB_CHRONO
+extern void lab_ch_run(unsigned);
+void lab_schedule_chrono(unsigned task) {
+    CHECK(task<3 && pthread_self()==initial && !main_running && !lab_lang_pending());
+    dispatch_async(&main_lane,^{ lab_ch_run(task); });
+}
+#endif
 void lab_lang_pump(void) {
     lock();
     CHECK(main_lane.items_head && main_lane.items_head==main_lane.items_tail);

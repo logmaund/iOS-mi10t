@@ -201,4 +201,7 @@ def plan(lab,report,arch):
     if 'snapshots' in report:
         from snapshot_model import extend
         extend(lab,report,arch,parts)
+    if 'chrono' in report:
+        from chrono_model import extend
+        extend(lab,report,arch,parts)
     return parts

@@ -2,6 +2,63 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Chrono, session cache and Backlight
+
+The paired `--sb-chrono` workload follows the iOS 27.0.1 (24A446) startup path through `+[BLSHService earlyInitialization]` at word 1281. Both the matching and mismatching restore branches reach the same code. The checkpoint records eight release arguments in order, checks them against the frame, and lets the existing path and build checks release those objects. The harness drains its own pool. Original code beyond the checkpoint has only been inspected.
+
+The [relocation model](chrono_model.py) checks 25 additional source ranges, derives the predicate ivar offsets and verifies class, selector, dispatch and lock references. The [guest adapters](libkernel/libs/chrono_lab.h) supply process-local objects, extension records, a connection and an interaction sink. No Apple service daemon is running.
+
+### Observer and widget results
+
+The observer singleton initializes once per client. The relocated widget and control predicates feed the original options initializer, which enables intents and leaves live activities unset. The provider and interaction service share a guest connection. Two logical queues use serialized delivery through the guest main lane. Warmup copies a stack block and runs it after initialization returns. The original `containers` routine asks the guest set adapter to deduplicate three fixture entries into two containers.
+
+Each client then sends six notifications through the relocated `applicationProcessStateDidChange:` method. Its callback runs the original foreground checks and the extension filter. Synchronous enumeration uses the original by-reference flag and stop byte. These are controlled notifications, independent of any phone's application lifecycle.
+
+| Fixture | Expected observation |
+| --- | --- |
+| Foreground to background | Skip application lookup |
+| Already foreground | Skip application lookup |
+| Foreground with an unrelated extension | Filter rejects the extension |
+| Foreground with an existing widget | Stop on widget descriptors |
+| Foreground with an existing control | Stop on control descriptors |
+| Foreground with a WidgetKit extension and neither descriptor | Send one interaction with the fixture bundle |
+
+### Cache and Backlight results
+
+The session singleton uses the inherited mapped image cache initializer and purge methods. Its two stores, captured callback and RAM directory are independent of the persistent cache. Every pass checks the empty directory and creates a new marker to verify write access. A matching restore preserves the persistent marker while the session cache still clears.
+
+The Backlight entry calls the original `BLSRuntime` host setter. The original getter reads the byte under the same guest unfair lock. Each pass starts with the byte reset, verifies a clear value before startup and a set value afterward, and checks lock release. This covers host registration only. It does not start the platform service or change display brightness.
+
+### UIKit boundary
+
+The next original call at 1283 resolves to `_objc_autoreleasePoolPop`. The following configuration block includes dark-boot state, the sleep interval and watchdog registration. The source check resolves word 1321 to UIKitCore’s `_UIApplicationMain` and verifies that the principal and delegate arguments both use `SpringBoard`. These calls are marked unexecuted in `next-messages.json`. The intervening code and UIKit dependencies still need runtime coverage.
+
+### Paired Chrono results
+
+Each row covers two independently packaged builds. Every boot launches three clients and each client tests all four restore cases. The kernel and RAM disk match within each profile pair.
+
+| Mode | Bolt CPU | Apollo CPU | Bolt passes | Apollo passes |
+| --- | --- | --- | --- | --- |
+| ARM64 | Cortex-A55 | Cortex-A76 | 24/24 | 24/24 |
+| ARM64 | max | max | 24/24 | 24/24 |
+| ARM64e | Cortex-A710 | Cortex-A710 | 24/24 | 24/24 |
+| ARM64e | max | max | 24/24 | 24/24 |
+
+Across 16 boots, 48 clients processed 288 notifications and recorded exactly 48 interactions. All 192 startup cases verified the session purge and host flag. The two builds matched on interpreter binaries, RAM disks, per-profile EFI images and runtime records.
+
+### Running the Chrono workload
+
+From the fork root, with the [private 24A446 inputs](../../../../paired-qemu.md) available, run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+suite=devices/bolt/xnu/ios27/layout
+"$lab/.venv/bin/python" -Bu "$suite/test_layout.py" "$lab" --sb-chrono
+"$lab/.venv/bin/python" -B "$suite/controls.py" "$lab" --sb-chrono
+```
+
+The workload is included in `--startup`. Its logs and generated catalogs stay under `storage-lab/pac-kernel/apple-sb-chrono`.
+
 ## Snapshot cleanup and restore writes
 
 The paired `--sb-snapshots` workload follows the 24A446 `_SBSystemAppMain` branches through word 1253. A matching boot takes the shortcut at 280. Word 1254 starts a common release sequence. The next new service at 1268 is `+[SBChronoApplicationProcessStateObserver sharedInstance]`. That call, the session image cache and the UI remain outside this test.
@@ -23,7 +80,7 @@ The guest reads the original identifier from read-only APFS. Writes target only 
 
 ### Next startup dependency
 
-Static inspection of the observer initializer found the visible predicates for widgets and controls, a widget extension provider, an interaction event service and two Chrono queue labels. The queued block requests the provider’s `containers`. Runtime coverage stops before observer initialization.
+Static inspection of the observer initializer found the visible predicates for widgets and controls, a widget extension provider, an interaction event service and two Chrono queue labels. The queued block requests the provider’s `containers`. The snapshots workload stops before observer initialization. The Chrono workload above exercises this path.
 
 ### Paired snapshot results
 

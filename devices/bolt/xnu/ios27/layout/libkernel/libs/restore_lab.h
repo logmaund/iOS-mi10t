@@ -252,6 +252,9 @@ void lab_legacy(void) {
 #include "wallpaper_lab.h"
 #ifdef LAB_SNAPSHOTS
 #include "snapshot_lab.h"
+#ifdef LAB_CHRONO
+#include "chrono_lab.h"
+#endif
 #endif
 #endif
 #endif
@@ -298,6 +301,9 @@ static int begin_cache(void) {
     CHECK(seed_wallpaper());
 #ifdef LAB_SNAPSHOTS
     CHECK(seed_snapshots());
+#ifdef LAB_CHRONO
+    CHECK(seed_chrono());
+#endif
 #endif
 #endif
 #endif
