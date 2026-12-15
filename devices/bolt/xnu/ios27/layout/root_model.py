@@ -220,7 +220,7 @@ def subclass(part,frame,trap):
                   24:'_lab_trait_method',25:'_lab_trait_image',27:'_objc_release_x20'})
 
 
-def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_init=False,lifetime=False,construct=False,scene_assistant=False,delegate_context=False,extended_srgb=False):
+def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_init=False,lifetime=False,construct=False,scene_assistant=False,delegate_context=False,extended_srgb=False,colour_store=False):
     expected=['ROOTINIT UIResponder allocated and weak cleared',
               'ROOTINIT UIViewController +initialize stopped before _class_setCustomDeallocInitiation',
               'ROOTINIT UIView +initialize stopped before _class_setCustomDeallocInitiation',
@@ -263,6 +263,44 @@ def verify_stop(text,teardown=False,weak_table=False,trait_lookup=False,auto_ini
             'ROOTINIT UIView registered, extended sRGB name from UIKit prefix',
             'ROOTINIT guest extended sRGB 6 conversions, signed round trips, knees, failures rejected',
             'ROOTINIT guest colour owner released once, UIView initialization incomplete']
+    if colour_store:
+        expected[-3:-3]=[
+            'ROOTINIT interpreted UIView store, missing name and duplicate store rejected',
+            'ROOTINIT separate drawLayer reader, wrong slot rejected, fill and stroke share identity']
     rows=text.splitlines()
     need([r for r in rows if r.startswith('ROOTINIT ')]==expected and
          rows.index('WINDOW visibility resumed')<rows.index(expected[0]),'UIKit initialization boundary')
+
+
+def inspect_colour_store(lab,report):
+    """Identify the producer, the actual next call, and the separate drawing reader."""
+    from startup_source import read_source
+    from composition_model import UI
+    cg='/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics'
+    animation='/System/Library/PrivateFrameworks/AnimationKit.framework/AnimationKit'
+    pins={
+        'caller':(6,'3141c4deb63b13c916a4ad713d527d6ecf2a260b7b53e9b48698ee558ae2a368'),
+        'tail':(16,'ecb50bc0f094d4a53ccb9529d52f57b9ca5447d61c8b0e2c9e1349600f72ef58'),
+        'draw_entry':(12,'540524f4202fb86f630ec33dd60ca28eb198c1654a0ebf2d7535a254a4369861'),
+        'reader':(8,'89fc1627012a1222f58301c5ca8571a1dc627de297fdeea24cfe85874ed755d4'),
+    }
+    s=read_source(lab,pins,'UIView colour storage')
+    view=export(s.cache,UI,'_OBJC_CLASS_$_UIView')
+    init=s.method(s.ptr(view),'initialize')
+    caller=s.code('caller',init+37*4)
+    tail=s.code('tail',s.target(init+51*4))
+    draw=s.code('draw_entry',s.method(view,'drawLayer:inContext:'))
+    reader=s.code('reader',draw+53*4)
+    info=report['extended_srgb']
+    need(s.pair(caller+16,8)==info['store']==s.pair(reader,8)==0x1e4062740,
+         'UIView matching colour slot')
+    need(tail==info['tail'] and s.u(tail+16)==0xd2800000,'Animation metadata request')
+    need(s.u(draw+44)==0xaa0303f5,'Drawing context argument')
+    for pc,lib,symbol in [
+        (caller+12,cg,'_CGColorSpaceCreateWithName'),
+        (reader+16,cg,'_CGContextSetFillColorSpace'),
+        (reader+28,cg,'_CGContextSetStrokeColorSpace'),
+        (tail+20,animation,'_$s12AnimationKit08PlatformA12HostRegistryCMa'),
+        (tail+48,animation,'_$s12AnimationKit08PlatformA12HostRegistryC13setDefinitionyyAA0cadG0_pXpFZ')]:
+        need(resolve(s.cache,pc,s.u(pc))==export(s.cache,lib,symbol),'Colour import '+symbol)
+    return dict(ranges=s.ranges,slot=info['store'],tail='PlatformAnimationHostRegistry.setDefinition')

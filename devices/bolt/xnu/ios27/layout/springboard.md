@@ -2,6 +2,35 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## UIKit color storage
+
+`--sb-colour-store` continues from `d657e3b`. The next initialization call is independent of the color space. The [source checks](root_model.py) identify the tail target at word 51 of `+[UIView initialize]`. It starts a new metadata request with zero in the argument register and registers an AnimationKit platform animation host definition. No color parameter is passed. The verified reader occurs later in `-[UIView drawLayer:inContext:]`.
+
+The relocated class prefix still runs through its name load at word 39. The [guest interpreter](libkernel/libs/colour_store.h) takes this operand and reads three original instructions at words 40–42 from the read-only 24A446 cache. The call uses the [local extended-sRGB implementation](libkernel/libs/extended_srgb.h). The following address calculation and store transfer the single Create reference into isolated storage. Its modeled address must match the original destination. No Apple global changes.
+
+A separate eight-instruction slice from drawing words 53–60 loads the same address and passes the resulting identity to both fill and stroke calls. The guest supplies local color bindings in the context argument register. Each retains its reference. After the owning slot clears, both readers still convert extended values. After fill releases, stroke still works. The last release disposes the color space once. Reads before creation or after disposal, the wrong address, an unknown name and repeated initialization all fail the diagnostic. Duplicate prevention is a harness invariant. The reference counts describe guest ownership. On this Mac even an explicit Core Graphics retain left the reported count of the named space unchanged, so the host counts cannot establish Apple’s internal retention strategy.
+
+The checks cover these exact instruction ranges. They do not run a complete UIKit initialization, invoke the AnimationKit tail, construct a Home view or enter live drawing. The constructor and graphics bindings are local. The original creator and drawing methods have no observed normal return. Saved pixels still come from the guest compositor.
+
+From this folder use the [paired inputs](../../../../paired-qemu.md) and a fresh stage after storage preflight, with the project lock held.
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+stage="$(mktemp -d "$lab/storage-lab/pac-kernel/apple-sb-colour-store.stage.XXXXXX")"
+"$lab/.venv/bin/python" -Bu - "$lab" "$stage" --sb-colour-store <<'PYTHON'
+import os, sys
+from pathlib import Path
+from controls import verify
+from test_layout import options, run
+os.umask(0o077)
+lab, _, *features = options([sys.argv[0], sys.argv[1], sys.argv[3]])
+stage = Path(sys.argv[2])
+run(lab, stage, *features)
+verify(lab, stage, *features)
+PYTHON
+"$lab/.venv/bin/python" -B colour_reference.py "$stage"
+```
+
 ## Extended sRGB
 
 `--sb-extended-srgb` uses the validated `c13efaa` guest path. The [source check](root_model.py) verifies the 24A446 `UIView +initialize` name, constructor, owning store and continuation. The existing relocated UIKit prefix registers teardown and loads the mapped `kCGColorSpaceExtendedSRGB` operand through word 39. Its diagnostic epilogue returns that operand. Both modes keep the same prefix as the baseline.

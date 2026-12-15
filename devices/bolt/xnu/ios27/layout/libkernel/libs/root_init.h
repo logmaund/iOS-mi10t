@@ -179,6 +179,10 @@ static int root_init_boundary(void) {
 #ifdef LAB_EXTENDED_SRGB
     REQUIRE(colour_finish());
     say("ROOTINIT UIView registered, extended sRGB name from UIKit prefix\n");
+#ifdef LAB_COLOUR_STORE
+    say("ROOTINIT interpreted UIView store, missing name and duplicate store rejected\n");
+    say("ROOTINIT separate drawLayer reader, wrong slot rejected, fill and stroke share identity\n");
+#endif
     say("ROOTINIT guest extended sRGB 6 conversions, signed round trips, knees, failures rejected\n");
     say("ROOTINIT guest colour owner released once, UIView initialization incomplete\n");
 #else

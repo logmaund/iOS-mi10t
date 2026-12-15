@@ -26,6 +26,17 @@ static void log_line(const char *s,unsigned n) {
 #endif
 #endif
 #endif
+#ifdef LAB_COLOUR_STORE
+// Supply only these read-only instruction ranges to the guest model.
+// There is no native call into the cache or write to a cache address.
+const U *lab_colour_slice(unsigned drawing) {
+    Q addr=drawing?0x1849171e4ULL:0x1848d92a4ULL;
+    Q length=drawing?32:12;
+    Q expected=drawing?0x4b606c5d42739f02ULL:0xfacc1bc78450e256ULL;
+    const U *bytes=view_at(addr,length);
+    return bytes && mix(FNV_SEED,bytes,length)==expected?bytes:0;
+}
+#endif
 int apple_begin(void);
 int apple_fork_check(void);
 int apple_intact(void);

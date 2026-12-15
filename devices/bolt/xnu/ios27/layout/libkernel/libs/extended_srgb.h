@@ -10,7 +10,9 @@ typedef struct {
 } LabExtendedSRGB;
 
 static unsigned colour_disposals;
+#ifndef LAB_COLOUR_STORE
 static LabExtendedSRGB *view_space;
+#endif
 
 LabExtendedSRGB *lab_create_extended_srgb(const void *name) {
     if(!name || name!=lab_colour_name) return NULL;
@@ -108,6 +110,9 @@ static int colour_vectors(LabExtendedSRGB *space) {
     return 1;
 }
 
+#ifdef LAB_COLOUR_STORE
+#include "colour_store.h"
+#else
 // Continue from the real operand returned by the unchanged +initialize
 // prefix. This is guest code, including the isolated owning global. Do not
 // mark UIKit initialized or advance past its subsequent tail call.
@@ -129,3 +134,4 @@ static int colour_finish(void) {
     colour_release(old);
     return colour_disposals==1;
 }
+#endif
