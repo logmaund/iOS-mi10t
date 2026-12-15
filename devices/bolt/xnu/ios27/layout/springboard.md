@@ -2,6 +2,33 @@
 
 The near-term proof is a paired, reproducible trace of the original SpringBoard launcher entering the framework's `_SBSystemAppMain` and completing an observable startup operation. Record which instructions ran from the original images, which calls used project implementations and the first unsupported operation. A replacement main or a test printing a marker alone cannot establish this.
 
+## Application controller provenance
+
+The [read-only audit](provider_audit.py) uses the validated `c13efaa` guest images, saved traces and local 24A446 cache. No guest is launched. From this folder run
+
+```sh
+lab="$HOME/.local/share/bolt-xnu"
+"$lab/.venv/bin/python" -B provider_audit.py "$lab"
+```
+
+### Where real construction stops
+
+The launch callback sends `_startSystemStatusServerPreApplicationController` at word 26. Within the chain that supplies the controller argument, the first missing real object is `STTelephonyStateProvider`. At status word 287 Apple calls `objc_alloc_init` and stores the result in the SpringBoard field at byte 1744. The [guest launch bindings](controller_model.py) call `lab_st_alloc` there. The [startup harness](libkernel/libs/controller_lab.h) returns the address of its one-byte `st.phone` field. It never enters the provider initializer. The slot is read again at launch words 59–62.
+
+The original SystemStatusServer provider initializer creates a weak table and local queues, checks device capabilities and constructs a `CoreTelephonyClient` with a queue at word 81. It assigns a delegate at word 87. The project already exercises weak tables independently. There is no verified real telephony provider or client in this launch path. No entitlement denial was observed. A cache reference cannot establish which operations would be authorized.
+
+| Stage | Evidence from both saved guest modes |
+|---|---|
+| Launch words 58 and 63 | The guest takes a 15-pointer storage array and calls the relocated controller routine directly. The original allocation and Objective-C dispatch of `initWithTelephonyStateProvider:` did not run. |
+| Controller entry and return | The relocated Apple-derived body ran through its normal return at word 349. The argument handoff and superclass initialization are guest adapters. The saved `controller_returned` flag describes this path only. |
+| Required collaborators | The [restriction and monitor bindings](controller_model.py) use shortened helpers ending before original words 32 and 36. The guest supplies monitor and application-library state. Real startup references `SBApplicationRestrictionController`, `RBSProcessMonitor` and `FBSApplicationLibrary`, including installed application enumeration. None was invoked as a live service by this audit. |
+| Ownership | The original controller's `dealloc` invokes an assertion handler indicating the object should never deallocate. A disposable proxy would also have the wrong lifetime. |
+| Scene delegate and Home | The field at 2360 contains only the partial record. The actual scene delegate initializer never entered or returned. Home allocation still stops at teardown preflight. There was no instance initializer return, release or SpringBoard-drawn frame. |
+
+### Independent display dependency
+
+The [root path](root_model.py) validates that `SBHomeScreenViewController.loadView` sends `initWithFrame:` to `SBHomeScreenView`, a subclass of `UIView`. The saved UIKit base-class initialization trace stops before `CGColorSpaceCreateWithName(kCGColorSpaceExtendedSRGB)`. This is an independent color-space requirement for the real view. It cannot supply the required scene delegate. The audit leaves it unchanged.
+
 ## Delegate application context
 
 `--sb-delegate-context` extends `e6c1cbb`. The [host trace](lifetime_model.py) verifies three 24A446 ranges against the unchanged shared cache. In `-[SBAbstractWindowSceneDelegate init]`, a successful superclass initializer leads to `[SBApp applicationController]`. A nil result branches to a diagnostic naming that exact expression. On the non-nil path the delegate claims the object, stores it in the strong field at byte 56, releases the old value and asks for `_pipelineManager`.
