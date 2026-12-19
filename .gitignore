@@ -12,6 +12,7 @@ __pycache__/
 .DS_Store
 
 # Shared local ledger, handoffs, and private/PII docs
+AGENTS.md
 docs/AGENT-LEDGER.md
 docs/AGENT-START-HERE.md
 docs/DUAL-AGENT-HANDOFF-2026-12-18.md
