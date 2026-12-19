@@ -1,0 +1,47 @@
+--- a/UniXNU-apollo-ios27/patches/xnu-12377/apollo-owner-cache.patch	1969-12-31 19:00:00
++++ b/UniXNU-apollo-ios27/patches/xnu-12377/apollo-owner-cache.patch	2026-12-19 02:05:23
+@@ -1,6 +1,6 @@
+ --- a/bsd/kern/kern_exec.c
+ +++ b/bsd/kern/kern_exec.c
+-@@ -9195,6 +9195,166 @@
++@@ -9195,6 +9195,176 @@
+  }
+  #endif
+  
+@@ -104,7 +104,15 @@
+ +	if (!(vfs_flags(os_mount) & MNT_RDONLY) || !native_sm8250_ufs_authenticates_root(root_device)) return EAUTH;
+ +	dev_t selected = NODEV;
+ +	char device_path[64] = {0};
+-+	if (!native_sm8250_ufs_systemos_device(&selected, device_path, sizeof(device_path))) return EAUTH;
+++	{
+++		extern void IOSleep(unsigned);
+++		int found = 0;
+++		for (unsigned attempt = 0; attempt < 50; ++attempt) {
+++			if (native_sm8250_ufs_systemos_device(&selected, device_path, sizeof(device_path))) { found = 1; break; }
+++			IOSleep(100);
+++		}
+++		if (!found) return EAUTH;
+++	}
+ +	boot_progress_stage("Apollo verified SystemOS device selected");
+ +	bootlog_stage(device_path);
+ +	const char *mountpoint = "/private/preboot";
+@@ -158,8 +166,10 @@
+ +	*envp = scratch + 0x500;
+ +	bootlog_stage("Apollo authenticated SystemOS standalone library fallback published");
+ +	/* Publish only after the actual OS and SystemOS devices both authenticate. */
+++#if (DEVELOPMENT || DEBUG)
+ +	dyld_flags |= UINT64_C(8);
+ +	commpage_update_dyld_flags(dyld_flags);
+++#endif
+ +	boot_progress_stage("Apollo OS and SystemOS authorized; owner-cache flags published");
+ +	return 0;
+ +}
+@@ -167,7 +177,7 @@
+  static int
+  load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path, user_addr_t envp)
+  {
+-@@ -9338,6 +9498,8 @@
++@@ -9338,6 +9508,8 @@
+  	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size,
+  	    VM_MAP_KERNEL_FLAGS_ANYWHERE());
+  	user_addr_t init_envp = USER_ADDR_NULL;

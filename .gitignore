@@ -1,14 +1,66 @@
+# Local caches, build outputs, and tool state
 /.cache/
+/.venv/
 /out/
 /inputs/
 /logs/
 /.local/
+/tmp/
 local.toml
+__pycache__/
+*.pyc
+.DS_Store
+
+# Shared local ledger, handoffs, and private/PII docs
+docs/AGENT-LEDGER.md
+docs/AGENT-START-HERE.md
+docs/DUAL-AGENT-HANDOFF-2026-12-18.md
+docs/*HANDOFF*.md
+docs/*PRIVATE*.md
+docs/*PII*.md
+
+# Keys, certificates, and owner signing material
+*.pem
+*.key
+*.p12
+*.pfx
+*.cer
+*.crt
+*.der
+owner*.json
+trusted-key*
+verification.json
+
+# OS images, Apple payloads, firmware blobs, and raw dumps
 *.ipsw
 *.img
 *.dmg
+*.aea
 *.apfs
 *.raw
-*.log
+*.dbr
+*.vroot
+*.trustcache
+*.im4p
+*.macho
+*.macho.*
+*.adt
+*.fd
+*.efi
+*.fw
+*.mdt
+*.b00
+*.b01
+*.b02
+*.bin
+*.so
+*.dylib
+*.a
 
-__pycache__/
+# Physical device / emulator logs and captures
+*.log
+RAMOOPS*
+PHYSICAL-*
+VM-*.log
+SCREEN-*.ppm
+*.ppm

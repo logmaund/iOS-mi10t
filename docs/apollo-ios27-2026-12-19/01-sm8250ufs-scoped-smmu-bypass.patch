@@ -1,0 +1,72 @@
+--- a/UniXNU-sm8250-common/kits/Sm8250Ufs/NativeUfs.cpp	1969-12-31 19:00:00
++++ b/UniXNU-sm8250-common/kits/Sm8250Ufs/NativeUfs.cpp	2026-12-19 00:43:27
+@@ -39,9 +39,55 @@
+   *reinterpret_cast<volatile uint32_t *>(hc + offset) = value;
+   __asm__ volatile("dsb sy" ::: "memory");
+ }
++void smmuWr(unsigned offset, uint32_t value) {
++  *reinterpret_cast<volatile uint32_t *>(smmu + offset) = value;
++  __asm__ volatile("dsb sy" ::: "memory");
++}
+ void value(const char *name, uint64_t number) {
+   char line[128]; snprintf(line, sizeof(line), "sm8250-ufs: %s=0x%llx", name, number); bootlog_stage(line);
+ }
++// Scoped AArch64 bypass for UFS streams when RAM-only firmware omits UFSDxe.
++// Physically verified on Apollo (sm8250-ufs=2, slot 86/bank 73 & slot 85/bank 72).
++const char *configureBypassStream(uint16_t stream) {
++  uint32_t idr0 = rd(smmu, 0x20), idr1 = rd(smmu, 0x24), idr2 = rd(smmu, 0x28);
++  unsigned count = idr0 & 255U, banks = idr1 & 255U;
++  unsigned pages = 1U << (((idr1 >> 28) & 7U) + 1U);
++  if (!(idr0 & (1U << 30)) || !(idr2 & (1U << 12))) return "SMMU AArch64 stage 1 unsupported";
++  if ((idr1 >> 31) || !count || pages > 128 || banks < 2 || banks > 128 || (pages + banks) * 4096U > 0xd0000U)
++    return "unsupported SMMU geometry";
++  if (count > 128) count = 128;
++  for (unsigned attempt = 0; attempt < 8 && attempt < banks - 1; ++attempt) {
++    unsigned bank = banks - 1 - attempt;
++    unsigned slot = 0xffffffffU;
++    bool busy = false;
++    for (unsigned i = 0; i < count; ++i) {
++      uint32_t smr = rd(smmu, 0x800U + 4 * i);
++      if (!(smr & 0x80000000U)) { slot = i; continue; }
++      uint32_t s2cr = rd(smmu, 0xc00U + 4 * i);
++      uint32_t mask = (smr >> 16) & 0x7fffU;
++      if ((((smr ^ stream) & 0xffffU) & ~mask) == 0) return "conflicting UFS stream mapping";
++      if (((s2cr >> 16) & 3U) == 0 && (s2cr & 255U) == bank) { busy = true; break; }
++    }
++    if (busy) continue;
++    unsigned cb = (pages + bank) * 4096U;
++    if (rd(smmu, cb) & 1U) continue;
++    if (slot == 0xffffffffU) return "no free stream-match group";
++    smmuWr(cb, 0);
++    if (rd(smmu, cb) != 0) return "SMMU SCTLR readback nonzero";
++    unsigned cba2r = 0x1800U + 4 * bank, cbar = 0x1000U + 4 * bank;
++    if (rd(smmu, cba2r) != 1U) smmuWr(cba2r, 1U);
++    if (rd(smmu, cba2r) != 1U) return "SMMU CBA2R readback failed";
++    smmuWr(cbar, 0x10000U);
++    if (((rd(smmu, cbar) >> 16) & 3U) != 1U) return "SMMU CBAR bypass readback failed";
++    smmuWr(0xc00U + 4 * slot, bank);
++    if (rd(smmu, 0xc00U + 4 * slot) != bank) return "SMMU S2CR readback failed";
++    smmuWr(0x800U + 4 * slot, 0x80000000U | stream);
++    if (rd(smmu, 0x800U + 4 * slot) != (0x80000000U | stream)) return "SMMU SMR readback failed";
++    value("configured bypass slot", slot); value("configured bypass bank", bank);
++    return nullptr;
++  }
++  return "no free context bank";
++}
+ bool fail(const char *why) {
+   bootlog_stage("sm8250-ufs: refused"); bootlog_stage(why); __atomic_store_n(&ready, false, __ATOMIC_RELEASE); return false;
+ }
+@@ -169,6 +215,13 @@
+     value("stream", stream); value("slot", context.slot); value("s2cr", context.s2cr);
+     value("cbar", context.cbar); value("cba2r", context.cba2r); value("sctlr", context.sctlr);
+     if (context.error) bootlog_stage(context.error);
++    if (mode >= 2 && context.error && !strcmp(context.error, "UFS stream has no match")) {
++      const char *err = configureBypassStream(stream);
++      if (err) { bootlog_stage(err); return fail("scoped SMMU bypass configuration failed"); }
++      context = reuseUfsSmmuStream(stream, [](unsigned off) { return rd(smmu, off); });
++      value("rechecked slot", context.slot); value("rechecked s2cr", context.s2cr);
++      if (context.error) bootlog_stage(context.error);
++    }
+     if (mode >= 2 && context.error) return fail("firmware DMA mapping not qualified");
+   }
+   return true;

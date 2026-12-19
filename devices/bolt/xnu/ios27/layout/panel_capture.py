@@ -104,8 +104,7 @@ COMPOSED={
 }
 
 
-def verify_frame(data,phone,composition=False):
-    import hashlib
+def panel_scanlines(data,phone):
     w,h=phone.width,phone.height
     need(data[:8]==b'\x89PNG\r\n\x1a\n' and data[12:16]==b'IHDR' and
          data[16:29]==struct.pack('>IIBBBBB',w,h,8,2,0,0,0),'Panel geometry')
@@ -114,6 +113,15 @@ def verify_frame(data,phone,composition=False):
     for chunk in (data[12:33],data[37:-12]):
         need(zlib.crc32(chunk[:-4])==struct.unpack('>I',chunk[-4:])[0],'Panel checksum')
     scan=zlib.decompress(data[41:-16])
+    pitch=w*3+1
+    need(len(scan)==pitch*h and not any(scan[::pitch]),'Panel scanlines')
+    return scan
+
+
+def verify_frame(data,phone,composition=False):
+    import hashlib
+    w,h=phone.width,phone.height
+    scan=panel_scanlines(data,phone)
     if composition:
         # Interior samples avoid the framebuffer scaler's filtered edges.
         for x,y,rgb in [(420,1624,'75e9ca'),(473,1602,'fff1d9'),(520,1585,'3c4050')]:

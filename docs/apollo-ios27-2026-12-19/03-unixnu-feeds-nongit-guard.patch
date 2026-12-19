@@ -1,0 +1,11 @@
+--- a/UniXNU/scripts/unixnu/feeds.py	1969-12-31 19:00:00
++++ b/UniXNU/scripts/unixnu/feeds.py	2026-12-19 00:39:39
+@@ -211,7 +211,7 @@
+     if getattr(ctx, 'soc', None):
+         bases.append(ctx.soc.path)
+     for base in bases:
+-        if not (base / '.gitmodules').is_file():
++        if not (base / '.gitmodules').is_file() or not (base / '.git').exists():
+             continue
+         log(f'submodules {base}')
+         # A submodule with modified tracked files is under local development; leave its checkout alone.
